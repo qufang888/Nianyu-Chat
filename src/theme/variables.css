@@ -142,15 +142,36 @@
   --color-info: #3b82f6;
   /* v2.3.102 需求 4：跳转 / 模型卡高亮闪动取色令牌。
      写在 :root 即被全部主题继承，无需逐主题声明；hex 兜底只允许出现在本文件
-     （index.css 禁硬编码色，且其色值检查不剥离注释）。 */
-  --color-flash-bg: var(--color-primary);
-  /* v2.3.102 QA 复核修正：`--color-primary-shadow` 在**全仓从未被定义**（已 grep 确认），
-     故原先 `var(--color-primary-shadow, rgba(58, 143, 208, 0.4))` 恒取那个**硬编码蓝色**回退值，
-     导致 ring 在所有主题下都是同一抹蓝，违背需求 4「闪动颜色随主题适配」。
-     改为与 --color-flash-bg 同源、从当前主题主色派生（40% 透明度）。
-     注：--color-flash-ring 只在 @keyframes flashPulse 的 box-shadow 里被纯 CSS 消费，
-     不像 --color-chat-scrim 会被 JS 用 getComputedStyle 读回，故无需 @property 注册。 */
-  --color-flash-ring: color-mix(in srgb, var(--color-primary) 40%, transparent);
+     （index.css 禁硬编码色，且其色值检查不剥离注释）。
+
+     v3.0.26 修正（深色主题看不清字）：此前 --color-flash-bg 直接取 --color-primary，
+     深色主题下主色多为高亮蓝/紫/橙，动画 0% 时整块填充该主色，块内原本的浅色文字
+     对比度跌到 1.8~3.0:1（真实 Chromium 实测 dark 1.83 / sand 2.0 / frost 2.76）。
+     现在改为「主色 + 当前面板色」的柔和混色，文字色仍用各主题原生 --color-text，
+     既保证 AA，又不给所有深色主题无脑加白字、保留原有主题色相。 */
+  --color-flash-bg: color-mix(in srgb, var(--color-primary) 18%, var(--color-panel));
+  /* ring 同样改为「主色 + 面板色」派生：描边清晰可见但不盖住块内文字。
+     仅被 @keyframes flashPulse / bubbleFlash 的 box-shadow 消费，无需 @property 注册。 */
+  --color-flash-ring: color-mix(in srgb, var(--color-primary) 55%, var(--color-panel));
+  /* v3.0.26 新增：消息查找的承载面与命中高亮专用令牌。
+     旧实现依赖从未定义的 --color-primary-soft / --color-bg-secondary，浏览器回退到
+     浅色硬编码（#e8f3ff / #f0f0f0），在深色主题里变成「浅底配浅字」（实测 1.0~1.1:1），
+     正是用户截图里搜索结果看不清的根因。这里统一改为主题变量派生。 */
+  --color-bg-secondary: var(--color-panel-alt);
+  --color-search-surface: color-mix(in srgb, var(--color-primary) 14%, var(--color-panel));
+  --color-search-hl-bg: color-mix(in srgb, var(--color-primary) 26%, var(--color-panel));
+  --color-search-hl-text: var(--color-text);
+  /* v3.0.26 QA Round 1：搜索承载面上的次要文字（时间、计数）专用令牌。
+     通用 --color-text-secondary 在 dark 主题压到 --color-search-surface 只有 4.076:1，
+     aura 的半透明 secondary 更只有 4.322:1。这里从**该主题正文色**派生（不无脑白字），
+     仍比正文略柔和，但 14 主题全部 ≥4.5:1。 */
+  --color-search-secondary: color-mix(in srgb, var(--color-text) 88%, var(--color-search-surface));
+  /* 搜索候选选中行：保持「主色强调」观感，但底色改为「主色 + 面板色」派生，
+     文字用该主题正文色。旧口径（裸主色底 + primary-text）在 12/14 主题仅 2.38~4.49:1。 */
+  /* QA Round 2：42% 在 cyber（亮绿主色 + 浅字）只有 4.385:1；降到 30% 后
+     各主题底色更接近面板、文字对比只增不减，仍是主色系选中态。 */
+  --color-search-active-bg: color-mix(in srgb, var(--color-primary) 30%, var(--color-panel));
+  --color-search-active-text: var(--color-text);
 }
 
 /* 经典微信风格 */
@@ -749,4 +770,13 @@
   --auto-contrast-scrim: rgba(4, 12, 24, 0.55);
   --auto-contrast-flip-bg: rgba(238, 248, 252, 0.95);
   --auto-contrast-flip-text: #0a1826;
+  /* v3.0.26：aura 的 --color-panel 是半透明白，直接 color-mix 会被 Chromium 解析成
+     「浅底」并让浅字几乎不可见（真实渲染 1.96:1）。本主题改用不透明的深色
+     --auto-contrast-base 作派生底，保留琉璃幻境的色相与观感同时达到 AA。 */
+  --color-search-surface: color-mix(in srgb, var(--color-primary) 14%, var(--auto-contrast-base));
+  --color-search-hl-bg: color-mix(in srgb, var(--color-primary) 26%, var(--auto-contrast-base));
+  --color-flash-bg: color-mix(in srgb, var(--color-primary) 18%, var(--auto-contrast-base));
+  --color-flash-ring: color-mix(in srgb, var(--color-primary) 55%, var(--auto-contrast-base));
+  /* aura 的 --color-panel 半透明，同样不能用它混选中行底色（会算出浅底浅字）。 */
+  --color-search-active-bg: color-mix(in srgb, var(--color-primary) 30%, var(--auto-contrast-base));
 }

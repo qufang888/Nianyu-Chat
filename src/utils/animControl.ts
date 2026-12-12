@@ -463,6 +463,14 @@ export const ANIM_GROUPS: AnimGroupDef[] = [
     labelKey: 'animCtl.groupDiary',
     selectors: ['.diary-panel', '.diary-card', '.diary-comment', '.diary-summary'],
   },
+  {
+    // v3.0.26 Bug 2b：消息查找跳转的「气泡闪动」单独成组，高级设置里可独立开关。
+    // .setting-flash / .model-flash 仍留在 theme 组（保持既有语义与闸门配对），
+    // 这里只登记新增的 .bubble-flash，避免关掉本组误伤设置/模型卡闪动。
+    id: 'bubble-flash',
+    labelKey: 'animCtl.groupBubbleFlash',
+    selectors: ['.bubble-flash'],
+  },
 ];
 
 /** 全部分组 id（设置页渲染列表的顺序即此数组顺序） */

@@ -5910,10 +5910,12 @@ export const ChatWindow: React.FC<{
             const el = document.querySelector(`[data-mid="${msgId}"]`);
 
             if (el) {
-              // v2.3.112 F6：跳转落点改为页面最上方（目标在可滚动内容末尾时会翻到最底部），
-              // 并补上闪烁高亮 5 秒（此前消息跳转不闪动）
+              // v2.3.112 F6：跳转落点改为页面最上方（目标在可滚动内容末尾时会翻到最底部）
+              // v3.0.26 Bug 2b：滚动仍定位整条消息行，但闪动只作用在聊天气泡本体，
+              // 不再整行背景填充；flashElement 内部保证全应用同时只有一个目标在闪。
               (el as HTMLElement).scrollIntoView({ behavior: 'smooth', block: 'start' });
-              flashElement(el as HTMLElement);
+              const bubble = (el as HTMLElement).querySelector('.bubble') as HTMLElement | null;
+              flashElement(bubble || (el as HTMLElement), 'bubble-flash');
             }
 
           }}

@@ -2554,10 +2554,11 @@ export const MiniChat: React.FC = () => {
           onJump={(msgId) => {
             const el = document.querySelector(`[data-mid="${msgId}"]`);
             if (el) {
-              // v2.3.112 F6：跳转落点改为页面最上方（目标在可滚动内容末尾时会翻到最底部），
-              // 并补上闪烁高亮 5 秒（此前消息跳转不闪动）
+              // v2.3.112 F6：跳转落点改为页面最上方（目标在可滚动内容末尾时会翻到最底部）
+              // v3.0.26 Bug 2b：滚动定位整行，闪动只作用在气泡本体（柔和内描边）。
               (el as HTMLElement).scrollIntoView({ behavior: 'smooth', block: 'start' });
-              flashElement(el as HTMLElement);
+              const bubble = (el as HTMLElement).querySelector('.bubble') as HTMLElement | null;
+              flashElement(bubble || (el as HTMLElement), 'bubble-flash');
             }
           }}
         />

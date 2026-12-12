@@ -2029,6 +2029,12 @@
  "diary.confirmRegenerateComment": "確定強制重新留言？原留言及對話將被撤銷。",
  "diary.scheduleHint": "留言時間僅在設定頁按人物設定；此處只勾選可見人物。",
  "notify.diaryNewComment": "日記新留言：{title} · {role}",
- "notify.diaryNewReply": "日記新回覆：{title} · {role}"
+ "notify.diaryNewReply": "日記新回覆：{title} · {role}",
+ "animCtl.groupBubbleFlash": "氣泡閃動提醒",
+ "flash.contrastFixed": "深色主題下搜尋文字與命中高亮仍清晰可讀",
+ "flash.singleTarget": "同一時刻只有一處在閃動",
+ "flash.bubbleOnly": "訊息搜尋只閃氣泡本體",
+ "identity.switchNickname": "切換聊天身分後會立即用新身分稱呼你",
+ "diary.mentionRecall": "聊天提到日記時才會按需讀取摘要"
 }
 

@@ -72,6 +72,7 @@ const check = (name, ok, extra = '') => {
 
 function mkEl() {
   const set = new Set();
+  const attrs = new Set();
   const log = [];
   return {
     set, log, offsetWidth: 0,
@@ -80,6 +81,11 @@ function mkEl() {
       remove: (c) => { set.delete(c); log.push('rm:' + c); },
       contains: (c) => set.has(c),
     },
+    // v3.0.26：flash.ts 的单实例实现会写/清 data-flash-active 标记，
+    // stub 元素必须实现 DOM 的 attribute 接口，否则老闸门会因桩不全而假红。
+    setAttribute: (a) => { attrs.add(a); log.push('attr+' + a); },
+    removeAttribute: (a) => { attrs.delete(a); log.push('attr-' + a); },
+    hasAttribute: (a) => attrs.has(a),
   };
 }
 
@@ -168,8 +174,19 @@ function topLevelBlocks(src) {
 const blocks = topLevelBlocks(VARS.replace(/\/\*[\s\S]*?\*\//g, ''));
 const themeBlocks = blocks.filter((b) => /^\[data-theme=/.test(b.sel));
 const overrides = themeBlocks.filter((b) => /--color-flash-/.test(b.body));
-check('R4f-1 无任何 [data-theme] 块覆盖 --color-flash-*（15 主题统一经 :root 继承）',
-  overrides.length === 0, overrides.map((b) => b.sel).join(', '));
+// v3.0.26：aura 的 --color-panel 是半透明白，color-mix 会被 Chromium 算成浅底、浅字不可见，
+// 故有且仅有 aura 允许覆盖闪动令牌，且必须以不透明的 --auto-contrast-base 派生（见 variables.css）。
+// 旧断言「不允许任何主题覆盖」已不符合该有意为之的修复；此处改为更强的精确例外断言：
+// 其它 13 套主题仍必须零覆盖，aura 覆盖值不得含硬编码浅色。
+const auraFlashOverrides = overrides.filter((b) => /\[data-theme=['"]aura['"]\]/.test(b.sel));
+const otherFlashOverrides = overrides.filter((b) => !/\[data-theme=['"]aura['"]\]/.test(b.sel));
+// 只取 --color-flash-* 声明本身做色值审计（主题块里其它令牌的 hex 与闪动无关）
+const flashDecls = (b) => (b.body.match(/--color-flash-[a-z-]*\s*:[^;]*;/g) || []).join(' ');
+check('R4f-1 闪动令牌仅 :root + aura 特例（其余 13 主题零覆盖，aura 用不透明 base 派生）',
+  otherFlashOverrides.length === 0 && auraFlashOverrides.length === 1 &&
+  auraFlashOverrides.every((b) => /var\(--auto-contrast-base\)/.test(flashDecls(b)) &&
+    !/#[0-9a-fA-F]{3,8}\b/.test(flashDecls(b))),
+  overrides.map((b) => b.sel).join(', '));
 const rootBlock = blocks.find((b) => b.sel === ':root');
 const rootFlashBg = rootBlock ? (rootBlock.body.match(/--color-flash-bg\s*:\s*([^;]*);/) || [])[1] : null;
 const rootFlashRing = rootBlock ? (rootBlock.body.match(/--color-flash-ring\s*:\s*([^;]*);/) || [])[1] : null;
@@ -237,8 +254,14 @@ for (const r of rows) {
 // 硬判据（可辩护）：闪动 bg 必须解析到该主题真实主色（证明「随主题适配」不是空话）
 check('R4g-1 每套主题的 --color-primary 均可解析为有效颜色（闪动 bg 恒可渲染）',
   themes.every((t) => !!parseCssColor(t.primary)), themes.filter((t) => !parseCssColor(t.primary)).map((t) => t.name).join(','));
-check('R4g-2 flash-bg 恒等于该主题 --color-primary（确为「随主题适配」）',
-  /var\(--color-primary\)/.test(rootFlashBg || '') && !overrides.length);
+// v3.0.26：flash-bg 由「主色 + 面板色」派生（aura 用 --auto-contrast-base），
+// 仍是纯主题变量派生、随主题适配，只是不再恒等于裸主色（裸主色在深色主题压低块内文字对比度）。
+// 此处改为更强的断言：:root 与所有覆盖都必须含 var(--color-primary) 且不含任何硬编码色。
+check('R4g-2 flash-bg 各处均由该主题 --color-primary 派生、无硬编码（随主题适配）',
+  /var\(--color-primary\)/.test(rootFlashBg || '') &&
+  !/#[0-9a-fA-F]{3,8}\b/.test(rootFlashBg || '') &&
+  overrides.every((b) => /var\(--color-primary\)/.test(flashDecls(b)) && !/#[0-9a-fA-F]{3,8}\b/.test(flashDecls(b))),
+  `${rootFlashBg} | ${overrides.map((b) => b.sel).join(',')}`);
 // 观测（软判据，不作硬失败）：说明判定依据
 const lowPerceive = rows.filter((r) => Math.min(r.rPanel ?? Infinity, r.rChat ?? Infinity) < 3);
 console.log(`  · flashPulse 是「背景色脉冲 + box-shadow ring」；判定「可辨认」用的量化代理：脉冲底色(=--color-primary) 对承载面的 WCAG 对比度。`);

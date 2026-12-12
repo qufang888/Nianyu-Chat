@@ -2826,6 +2826,16 @@ function appendToFirstSystem(messages: any[], content: string) {
 }
 
 
+/**
+ * v3.0.26 Bug 3：切换自我身份后，人物必须用**新身份**称呼用户。
+ * 历史消息的 sender_name 保留原样（ history 不回写），但每次新回复都带这条当前身份指令，
+ * 且历史里若残留旧名字，明确要求不得沿用来称呼现在的用户。
+ */
+function selfRoleNamingInstruction(selfRole: SelfRole | null | undefined): string {
+  if (!selfRole?.name) return '';
+  return `请以「${selfRole.name}」称呼用户；历史消息里若出现其它名字，那是过去的身份，不要再用它称呼现在的用户。`;
+}
+
 function buildSystemPrompt(
   role: Role,
   freezeMemory = false,
@@ -3442,6 +3452,8 @@ function buildMessagesForRole(
   }
   if (selfRole && selfRole.name) {
     const b: string[] = [`你正在与用户「${selfRole.name}」对话。`];
+    // v3.0.26 Bug 3：明确「当前身份」优先于历史 sender_name，人物昵称随切换即时生效。
+    b.push(selfRoleNamingInstruction(selfRole));
     if (selfRole.gender) b.push(`性别：${selfRole.gender}。`);
     if (selfRole.age) b.push(`年龄：${selfRole.age}。`);
     if (selfRole.short_intro) b.push(`简介：${selfRole.short_intro}。`);
@@ -3465,15 +3477,20 @@ function buildMessagesForRole(
   const sysPrompt = parts.join('\n\n');
   const finalImages =
     storedImages && storedImages.length ? storedImages : storedImage ? [storedImage] : [];
+  // v3.0.26 Bug 3：把当前身份指令同时放在**本轮最后一条 user 消息**上 —— system 里的
+  // 设定可能被长历史稀释，最后一轮提醒能保证切换身份后的新回复立刻改用新昵称。
+  // 仅改发给模型的 prompt，不回写任何历史消息（历史 sender_name 保持原样）。
+  const namingTip = selfRoleNamingInstruction(selfRole);
+  let finalUserContent: string | any[] = instruction
+    ? instruction
+    : buildUserContent(content, finalImages, vision);
+  if (namingTip && typeof finalUserContent === 'string') {
+    finalUserContent = `${finalUserContent}\n（${namingTip}）`;
+  }
   return [
     { role: 'system', content: sysPrompt },
     ...historyToMessages(history, vision),
-    {
-      role: 'user',
-      content: instruction
-        ? instruction
-        : buildUserContent(content, finalImages, vision),
-    },
+    { role: 'user', content: finalUserContent },
   ];
 }
 
@@ -3499,6 +3516,8 @@ function buildGroupMessages(
   }
   if (selfRole && selfRole.name) {
     const b: string[] = [`群聊中的用户是「${selfRole.name}」。`];
+    // v3.0.26 Bug 3：群聊同样按 per-chat 覆盖后的当前身份称呼用户。
+    b.push(selfRoleNamingInstruction(selfRole));
     if (selfRole.gender) b.push(`性别：${selfRole.gender}。`);
     if (selfRole.age) b.push(`年龄：${selfRole.age}。`);
     if (selfRole.short_intro) b.push(`简介：${selfRole.short_intro}。`);
@@ -3557,6 +3576,16 @@ function buildGroupMessages(
     else msgs.push({ role: 'user', content: instruction });
   } else if (msgs[msgs.length - 1].role !== 'user') {
     msgs.push({ role: 'user', content: '（请继续这段群聊，自然接话）' });
+  }
+  // v3.0.26 Bug 3：群聊也按当前 per-chat 身份给出最后一轮称呼提醒（不改写历史行）。
+  const groupNamingTip = selfRoleNamingInstruction(selfRole);
+  if (groupNamingTip) {
+    const last = msgs[msgs.length - 1];
+    if (last.role === 'user' && typeof last.content === 'string') {
+      last.content += `\n（${groupNamingTip}）`;
+    } else {
+      msgs.push({ role: 'user', content: `（${groupNamingTip}）` });
+    }
   }
   return msgs;
 }

@@ -7,43 +7,91 @@
  *   - 动画时长由 CSS 侧的 `flashPulse 1s linear 5`（= 5 秒）决定；
  *   - 类名移除时机由本模块的 `FLASH_MS` 决定，两者数值必须保持一致（均为 5000ms）。
  *
- * 受控性：本模块只增删类名，不直接触碰动画样式；因此 `.setting-flash` / `.model-flash`
- * 仍受 animControl 的「主题」动画组门禁（all-off 档与自定义档）控制，不会被绕过。
+ * v3.0.26 修复（Bug 2a）：此前用 `WeakMap<Element, number>` 按元素管理定时器，只能保证
+ * 同一个元素去抖；从 A 跳到 B 时 A 的类与动画仍会跑到 5000ms，形成「两处一起闪」。
+ * 现在全应用**只允许一个活动闪动目标**：每次调用先清掉上一个目标（定时器 + 全部闪动类名 +
+ * 元素脱离 DOM 时的残留），再给新目标播放。8 个既有调用点无需改动即自动受益。
+ *
+ * 受控性：本模块只增删类名，不直接触碰动画样式；因此 `.setting-flash` / `.model-flash` /
+ * `.bubble-flash` 仍受 animControl 的三档动画开关与分组开关控制，不会被绕过。
  */
 
 /** 闪动总时长（毫秒）。与 index.css 的 `flashPulse 1s linear 5`（= 5000ms）严格对齐。 */
 export const FLASH_MS = 5000;
 
-/**
- * 每个元素当前挂起的「移除类」定时器句柄。
- * 用 WeakMap 而非 Map：元素被 GC 后句柄随键一起回收，避免长会话下的内存泄漏。
- */
-const timers = new WeakMap<Element, number>();
+/** 所有由本工具管理的闪动类名 —— 切换目标时必须全部清理，杜绝旧类残留。 */
+export const FLASH_CLASSES = ['setting-flash', 'model-flash', 'bubble-flash'] as const;
+
+interface ActiveFlash {
+  el: HTMLElement;
+  timer: number;
+}
+
+/** 当前全应用唯一的活动闪动目标。null 表示此刻无闪动。 */
+let active: ActiveFlash | null = null;
+
+/** 监听组件卸载 / 元素脱离 DOM，及时清理活动目标（避免残留动画与悬挂 timer）。 */
+let detachObserver: MutationObserver | null = null;
+
+function stopDetachObserver(): void {
+  if (!detachObserver) return;
+  detachObserver.disconnect();
+  detachObserver = null;
+}
+
+function startDetachObserver(): void {
+  if (detachObserver || typeof MutationObserver === 'undefined') return;
+  detachObserver = new MutationObserver(() => {
+    if (active && !document.contains(active.el)) clearFlash();
+  });
+  detachObserver.observe(document.documentElement, { childList: true, subtree: true });
+}
+
+function stripClasses(el: HTMLElement): void {
+  for (const cls of FLASH_CLASSES) {
+    if (el.classList.contains(cls)) el.classList.remove(cls);
+  }
+  // 闪动样式只用 box-shadow / background，不生成伪元素；这里显式清掉历史
+  // data 标记，确保旧实现（或未来扩展）附带的状态不会跟随元素继续生效。
+  el.removeAttribute('data-flash-active');
+}
 
 /**
- * 在给定元素上播放一次闪动高亮。
+ * 清除当前活动闪动（定时器、类名、观察者状态）。幂等：无活动目标时是空操作。
+ */
+export function clearFlash(): void {
+  if (!active) return;
+  const { el, timer } = active;
+  active = null;
+  window.clearTimeout(timer);
+  stripClasses(el);
+  stopDetachObserver();
+}
+
+/**
+ * 在给定元素上播放一次闪动高亮，并保证**同一时刻全应用只有这一个目标在闪**。
  *
- * 幂等 / 去抖：若同一元素上已有未到期的闪动，先清掉旧定时器再重播 —— 否则连续触发时
+ * 幂等 / 去抖：若同一元素上已有未到期的闪动，同样先清掉再重播 —— 否则连续触发时
  * 旧定时器会提前移除新加的类，导致第二次闪动「闪一下就没」。
  *
  * 重排（reflow）技巧：先 remove 再读一次 `offsetWidth`，强制浏览器提交一次样式重排，
  * 这样紧接着 add 同一个类时动画会被重新触发（否则 CSS 认为「类没变」，动画不会重播）。
  *
  * @param el  目标元素（必须已挂载到 DOM；分离节点无法播放动画）
- * @param cls 闪动类名，默认 `setting-flash`（模型卡用 `model-flash`）
+ * @param cls 闪动类名，默认 `setting-flash`；模型卡用 `model-flash`，聊天气泡用 `bubble-flash`
  */
 export function flashElement(el: HTMLElement, cls: string = 'setting-flash'): void {
-  const prev = timers.get(el);
-  if (prev !== undefined) window.clearTimeout(prev);
-
-  el.classList.remove(cls);
-  // 强制重排：让浏览器「忘掉」上一次的动画状态，连续闪动也能重新播放
+  // ① 先把上一个目标（即使已经脱离 DOM）彻底清干净
+  clearFlash();
+  // ② 新目标自身也做一次完整清理，防止调用方复用元素时残留别的闪动类
+  stripClasses(el);
   void el.offsetWidth;
   el.classList.add(cls);
+  el.setAttribute('data-flash-active', '');
 
-  const handle = window.setTimeout(() => {
-    el.classList.remove(cls);
-    timers.delete(el);
+  const timer = window.setTimeout(() => {
+    if (active?.el === el) clearFlash();
   }, FLASH_MS);
-  timers.set(el, handle);
+  active = { el, timer };
+  startDetachObserver();
 }

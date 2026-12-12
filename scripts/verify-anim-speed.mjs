@@ -89,7 +89,10 @@ const EXEMPT_RULES = [
     // modelFlash 1s×3 两套实现合并为 `flashPulse 1s linear 5` = 5s）。故：
     //   ① 豁免规则同步纳入新 keyframe 名 flashPulse（保留旧名以兼容历史书写）；
     //   ② 合并后 `.setting-flash, .model-flash` 是**一条**声明，规则命中数下限由 2 调整为 1。
-    test: /\b(flashPulse|settingFlash|modelFlash)\b/,
+    // v3.0.26：新增气泡闪动 keyframe `bubbleFlash`（1s×5 = 5s），同样配套 flashElement 的
+    // FLASH_MS(5000) 定时移除类 —— 若给它加 calc(--anim-speed) 会破坏 CSS/JS 时长配对，
+    // 故与 flashPulse 同属「功能性跳转反馈」豁免。仅精确纳入该 keyframe 名，不放宽其它声明。
+    test: /\b(flashPulse|bubbleFlash|settingFlash|modelFlash)\b/,
     why: '跳转高亮反馈：功能性提示，配套 flashElement 的 FLASH_MS(5000) 定时移除类',
     minCount: 1,
   },

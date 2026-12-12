@@ -2029,6 +2029,12 @@
  "diary.confirmRegenerateComment": "コメントを再生成しますか？元のコメントと会話は取り消されます。",
  "diary.scheduleHint": "コメント時刻は設定画面で人物ごとに設定します。ここでは表示対象だけを選びます。",
  "notify.diaryNewComment": "日記の新しいコメント: {title} · {role}",
- "notify.diaryNewReply": "日記の新しい返信: {title} · {role}"
+ "notify.diaryNewReply": "日記の新しい返信: {title} · {role}",
+ "animCtl.groupBubbleFlash": "バブル闪烁",
+ "flash.contrastFixed": "ダークテーマでも検索文字とハイライトが読みやすい",
+ "flash.singleTarget": "同時に闪烁するのは一箇所だけ",
+ "flash.bubbleOnly": "検索ではバブル本体だけが闪烁",
+ "identity.switchNickname": "身份切替後、キャラはすぐ新しい名前で呼びかける",
+ "diary.mentionRecall": "日記に言及した時だけ要約を読む"
 }
 

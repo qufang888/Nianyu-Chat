@@ -2029,6 +2029,12 @@
  "diary.confirmRegenerateComment": "Kommentar wirklich neu erstellen? Der ursprüngliche Kommentar und das Gespräch werden widerrufen.",
  "diary.scheduleHint": "Die Kommentarzeit wird in den Einstellungen pro Person festgelegt; hier wird nur die Sichtbarkeit gewählt.",
  "notify.diaryNewComment": "Neuer Tagebuchkommentar: {title} · {role}",
- "notify.diaryNewReply": "Neue Tagebuchantwort: {title} · {role}"
+ "notify.diaryNewReply": "Neue Tagebuchantwort: {title} · {role}",
+ "animCtl.groupBubbleFlash": "Blitzender Nachrichten-Hinweis",
+ "flash.contrastFixed": "Suchtext und Treffer bleiben in dunklen Designs lesbar",
+ "flash.singleTarget": "Jeweils nur eine Hervorhebung blinkt",
+ "flash.bubbleOnly": "Die Suche blinkt nur die Nachrichtenblase",
+ "identity.switchNickname": "Nach Identitätswechsel spricht die Person dich sofort neu an",
+ "diary.mentionRecall": "Nur bei Erwähnung eines Tagebuchs liest die KI die Zusammenfassung"
 }
 

@@ -1,6 +1,6 @@
 {
   "name": "nianyu-client",
-  "version": "3.0.25",
+  "version": "3.0.26",
   "description": "念语 - AI 数字人聊天客户端 (Electron + React + TypeScript)",
   "main": "dist-electron/electron/main.js",
   "author": "前方",
@@ -45,7 +45,12 @@
     "verify:diary-ui-3022": "node scripts/verify-diary-ui-v3022.mjs",
     "verify:diary-ui-3023": "node scripts/verify-diary-ui-v3023.mjs",
     "verify:diary-comments-3024": "node scripts/verify-diary-comments-3024.mjs",
-    "verify:diary-summary-comment-3025": "node scripts/verify-diary-summary-comment-v3025.mjs"
+    "verify:diary-summary-comment-3025": "node scripts/verify-diary-summary-comment-v3025.mjs",
+    "verify:contrast-dark-3026": "node scripts/verify-contrast-dark-v3026.mjs",
+    "verify:flash-single-3026": "node scripts/verify-flash-single-v3026.mjs",
+    "verify:identity-nickname-3026": "node scripts/verify-identity-nickname-v3026.mjs",
+    "verify:diary-recall-3026": "node scripts/verify-diary-recall-v3026.mjs",
+    "verify:mutation-3026": "node scripts/mutation-v3026.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",

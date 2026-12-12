@@ -2029,6 +2029,12 @@
  "diary.confirmRegenerateComment": "Принудительно создать новый комментарий? Исходный комментарий и диалог будут отозваны.",
  "diary.scheduleHint": "Время комментариев задаётся в настройках для каждого персонажа; здесь выбирается только видимость.",
  "notify.diaryNewComment": "Новый комментарий в дневнике: {title} · {role}",
- "notify.diaryNewReply": "Новый ответ в дневнике: {title} · {role}"
+ "notify.diaryNewReply": "Новый ответ в дневнике: {title} · {role}",
+ "animCtl.groupBubbleFlash": "Подсветка пузыря",
+ "flash.contrastFixed": "Текст поиска и выделения читаемы в тёмных темах",
+ "flash.singleTarget": "Одновременно мигает только одна подсветка",
+ "flash.bubbleOnly": "Поиск подсвечивает только пузырь",
+ "identity.switchNickname": "После смены личности персонаж сразу называет новым именем",
+ "diary.mentionRecall": "ИИ читает заметку только при упоминании дневника"
 }
 

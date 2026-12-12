@@ -4074,13 +4074,16 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
 }
 .msg-search-count {
   font-size: 12px;
-  color: var(--color-text-secondary, #888);
+  /* v3.0.26 QA Round 1：aura 下通用 secondary 只有 4.322:1，改走搜索面专用派生令牌 */
+  color: var(--color-search-secondary);
   white-space: nowrap;
 }
 .msg-search-nav,
 .msg-search-close {
   border: none;
-  background: var(--color-bg-secondary, #f0f0f0);
+  /* v3.0.26：--color-bg-secondary 已在 variables.css :root 定义为面板派生色，
+     不再回退到浅色硬编码（深色主题下浅底浅字不可读）。 */
+  background: var(--color-bg-secondary);
   color: var(--color-text, #333);
   border-radius: 6px;
   width: 26px;
@@ -4118,17 +4121,20 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   border: 1px solid transparent;
 }
 .msg-search-item:hover {
-  background: var(--color-bg-secondary, #f5f5f5);
+  background: var(--color-bg-secondary);
 }
 .msg-search-item.active {
-  background: var(--color-primary-soft, #e8f3ff);
+  /* v3.0.26：旧回退 #e8f3ff 在所有深色主题里配 --color-text 只有 ~1.0:1，
+     改用主题变量派生的浅强调面，文字仍用各主题原生 --color-text。 */
+  background: var(--color-search-surface);
   border-color: var(--color-primary, #2e8bff);
 }
 .msg-search-meta {
   display: flex;
   justify-content: space-between;
   font-size: 12px;
-  color: var(--color-text-secondary, #888);
+  /* v3.0.26 QA Round 1：时间标签在 dark 主题原为 4.076:1，改用搜索面专用派生令牌 */
+  color: var(--color-search-secondary);
 }
 .msg-search-sender {
   font-weight: 600;
@@ -4494,14 +4500,20 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   transition: background var(--transition), color var(--transition);
 }
 .search-suggest-item.active {
-  background: var(--color-primary);
-  color: var(--color-primary-text);
+  /* v3.0.26 QA Round 1：裸主色底 + primary-text 在 12/14 主题只有 2.38~4.49:1。
+     改为「主色 + 面板色」派生的强调底 + 该主题正文色：仍是主色系选中态，
+     但 14 主题文字全部达 AA；aura 在 variables.css 用不透明 base 派生。 */
+  background: var(--color-search-active-bg);
+  color: var(--color-search-active-text);
 }
-/* 高亮态下命中片段反色（项目既有的 .search-hl 在 wechat 主题下白底绿字对比度偏低，
-   选中行改为「底色/文字互换」以保证命中词依然读得清） */
+/* v3.0.26：选中候选行的底色是 --color-primary（深色主题下多为亮蓝/亮紫/亮橙），
+   旧「底色/文字互换」会让命中词落在白字或主色字上，实测 2.3~3.9:1 不达 AA。
+   改成「面板底 + 正文色」，与主题一致且任意主题都 ≥4.5:1。 */
 .search-suggest-item.active .search-hl {
-  background: var(--color-primary-text);
-  color: var(--color-primary);
+  /* 用不透明的 --color-search-surface（aura 下由深色 base 派生），避免半透明面板
+     压在亮主色行上变成浅底浅字；正文色仍取主题原生 --color-text。 */
+  background: var(--color-search-surface);
+  color: var(--color-text);
 }
 .search-suggest-empty {
   padding: 8px 10px;
@@ -4568,7 +4580,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
 .list-search-badge.list-search-badge-active,
 .search-suggest-item.active .list-search-badge {
   border-color: var(--color-primary-text);
-  color: var(--color-primary-text);
+  color: var(--color-search-active-text);
 }
 
 /* ===== 需求 14：不常用聊天文件夹 ===== */
@@ -4616,8 +4628,11 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   padding: 0 5px;
 }
 .search-hl {
-  background: var(--color-primary, #3a8fd0);
-  color: var(--color-primary-text, #fff);
+  /* v3.0.26：命中高亮旧口径 = 主色底 + --color-primary-text，14 主题真实渲染
+     只有 wechat 1.17 / dark 2.62 / graphite 2.3 :1，远低于 AA。
+     改走主题变量派生的柔和强调底 + 该主题正文色，保留高亮观感但不再牺牲可读性。 */
+  background: var(--color-search-hl-bg);
+  color: var(--color-search-hl-text);
   border-radius: 4px;
   padding: 0 2px;
 }
@@ -4689,12 +4704,32 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
 }
 @keyframes flashPulse {
   0% {
+    /* v3.0.26：底色改为面板派生的柔和强调色，光晕收进控件内侧（原来 0 0 0 4px
+       外扩硬描边会盖住整块区域并压低块内文字对比度）。形状仍跟随控件自身。 */
     background: var(--color-flash-bg);
-    box-shadow: 0 0 0 4px var(--color-flash-ring);
+    box-shadow: inset 0 0 0 2px var(--color-flash-ring);
   }
   100% {
     background: transparent;
-    box-shadow: 0 0 0 0 transparent;
+    box-shadow: inset 0 0 0 0 transparent;
+  }
+}
+
+/* ===== v3.0.26 Bug 2b：消息查找跳转只闪「聊天气泡本体」，不闪整条消息行 =====
+   旧实现 flashElement 拿到 [data-mid] 的 .msg-row（头像 + 正文 + 时间整行），
+   再用 .setting-flash 的整块背景填充，视觉上就是「整一块在闪」。
+   新类只给 .bubble 加柔和内描边 + 轻微外发光，不改背景 → 正文始终读得清。
+   时长仍是 1s × 5 = 5000ms，且与 flash.ts 的 FLASH_MS 严格配对；
+   动画登记在 animControl 的独立 bubble-flash 分组，受三档总开关控制。 */
+.bubble-flash {
+  animation: bubbleFlash 1s linear 5;
+}
+@keyframes bubbleFlash {
+  0% {
+    box-shadow: inset 0 0 0 2px var(--color-flash-ring), 0 0 10px var(--color-flash-ring);
+  }
+  100% {
+    box-shadow: inset 0 0 0 0 transparent, 0 0 0 transparent;
   }
 }
 

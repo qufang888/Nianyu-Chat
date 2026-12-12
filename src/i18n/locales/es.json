@@ -2029,6 +2029,12 @@
  "diary.confirmRegenerateComment": "¿Forzar un nuevo comentario? El comentario original y su conversación se revocarán.",
  "diary.scheduleHint": "El horario se configura por persona en Ajustes; aquí solo se elige la visibilidad.",
  "notify.diaryNewComment": "Nuevo comentario en el diario: {title} · {role}",
- "notify.diaryNewReply": "Nueva respuesta en el diario: {title} · {role}"
+ "notify.diaryNewReply": "Nueva respuesta en el diario: {title} · {role}",
+ "animCtl.groupBubbleFlash": "Destello de burbuja",
+ "flash.contrastFixed": "El texto de búsqueda y los resaltados siguen legibles en temas oscuros",
+ "flash.singleTarget": "Solo un resaltado parpadea a la vez",
+ "flash.bubbleOnly": "La búsqueda parpadea solo la burbuja",
+ "identity.switchNickname": "Al cambiar de identidad, el personaje te llama con el nombre nuevo",
+ "diary.mentionRecall": "La IA lee el resumen solo si mencionas el diario"
 }
 

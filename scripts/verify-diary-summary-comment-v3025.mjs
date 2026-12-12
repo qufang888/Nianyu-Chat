@@ -328,7 +328,10 @@ section('B3 编辑面板有限高度自适应 / 保存取消可达 / 240px 内�
 // ---------------------------------------------------------------- 版本 / 文档 / 全局约束
 section('C 版本 / 文档同步 / 全局约束');
 {
-  ok('C package.json = 3.0.25', pkg.version === '3.0.25');
+  // v3.0.26 在 3.0.25 基线上继续做 BugFix；本门守的是「不回退 3.0.25 成果」，
+  // 故接受 >=3.0.25 的新版本号，但下面的 3.0.25 同步与行为断言一条都不放宽。
+  ok('C package.json >= 3.0.25（含 v3.0.26 BugFix 基线）',
+    /^3\.0\.(2[5-9]|[3-9]\d)$/.test(pkg.version), pkg.version);
   ok('C 新闸门已登记 npm script', /"verify:diary-summary-comment-3025"/.test(read('package.json')));
   for (const f of ['README.md', '使用说明.md', '硬编码清单.md', '版本更新记录.md']) {
     ok(`C ${f} 同步 3.0.25`, read(f).includes('3.0.25'));

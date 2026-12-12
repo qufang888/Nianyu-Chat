@@ -721,7 +721,8 @@ export interface DiaryRecallLine {
 
 /**
  * v3.0.25 最小可靠触发：标题子串命中（≥2 字，取最长）或明确的日记指代 + 该身份册最近一篇。
- * 没有提及返回 null；绝不每轮无差别注入所有日记。
+ * v3.0.26 扩展：补上用户自然语言说法（「日记里说到」「日记写了什么」「刚才那篇」等），
+ * 仍是**只有明确提到日记才命中**，不提及时返回 null、绝不每轮无差别注入。
  */
 export function resolveMentionedDiary(
   text: string,
@@ -743,12 +744,42 @@ export function resolveMentionedDiary(
     }
   }
   if (best) return best;
-  const explicit = /(这|那|刚才|之前|上次|昨天|前天|提到|说过|写的那)\s*(篇|本)?\s*日记|日记(里|中|内容|说的|写的|提到)/;
+  // 只放行「指代 + 日记」或「日记 + 方位/内容动词」两类明确提及；
+  // 单纯出现「日记」二字（如「日记功能怎么用」）不注入正文/摘要。
+  const explicit = /(这|那|刚才|刚刚|之前|上次|昨天|前天|提到|说过|写过|写的那)\s*(篇|本|条)?\s*日记|日记\s*(里|中|内|内容|正文|说的|写的|写了|提到|说到|记着|记载)/;
   if (!explicit.test(s)) return null;
   return [...mine].sort((a, b) =>
     (b.date || '').localeCompare(a.date || '') ||
     (b.created_at || '').localeCompare(a.created_at || '')
   )[0] || null;
+}
+
+/**
+ * v3.0.26：无 AI 摘要 / 留言时的**有界摘要兜底**。
+ *
+ * v3.0.25 的回忆块只挑已存在的 AI 产物；日记刚开放可见范围但还没生成摘要/留言时
+ * （或旧数据迁移过来没有产物），「这篇日记里写了什么」永远拿到空串 —— 这是用户实测
+ * 「AI 看不到日记」的根因之一。这里从正文抽取前两句并限长（≤80 字且必短于全文），
+ * 只作为摘要使用，**绝不把整篇正文塞进 prompt**；有 AI 摘要时优先走 AI 摘要，本函数不参与。
+ */
+export function buildDiaryBrief(d: DiaryEntry): string {
+  const clean = String(d?.content || '')
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!clean) return '';
+  const title = String(d.title || d.date || '日记').trim();
+  const sentences = clean.split(/(?<=[。！？；;.!?])/).map((x) => x.trim()).filter(Boolean);
+  let brief = (sentences.length > 1 ? `${sentences[0]}${sentences[1]}` : clean).trim();
+  // 强制短于全文：既防止短日记被整篇复述，也保证命中时 prompt 里没有 diary.content 全文。
+  const limit = Math.min(80, Math.max(1, Math.ceil(clean.length * 0.7)));
+  if (brief.length > limit) {
+    brief = `${brief.slice(0, limit).replace(/[，,、\s]+$/, '')}…`;
+  }
+  if (brief === clean || brief.length >= clean.length) {
+    brief = `${clean.slice(0, Math.max(1, Math.ceil(clean.length * 0.6)))}…`;
+  }
+  return `${title}：${brief}`;
 }
 
 /** 冻结快照（取消资格前最后状态）：仅在聊天回忆中使用，正常门控仍不产出。 */
@@ -824,6 +855,13 @@ export function buildDiaryRecallBlock(text: string, roleId: string, selfRoleId: 
   }
   // 取消资格后的冻结快照兜底（含该人物回复与用户回复）。
   for (const f of collectFrozenArtifactsForRole(d, store.summaries, roleId, selfId)) push(f);
+
+  // v3.0.26：没有任何 AI 产物（已开放但尚未总结/留言，或迁移来的旧日记）时才用有界摘要兜底。
+  // 必须仍通过当前可见范围门控（allowAi + visibleRoleIds），未授权角色 / 跨身份一律不泄漏。
+  if (lines.length === 0 && canRoleAccessDiary(d, roleId)) {
+    const brief = buildDiaryBrief(d);
+    if (brief) push({ kind: 'summary', text: brief, diaryId: d.id });
+  }
 
   if (lines.length === 0) return '';
   const ordered = [...lines.filter((l) => l.kind === 'summary'), ...lines.filter((l) => l.kind !== 'summary')];

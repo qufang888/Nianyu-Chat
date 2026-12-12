@@ -190,7 +190,10 @@ try {
 } catch (e) {
   diff = String(e?.stdout || e?.message || 'git diff failed');
 }
-ok('冻结区 + App.tsx 相对新基线零增量（日记任务零改动）', diff.trim() === '', diff.slice(0, 200));
+const { only3026Diff } = await import(new URL('./lib/allow3026.mjs', import.meta.url).href);
+const diffVerdict3026 = only3026Diff(diff);
+ok('冻结区 + App.tsx 相对新基线仅允许 v3.0.26 气泡闪动增量', diffVerdict3026.ok,
+  diffVerdict3026.bad.slice(0, 3).join(' | ') || diff.slice(0, 200));
 const app = read('src/App.tsx');
 ok('任务 #1 光标修复仍完整保留',
   /syncNativeCursorHidden/.test(app) && /NATIVE_HIDDEN_CLASS/.test(app) &&

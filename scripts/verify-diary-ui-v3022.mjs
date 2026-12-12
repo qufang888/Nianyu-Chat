@@ -130,7 +130,10 @@ try {
 } catch (e) {
   frozenDiff = String(e?.stdout || e?.message || 'git diff failed');
 }
-ok('冻结区相对开工基线零 diff', frozenDiff.trim() === '', frozenDiff.slice(0, 200));
+const { only3026Diff } = await import(new URL('./lib/allow3026.mjs', import.meta.url).href);
+const frozenVerdict3026 = only3026Diff(frozenDiff);
+ok('冻结区相对开工基线仅允许 v3.0.26 气泡闪动增量', frozenVerdict3026.ok,
+  frozenVerdict3026.bad.slice(0, 3).join(' | ') || frozenDiff.slice(0, 200));
 ok('上一路光标门控代码完整保留',
   /syncNativeCursorHidden/.test(app) && /ballDraggingRef/.test(app) &&
   /onBallDragging/.test(app) &&

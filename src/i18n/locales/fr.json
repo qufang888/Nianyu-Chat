@@ -2029,6 +2029,12 @@
  "diary.confirmRegenerateComment": "Forcer un nouveau commentaire ? Le commentaire d'origine et sa conversation seront révoqués.",
  "diary.scheduleHint": "L'horaire est configuré par personne dans les Paramètres ; ici, choisissez seulement la visibilité.",
  "notify.diaryNewComment": "Nouveau commentaire du journal : {title} · {role}",
- "notify.diaryNewReply": "Nouvelle réponse du journal : {title} · {role}"
+ "notify.diaryNewReply": "Nouvelle réponse du journal : {title} · {role}",
+ "animCtl.groupBubbleFlash": "Clignotement de la bulle",
+ "flash.contrastFixed": "Le texte de recherche et les surlignages restent lisibles en thème sombre",
+ "flash.singleTarget": "Un seul surlignage clignote à la fois",
+ "flash.bubbleOnly": "La recherche ne fait clignoter que la bulle",
+ "identity.switchNickname": "Après un changement d’identité, le personnage vous appelle par le nouveau nom",
+ "diary.mentionRecall": "L’IA ne lit le résumé que si vous mentionnez le journal"
 }
 

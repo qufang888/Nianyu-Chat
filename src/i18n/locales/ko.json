@@ -2029,6 +2029,12 @@
  "diary.confirmRegenerateComment": "댓글을 강제로 다시 생성할까요? 기존 댓글과 대화가 취소됩니다.",
  "diary.scheduleHint": "댓글 시간은 설정에서 인물별로 지정합니다. 여기서는 표시 대상만 선택하세요.",
  "notify.diaryNewComment": "일기 새 댓글: {title} · {role}",
- "notify.diaryNewReply": "일기 새 답장: {title} · {role}"
+ "notify.diaryNewReply": "일기 새 답장: {title} · {role}",
+ "animCtl.groupBubbleFlash": "버블 깜박임",
+ "flash.contrastFixed": "어두운 테마에서도 검색 글자와 강조가 읽힙니다",
+ "flash.singleTarget": "한 번에 한 곳만 깜박입니다",
+ "flash.bubbleOnly": "검색은 버블만 깜박입니다",
+ "identity.switchNickname": "신분 전환 후 캐릭터가 새 이름으로 부릅니다",
+ "diary.mentionRecall": "일기를 언급할 때만 요약을 읽습니다"
 }
 
