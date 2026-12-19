@@ -500,19 +500,22 @@ export const DiaryView: React.FC<{
                       onChange={(e) => setEditor({ ...editor, content: e.target.value })}
                     />
                   </div>
-                  <label className="diary-check">
-                    <input
-                      type="checkbox"
-                      checked={editor.allowAi}
-                      onChange={(e) => setEditor({
-                        ...editor,
-                        allowAi: e.target.checked,
-                        visibleRoleIds: e.target.checked ? editor.visibleRoleIds : [],
-                      })}
-                    />
-                    <span>{t('diary.allowAi')}</span>
-                  </label>
-                  <div className="diary-hint">{t('diary.allowAiHint')}</div>
+                  {/* v3.0.27：独立 flex 行，保证正文 textarea 与「允许 AI 留言」全比例不重叠 */}
+                  <div className="diary-check-block">
+                    <label className="diary-check">
+                      <input
+                        type="checkbox"
+                        checked={editor.allowAi}
+                        onChange={(e) => setEditor({
+                          ...editor,
+                          allowAi: e.target.checked,
+                          visibleRoleIds: e.target.checked ? editor.visibleRoleIds : [],
+                        })}
+                      />
+                      <span>{t('diary.allowAi')}</span>
+                    </label>
+                    <div className="diary-hint diary-hint--tight">{t('diary.allowAiHint')}</div>
+                  </div>
                   <fieldset className="diary-role-pick" disabled={!editor.allowAi}>
                     <legend>{t('diary.visibleRoles')}</legend>
                     {!editor.allowAi && <div className="diary-hint">{t('diary.visibleRolesHint')}</div>}

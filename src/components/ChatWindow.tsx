@@ -12,6 +12,8 @@ import { useI18n } from '../i18n/I18nContext';
 import { useTheme } from '../theme/ThemeContext';
 
 import type { ChatListItem, ChatMessage, ChatType, Role, SelfRole, UpdateStatus, WorldBook } from '../types';
+// v3.0.27：生视频参数控件（主窗弹窗 + 图生视频共用）
+import VideoOptionsFields, { DEFAULT_VIDEO_OPTIONS, toVideoGenerateOptions, type VideoOptionsValue } from './VideoOptionsFields';
 
 
 
@@ -227,6 +229,9 @@ export const ChatWindow: React.FC<{
   const [genVideoOpen, setGenVideoOpen] = useState(false); // 生视频弹窗
 
   const [genVideoText, setGenVideoText] = useState('');
+
+  // v3.0.27：本次生视频参数（名称/比例/时长），仅随请求透传，不写入聊天消息
+  const [videoOpts, setVideoOpts] = useState<VideoOptionsValue>({ ...DEFAULT_VIDEO_OPTIONS });
 
   const [aiCompleteLoading, setAiCompleteLoading] = useState(false); // AI 补全提示词中
 
@@ -790,6 +795,14 @@ export const ChatWindow: React.FC<{
   // 轻提示（自动出现又自动缩回，无需手动关闭）
 
   const { toast, showToast } = useToast();
+
+  // v3.0.27：主进程参数校验回退提示（video:done.warn），不新增 IPC。
+  useEffect(() => {
+    const off = api.onVideoDone((_e, data) => {
+      for (const code of data.warn || []) showToast(t(code));
+    });
+    return off;
+  }, [showToast, t]);
 
   // v2.3.81：订阅异步场景生图三态（sceneImage:status）。仅跟踪「当前打开的会话」，
   // 收到 success / failed 时由 hook 内部弹站内 Toast；窗口不可见时改由主进程后台卡片负责。
@@ -3164,7 +3177,7 @@ export const ChatWindow: React.FC<{
 
     try {
 
-      await api.generateVideo(chatType, chatId, prompt);
+      await api.generateVideo(chatType, chatId, prompt, toVideoGenerateOptions(videoOpts));
 
     } catch (e: any) {
 
@@ -3204,7 +3217,7 @@ export const ChatWindow: React.FC<{
 
       try {
 
-        await api.generateImageFromImage(chatType, chatId, text, img, kind);
+        await api.generateImageFromImage(chatType, chatId, text, img, kind, kind === 'video' ? toVideoGenerateOptions(videoOpts) : undefined);
 
       } catch (e: any) {
 
@@ -6747,21 +6760,28 @@ export const ChatWindow: React.FC<{
 
           {pendingImages.length > 0 && input.trim() && (
 
-            <span className="reply-flags">
+            <>
 
-              <button className="btn-ghost" disabled={sending} onClick={() => doGenerateFromImage('image')}>
+              <span className="reply-flags">
 
-                {t('chat.genImageFromImage')}
+                <button className="btn-ghost" disabled={sending} onClick={() => doGenerateFromImage('image')}>
 
-              </button>
+                  {t('chat.genImageFromImage')}
 
-              <button className="btn-ghost" disabled={sending} onClick={() => doGenerateFromImage('video')}>
+                </button>
 
-                {t('chat.genVideoFromImage')}
+                <button className="btn-ghost" disabled={sending} onClick={() => doGenerateFromImage('video')}>
 
-              </button>
+                  {t('chat.genVideoFromImage')}
 
-            </span>
+                </button>
+
+              </span>
+
+              {/* v3.0.27：图生视频参数（生图入口忽略），与主窗生视频弹窗共用同一受控值 */}
+              <VideoOptionsFields compact value={videoOpts} onChange={setVideoOpts} />
+
+            </>
 
           )}
 
@@ -6906,6 +6926,9 @@ export const ChatWindow: React.FC<{
                 autoFocus
 
               />
+
+              {/* v3.0.27：名称 / 比例 / 时长；合法性由主进程校验并回退提示 */}
+              <VideoOptionsFields value={videoOpts} onChange={setVideoOpts} />
 
             </div>
 

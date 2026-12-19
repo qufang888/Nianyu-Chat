@@ -24,6 +24,14 @@ import type {
 export const DIARY_FILE = 'diary.json';
 export const NO_SELF_ROLE = 'none';
 
+/**
+ * v3.0.27 摘要游标：只随正文变更推进。
+ * 标题 / 日期 / 允许 AI / 可见名单变更只 bump updated_at，不再让摘要无故失效。
+ */
+export function summarySourceStamp(d: DiaryEntry): string {
+  return (d && (d.contentUpdatedAt || d.updated_at)) || '';
+}
+
 // v3.0.24 回复上下文硬编码常量（同步登记 硬编码清单.md）。
 export const DIARY_REPLY_CHAT_N_CAP = 16;
 export const DIARY_REPLY_KEYWORD_MAX = 4;
@@ -117,7 +125,7 @@ export function collectArtifactsForRole(input: GateInput, includeReplies = false
         !s.revoked &&
         !s.frozen &&
         s.selfRoleId === input.selfRoleId &&
-        s.sourceUpdatedAt === d.updated_at &&
+        s.sourceUpdatedAt === summarySourceStamp(d) &&
         Array.isArray(s.visibleRoleIdsSnapshot) &&
         s.visibleRoleIdsSnapshot.every((r) => d.visibleRoleIds.includes(r))
       ) {
@@ -204,7 +212,11 @@ function normalizeShape(raw: unknown): DiaryStoreShape {
   return {
     version: 1,
     seq: typeof r.seq === 'number' ? r.seq : 0,
-    diaries: Array.isArray(r.diaries) ? (r.diaries as DiaryEntry[]) : [],
+    diaries: Array.isArray(r.diaries)
+      ? (r.diaries as DiaryEntry[]).map((d) =>
+          d && !d.contentUpdatedAt ? { ...d, contentUpdatedAt: d.updated_at || '' } : d
+        )
+      : [],
     // 独立集合：绝不复用 MemoryEntry。
     diary_summaries: Array.isArray(r.diary_summaries) ? (r.diary_summaries as DiarySummary[]) : [],
     // v3.0.24：旧档无该字段 → 空表，零迁移可读。
@@ -334,6 +346,7 @@ export class DiaryStore {
       aiComments: [],
       created_at: now,
       updated_at: now,
+      contentUpdatedAt: now,
     };
     this.diaries.push(entry);
     this.save();
@@ -360,6 +373,10 @@ export class DiaryStore {
     const switchedOff = oldAllow === true && d.allowAi === false;
     const removed = oldVisible.filter((r) => !d.visibleRoleIds.includes(r));
 
+    if (contentChanged) {
+      // 游标与 updated_at 解耦：正文变更才推进，标题/日期/可见名单变更不影响摘要引用。
+      d.contentUpdatedAt = nextTimestamp(d.contentUpdatedAt || d.updated_at);
+    }
     if (contentChanged || switchedOff || removed.length > 0) {
       if (contentChanged || switchedOff) {
         // 正文变更 / 关总开关：整篇失效，既有双撤语义逐字保留。
@@ -746,7 +763,8 @@ export function resolveMentionedDiary(
   if (best) return best;
   // 只放行「指代 + 日记」或「日记 + 方位/内容动词」两类明确提及；
   // 单纯出现「日记」二字（如「日记功能怎么用」）不注入正文/摘要。
-  const explicit = /(这|那|刚才|刚刚|之前|上次|昨天|前天|提到|说过|写过|写的那)\s*(篇|本|条)?\s*日记|日记\s*(里|中|内|内容|正文|说的|写的|写了|提到|说到|记着|记载)/;
+  // v3.0.27：只增明确动词（讲了/写了啥），裸「日记」二字仍不命中，保持未提及零 token。
+  const explicit = /(这|那|刚才|刚刚|之前|上次|昨天|前天|提到|说过|写过|写的那)\s*(篇|本|条)?\s*日记|日记\s*(里|中|内|内容|正文|说的|写的|写了|提到|说到|记着|记载|讲了|写了啥)/;
   if (!explicit.test(s)) return null;
   return [...mine].sort((a, b) =>
     (b.date || '').localeCompare(a.date || '') ||
@@ -834,7 +852,7 @@ export function buildDiaryRecallBlock(text: string, roleId: string, selfRoleId: 
   for (const s of store.summaries) {
     if (
       s.diaryId === d.id && s.roleId === roleId && !s.revoked && s.selfRoleId === selfId &&
-      s.sourceUpdatedAt === d.updated_at &&
+      s.sourceUpdatedAt === summarySourceStamp(d) &&
       Array.isArray(s.visibleRoleIdsSnapshot) &&
       s.visibleRoleIdsSnapshot.every((r) => d.visibleRoleIds.includes(r)) &&
       typeof s.text === 'string' && s.text.trim()

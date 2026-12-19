@@ -1,0 +1,33 @@
+sequenceDiagram
+    actor U as 用户
+    participant W as ChatWindow/MiniChat
+    participant I as src/ipc.ts + preload
+    participant M as main.ts handler
+    participant V as videoGenOptions
+    participant J as runVideoGenJob
+    participant A as ai.ts generateVideo
+    participant B as VideoBubble / 悬浮球
+
+    U->>W: 填名称/比例/时长 + prompt，点生成
+    W->>I: generateImageFromImage(...,opts) 或 generateVideo(...,opts)
+    I->>M: ipcRenderer.invoke('video:generate'|'image:generateFromImage', ...,opts)
+    M->>J: runVideoGenJob(ct,id,prompt,ref?,opts)
+    J->>V: normalizeVideoOptions(opts, settings.videoGen)
+    V-->>J: {size,duration,fileNameBase,warnings}
+    J->>B: broadcast video:progress(0) + sendBallVideoProgress(0)
+    J->>A: generateVideo(cfg,prompt,model,size,duration,refs,onProgress)
+    loop 进度回调
+        A-->>J: percent,status
+        J->>B: video:progress（每个 VideoBubble 查 dismissed）
+        J->>B: ball:videoProgress（主进程查 dismissedVideoKeys）
+    end
+    A-->>J: {b64?, url?}
+    J->>J: writeVideoBinary → safeName.mp4
+    J->>M: dm.addMessage(AI 视频) + broadcast stream:user
+    J->>B: video:done{ok,imagePath,warn}
+
+    U->>B: 点击 ✕
+    B->>B: pointer 停冒泡 → dismissed.add(id) → clearTimeout → 移除卡片
+    B->>M: dismissVideoProgress(key)（fire-and-forget）
+    M->>M: dismissedVideoKeys.add(key)，抑制后续球进度；无活跃任务则 -1
+    Note over J,B: 生成不取消：仍落盘、仍插入 AI 消息；仅 UI 关闭

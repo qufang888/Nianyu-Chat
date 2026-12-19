@@ -4689,6 +4689,12 @@ export const Settings: React.FC<{
           />
           <span style={{ fontSize: 13 }}>{t('settings.imageGenEnabled')}</span>
         </label>
+        {/* v3.0.27：缺配置前置提示，避免用户误以为「生图只有前端、点了没反应」 */}
+        {(!imageGen.enabled || !imageConfigs.some((c) => c.baseUrl && c.apiKey)) && (
+          <div className="field-hint">
+            {t('settings.imageGenMissingConfigHint')}
+          </div>
+        )}
         <MediaApiConfigEditor
           kind="image"
           sectionId="sec-imgcfg"
@@ -4717,6 +4723,11 @@ export const Settings: React.FC<{
           />
           <span style={{ fontSize: 13 }}>{t('settings.videoGenEnabled')}</span>
         </label>
+        {(!videoGen.enabled || !videoConfigs.some((c) => c.baseUrl && c.apiKey)) && (
+          <div className="field-hint">
+            {t('settings.videoGenMissingConfigHint')}
+          </div>
+        )}
         <MediaApiConfigEditor
           kind="video"
           sectionId="sec-vidcfg"

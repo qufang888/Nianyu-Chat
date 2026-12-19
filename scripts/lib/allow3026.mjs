@@ -32,3 +32,6 @@ export function only3026Diff(diff) {
   const bad = changed.filter((line) => !ALLOWED.has(line));
   return { ok: bad.length === 0, bad };
 }
+
+/** v3.0.27 显式继承用：保留 3026 白名单原样，供新白名单做并集。 */
+export const ALLOWED_3026 = ALLOWED;

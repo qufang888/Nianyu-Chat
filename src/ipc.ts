@@ -32,6 +32,7 @@ import type {
   EncryptionStatus,
   BackupPeekInfo,
   PortableCreateResult,
+  VideoGenerateOptions,
 } from './types';
 import type { ImportCharacterResult } from './utils/characterCard';
 export type { ImportCharacterResult };
@@ -289,19 +290,22 @@ export interface NianyuAPI {
   triggerRelationship: (chatType: string, chatId: string, roleId: string, withMoments?: boolean, doRelationship?: boolean) => Promise<{ ok: boolean; moments: number; relation?: string; error?: string; noNewContent?: boolean }>;
   adjustBond: (roleId: string, delta: number) => Promise<number>;
   generateImage: (chatType: string, chatId: string, prompt: string) => Promise<{ ok: boolean; imagePath: string }>;
-  generateVideo: (chatType: string, chatId: string, prompt: string) => Promise<{ ok: boolean; started: boolean }>;
+  generateVideo: (chatType: string, chatId: string, prompt: string, opts?: VideoGenerateOptions) => Promise<{ ok: boolean; started: boolean }>;
   generateImageFromImage: (
     chatType: string,
     chatId: string,
     prompt: string,
     imagePath: string,
-    kind: 'image' | 'video'
+    kind: 'image' | 'video',
+    opts?: VideoGenerateOptions
   ) => Promise<{ ok: boolean; started?: boolean; imagePath?: string }>;
+  /** v3.0.27：关闭进度卡时同步抑制悬浮球，仅关 UI，不取消生成。 */
+  dismissVideoProgress: (key: { chatType: string; chatId: string; prompt: string }) => Promise<{ ok: boolean }>;
   // AI 自动补全提示词（生图/生视频），调用默认模型，受 QPS 限速约束
   autocompletePrompt: (type: 'image' | 'video', text: string) => Promise<{ ok: boolean; prompt?: string; error?: string; rateLimited?: boolean; waitMs?: number }>;
   // 生视频进度/完成广播（主窗 + 小窗悬浮气泡订阅）
   onVideoProgress: (cb: (e: any, data: { chatType: string; chatId: string; prompt: string; percent: number; status?: string }) => void) => () => void;
-  onVideoDone: (cb: (e: any, data: { chatType: string; chatId: string; prompt: string; ok: boolean; imagePath?: string; error?: string }) => void) => () => void;
+  onVideoDone: (cb: (e: any, data: { chatType: string; chatId: string; prompt: string; ok: boolean; imagePath?: string; error?: string; warn?: string[] }) => void) => () => void;
   // ===== 异步场景生图状态提醒（v2.3.81）=====
   // 主进程在异步场景生图的开始 / 成功 / 失败节点广播；主界面与小窗都订阅，
   // 用于显示「正在生图中…」内联状态条并对成功失败给出提醒。返回退订函数。
@@ -779,8 +783,9 @@ export const api: NianyuAPI = {
   triggerRelationship: (chatType, chatId, roleId, withMoments, doRelationship) => raw.triggerRelationship(chatType, chatId, roleId, withMoments, doRelationship),
   adjustBond: (roleId, delta) => raw.adjustBond(roleId, delta),
   generateImage: (chatType, chatId, prompt) => raw.generateImage(chatType, chatId, prompt),
-  generateVideo: (chatType, chatId, prompt) => raw.generateVideo(chatType, chatId, prompt),
-  generateImageFromImage: (chatType, chatId, prompt, imagePath, kind) => raw.generateImageFromImage(chatType, chatId, prompt, imagePath, kind),
+  generateVideo: (chatType, chatId, prompt, opts) => raw.generateVideo(chatType, chatId, prompt, opts),
+  generateImageFromImage: (chatType, chatId, prompt, imagePath, kind, opts) => raw.generateImageFromImage(chatType, chatId, prompt, imagePath, kind, opts),
+  dismissVideoProgress: (key) => raw.dismissVideoProgress(key),
   autocompletePrompt: (type, text) => raw.autocompletePrompt(type, text),
   saveImageMemory: (p) => raw.saveImageMemory(p),
   deleteMessageOnly: (msgId) => raw.deleteMessageOnly(msgId),

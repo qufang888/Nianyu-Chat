@@ -90,7 +90,8 @@ store.addComment(d2.id, {
 store.addSummary({
   id: 's_a', diaryId: d2.id, roleId: 'A', selfRoleId: book,
   visibleRoleIdsSnapshot: ['A'], text: '主人去了海边散步',
-  sourceUpdatedAt: entry.updated_at, revoked: false, created_at: new Date().toISOString(),
+  // v3.0.27：游标改用 summarySourceStamp（只随正文推进），元数据变更不再让摘要陈旧。
+  sourceUpdatedAt: D.summarySourceStamp(entry), revoked: false, created_at: new Date().toISOString(),
 });
 const aArtifacts = D.collectArtifactsForRole({ diaries: store.diaries, summaries: store.summaries, roleId: 'A', selfRoleId: book });
 const bArtifacts = D.collectArtifactsForRole({ diaries: store.diaries, summaries: store.summaries, roleId: 'B', selfRoleId: book });
@@ -119,7 +120,7 @@ ok('重新勾选后旧产物不自动恢复（冻结项不进正常门控）', D
 // 冻结快照不随正文变化改写；新生成的正常摘要仍按既有游标语义失效。
 store.addSummary({
   id: 's_live', diaryId: d2.id, roleId: 'A', selfRoleId: book,
-  visibleRoleIdsSnapshot: ['A'], text: '新摘要', sourceUpdatedAt: store.getDiary(d2.id).updated_at,
+  visibleRoleIdsSnapshot: ['A'], text: '新摘要', sourceUpdatedAt: D.summarySourceStamp(store.getDiary(d2.id)),
   revoked: false, created_at: new Date().toISOString(),
 });
 store.updateDiary(d2.id, { content: secret + '，还看了夕阳' });

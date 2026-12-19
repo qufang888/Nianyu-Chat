@@ -91,8 +91,11 @@ ok('日记输入控件带 .diary-input（搜索/日期/标题/正文四类）',
   (view.match(/className="diary-input/g) || []).length >= 4);
 ok('正文 textarea 使用 diary-content-input 且无固定 rows',
   /className="diary-input diary-content-input"/.test(view) && !/rows=\{10\}/.test(view));
-ok('正文 textarea flex:1 + 320px 上限（v3.0.25 起响应式 min()）',
-  /\.diary-content-input \{[\s\S]{0,220}?flex:\s*1[\s\S]{0,180}?min-height:\s*(?:320px|min\(320px,)/.test(css));
+// v3.0.27 显式升级：v3.0.25 的响应式 320px 双 min 已由单一 --diary-content-min 取代。
+ok('正文 textarea flex:1 + v3.0.27 单一 min 来源（原 320px 上限升级）',
+  /\.diary-content-input \{[\s\S]{0,220}?flex:\s*1/.test(css) &&
+  /min-height:\s*0/.test(css.slice(css.indexOf('.diary-content-input {'))) &&
+  /--diary-content-min:\s*96px/.test(css));
 ok('编辑态内联、列表暂隐',
   /\{!editor && \(\s*\n?\s*<div className="diary-entries"/.test(view) && !/position:\s*fixed/.test(css.slice(css.indexOf('.diary-editor {'), css.indexOf('.diary-editor {') + 700)));
 ok('日记段删除 --color-input-bg 口径',
@@ -130,10 +133,12 @@ try {
 } catch (e) {
   frozenDiff = String(e?.stdout || e?.message || 'git diff failed');
 }
-const { only3026Diff } = await import(new URL('./lib/allow3026.mjs', import.meta.url).href);
-const frozenVerdict3026 = only3026Diff(frozenDiff);
-ok('冻结区相对开工基线仅允许 v3.0.26 气泡闪动增量', frozenVerdict3026.ok,
-  frozenVerdict3026.bad.slice(0, 3).join(' | ') || frozenDiff.slice(0, 200));
+// v3.0.27 显式继承升级：原「仅允许 v3.0.26 气泡闪动增量」断言升级为
+// 「v3.0.26 增量 + v3.0.27 视频参数 UI 增量」，旧白名单未删除，见 lib/allow3027.mjs。
+const { only3027Diff } = await import(new URL('./lib/allow3027.mjs', import.meta.url).href);
+const frozenVerdict3027 = only3027Diff(frozenDiff);
+ok('冻结区相对开工基线仅允许 v3.0.26 气泡闪动 + v3.0.27 视频参数增量（显式升级）', frozenVerdict3027.ok,
+  frozenVerdict3027.bad.slice(0, 3).join(' | ') || frozenDiff.slice(0, 200));
 ok('上一路光标门控代码完整保留',
   /syncNativeCursorHidden/.test(app) && /ballDraggingRef/.test(app) &&
   /onBallDragging/.test(app) &&

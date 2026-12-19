@@ -160,7 +160,9 @@ ok('口令弹窗自绘：portal + modal-mask + useRetract(theme)', dlgSrc.includ
 ok('口令弹窗无原生弹窗', !/window\.(alert|confirm|prompt)/.test(dlgSrc));
 
 section('G. 冻结文件零改动（git diff 断言；v3.0.26 气泡闪动白名单除外）');
-const { only3026Diff } = await import(new URL('./lib/allow3026.mjs', import.meta.url).href);
+// v3.0.27 显式继承升级：旧 v3.0.26 白名单仍保留在 lib/allow3026.mjs，
+// 新白名单为其与视频参数 UI 增量的并集（不静默删旧断言）。
+const { only3027Diff } = await import(new URL('./lib/allow3027.mjs', import.meta.url).href);
 const frozen = [
   'src/components/MiniChat.tsx',
   'src/components/ChatWindow.tsx',
@@ -173,8 +175,8 @@ try {
 } catch (e) {
   frozenDiff = String(e?.stdout || e?.message || 'git diff failed');
 }
-const frozenVerdict = only3026Diff(frozenDiff);
-ok('cursor / MiniChat / ChatWindow 冻结文件仅允许 v3.0.26 气泡闪动增量', frozenVerdict.ok,
+const frozenVerdict = only3027Diff(frozenDiff);
+ok('cursor / MiniChat / ChatWindow 冻结文件仅允许 v3.0.26 气泡闪动 + v3.0.27 视频参数增量（显式升级）', frozenVerdict.ok,
   frozenVerdict.bad.slice(0, 3).join(' | '));
 
 section('H. 文档口径同步（v2 口令 / v1 跨机仍需密钥）');

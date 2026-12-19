@@ -2112,8 +2112,12 @@ export async function generateImage(
   const timer = setTimeout(() => controller.abort(), 120000);
   try {
     const body: Record<string, any> = { model: model || 'gpt-image-1', prompt, n: 1, size: size || '1024x1024' };
-    if (referenceImages && referenceImages.length) body.image = referenceImages;
-    const resp = await fetch(joinUrl(cfg.baseUrl, '/images/generations'), {
+    // v3.0.27 P0-IMG-1：参考图输入属于 /images/edits；/images/generations 不接受 image 字段，
+    // 严格 OpenAI 兼容供应商会返回 400。无参考图时不发送 image 键。
+    const hasReferences = Array.isArray(referenceImages) && referenceImages.length > 0;
+    if (hasReferences) body.image = referenceImages;
+    const endpoint = hasReferences ? '/images/edits' : '/images/generations';
+    const resp = await fetch(joinUrl(cfg.baseUrl, endpoint), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

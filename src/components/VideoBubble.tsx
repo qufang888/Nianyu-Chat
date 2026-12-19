@@ -1,29 +1,36 @@
+/**
+ * 生视频悬浮进度气泡（全局唯一实例，主窗挂载）。
+ *
+ * v3.0.27 修复「点 ✕ 关不掉」：
+ *   1. 关闭按钮 onPointerDown / onPointerUp / onClick 三层停冒泡，绕开卡片 setPointerCapture；
+ *   2. dismissed 终止态：已关闭任务的 progress / done 广播一律返回原数组引用，绝不复活；
+ *   3. 拖动暂停后按剩余时间重排 8s 自动移除计时；卸载清理全部 timer；
+ *   4. dismissVideoProgress 同步抑制悬浮球；只关 UI，不取消后台生成。
+ */
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../ipc';
 import { useI18n } from '../i18n/I18nContext';
 import { useTheme } from '../theme/ThemeContext';
 import { isGroupEnabled } from '../utils/animControl';
+import {
+  AUTO_REMOVE_MS,
+  applyDone,
+  applyProgress,
+  dismissTask,
+  videoTaskKey,
+  type VideoTask,
+} from '../utils/videoTaskState';
 
-interface VideoTask {
-  id: string; // chatType|chatId|prompt
-  chatType: string;
-  chatId: string;
-  prompt: string;
-  percent: number;
-  status?: string;
-  done: boolean;
-  ok?: boolean;
-  imagePath?: string;
-  error?: string;
+/** timer + 到期时间戳（拖动暂停后存剩余毫秒，抬起按剩余时间重排）。 */
+interface TimerEntry {
+  timer: number;
+  deadline: number;
 }
 
-// 生视频悬浮气泡：全局唯一实例，主窗/小窗都挂载。
-// 订阅 video:progress / video:done；可拖动；任务完成后 8 秒自动消失，也可点 ✕ 关闭。
 const VideoBubble: React.FC = () => {
   const { t } = useI18n();
   // v2.3.90：动效开关——生成进度条用内联 transition，需走 isGroupEnabled 判定
-  // （内联优先级高于 .anim-off 的 !important；总控关闭或单控关掉「进度条」都应变为无过渡）
   const { settings } = useTheme();
   const animOn = isGroupEnabled(settings, 'progress');
   const [tasks, setTasks] = useState<VideoTask[]>([]);
@@ -32,81 +39,91 @@ const VideoBubble: React.FC = () => {
     y: 84,
   }));
   const dragRef = useRef<{ dx: number; dy: number } | null>(null);
-  const timersRef = useRef<Map<string, number>>(new Map());
+  const timersRef = useRef<Map<string, TimerEntry>>(new Map());
+  const dismissedRef = useRef<Set<string>>(new Set());
 
-  // 完成/失败的任务 8 秒后自动移除
-  const scheduleRemove = useCallback((id: string, delay = 8000) => {
-    const old = timersRef.current.get(id);
-    if (old) window.clearTimeout(old);
+  const clearTaskTimer = useCallback((id: string): void => {
+    const entry = timersRef.current.get(id);
+    if (entry && entry.timer) window.clearTimeout(entry.timer);
+    timersRef.current.delete(id);
+  }, []);
+
+  /** 完成/失败的任务 8 秒后自动移除（重复调用会重置计时）。 */
+  const scheduleRemove = useCallback((id: string, delay: number = AUTO_REMOVE_MS): void => {
+    clearTaskTimer(id);
+    const deadline = Date.now() + delay;
     const timer = window.setTimeout(() => {
       timersRef.current.delete(id);
       setTasks((prev) => prev.filter((x) => x.id !== id));
     }, delay);
-    timersRef.current.set(id, timer);
+    timersRef.current.set(id, { timer, deadline });
+  }, [clearTaskTimer]);
+
+  /** 拖动开始：暂停计时，记住剩余毫秒。 */
+  const pauseTaskTimer = useCallback((id: string): void => {
+    const entry = timersRef.current.get(id);
+    if (!entry || !entry.timer) return;
+    window.clearTimeout(entry.timer);
+    timersRef.current.set(id, { timer: 0, deadline: Math.max(0, entry.deadline - Date.now()) });
   }, []);
 
-  const removeNow = useCallback((id: string) => {
-    const old = timersRef.current.get(id);
-    if (old) window.clearTimeout(old);
-    timersRef.current.delete(id);
-    setTasks((prev) => prev.filter((x) => x.id !== id));
+  /** 拖动结束：按剩余时间重排（不会让已 dismiss 的任务复活）。 */
+  const resumeTaskTimer = useCallback((id: string): void => {
+    const entry = timersRef.current.get(id);
+    if (!entry || entry.timer || dismissedRef.current.has(id)) return;
+    const remaining = Math.max(0, entry.deadline);
+    const timer = window.setTimeout(() => {
+      timersRef.current.delete(id);
+      setTasks((prev) => prev.filter((x) => x.id !== id));
+    }, remaining);
+    timersRef.current.set(id, { timer, deadline: Date.now() + remaining });
   }, []);
+
+  /** 立即关闭：写 dismissed 终止态 + 清 timer + 移除卡片 + 同步悬浮球。 */
+  const removeNow = useCallback((id: string, key: { chatType: string; chatId: string; prompt: string }): void => {
+    clearTaskTimer(id);
+    setTasks((prev) => dismissTask(prev, id, dismissedRef.current));
+    try {
+      void api.dismissVideoProgress?.({ ...key }).catch(() => { /* fire-and-forget */ });
+    } catch {
+      /* 旧版本 preload 无该 API 时静默降级 */
+    }
+  }, [clearTaskTimer]);
 
   useEffect(() => {
     const offProgress = api.onVideoProgress((_e, data) => {
-      const id = `${data.chatType}|${data.chatId}|${data.prompt}`;
-      setTasks((prev) => {
-        const idx = prev.findIndex((x) => x.id === id);
-        if (idx === -1) {
-          return [...prev, { id, chatType: data.chatType, chatId: data.chatId, prompt: data.prompt, percent: data.percent, status: data.status, done: false }];
-        }
-        const next = [...prev];
-        next[idx] = { ...next[idx], percent: data.percent, status: data.status };
-        return next;
-      });
+      setTasks((prev) => applyProgress(prev, data, dismissedRef.current));
     });
     const offDone = api.onVideoDone((_e, data) => {
-      const id = `${data.chatType}|${data.chatId}|${data.prompt}`;
-      setTasks((prev) => {
-        const idx = prev.findIndex((x) => x.id === id);
-        if (idx === -1) {
-          const task: VideoTask = { id, chatType: data.chatType, chatId: data.chatId, prompt: data.prompt, percent: data.ok ? 100 : 0, done: true, ok: data.ok, imagePath: data.imagePath, error: data.error };
-          scheduleRemove(id);
-          return [...prev, task];
-        }
-        const next = [...prev];
-        next[idx] = { ...next[idx], done: true, ok: data.ok, imagePath: data.imagePath, error: data.error, percent: data.ok ? 100 : next[idx].percent };
-        scheduleRemove(id);
-        return next;
-      });
+      const id = videoTaskKey(data);
+      if (dismissedRef.current.has(id)) return;
+      setTasks((prev) => applyDone(prev, data, dismissedRef.current));
+      scheduleRemove(id);
     });
     return () => {
       offProgress();
       offDone();
-      timersRef.current.forEach((tm) => window.clearTimeout(tm));
+      timersRef.current.forEach((entry) => { if (entry.timer) window.clearTimeout(entry.timer); });
       timersRef.current.clear();
     };
   }, [scheduleRemove]);
 
   // 拖动（鼠标 + 触屏）
-  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>, taskId: string) => {
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>, taskId: string): void => {
     dragRef.current = { dx: e.clientX - pos.x, dy: e.clientY - pos.y };
     (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
-    // 拖动时暂停该任务的自动移除计时
-    const tm = timersRef.current.get(taskId);
-    if (tm) window.clearTimeout(tm);
+    pauseTaskTimer(taskId);
   };
-  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>): void => {
     if (!dragRef.current) return;
     const nx = Math.min(Math.max(4, e.clientX - dragRef.current.dx), window.innerWidth - 316);
     const ny = Math.min(Math.max(4, e.clientY - dragRef.current.dy), window.innerHeight - 120);
     setPos({ x: nx, y: ny });
   };
-  const onPointerUp = (e: React.PointerEvent<HTMLDivElement>, taskId: string) => {
+  const onPointerUp = (e: React.PointerEvent<HTMLDivElement>, taskId: string): void => {
     dragRef.current = null;
     try { (e.currentTarget as HTMLDivElement).releasePointerCapture(e.pointerId); } catch { /* noop */ }
-    const tm = timersRef.current.get(taskId);
-    if (tm) window.clearTimeout(tm);
+    resumeTaskTimer(taskId);
   };
 
   if (tasks.length === 0) return null;
@@ -154,7 +171,20 @@ const VideoBubble: React.FC = () => {
             <span
               role="button"
               tabIndex={0}
-              onClick={(e) => { e.stopPropagation(); removeNow(task.id); }}
+              // 三层停冒泡：避免 pointerdown 先被卡片捕获导致 click 不派发
+              onPointerDown={(e) => e.stopPropagation()}
+              onPointerUp={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                removeNow(task.id, task);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  removeNow(task.id, task);
+                }
+              }}
               style={{ cursor: 'pointer', color: 'var(--color-text-secondary, #999)', padding: '0 2px' }}
               title={t('video.close')}
             >

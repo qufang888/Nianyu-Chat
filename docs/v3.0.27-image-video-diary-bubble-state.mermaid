@@ -1,0 +1,16 @@
+stateDiagram-v2
+    [*] --> Active: video:progress(0)
+    Active --> Active: video:progress(percent)<br/>（dismissed 集合为空）
+    Active --> Done: video:done
+    Done --> Done: 8s 自动移除计时
+    Active --> Dismissed: 点击 ✕ / 键盘 Enter
+    Done --> Dismissed: 点击 ✕ / 键盘 Enter
+    Dismissed --> Dismissed: 后续 video:progress / video:done<br/>一律忽略（不重建）
+    Done --> [*]: 8s 到期
+    Dismissed --> [*]: 组件卸载 / timer 已清
+    note right of Dismissed
+      dismissedRef.add(id)
+      clearTimeout + delete timer
+      api.dismissVideoProgress(key)
+      主进程抑制悬浮球，生成不取消
+    end note

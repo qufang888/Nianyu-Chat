@@ -62,6 +62,7 @@ import {
   planDiaryAiWork,
   shouldGenerateComments,
   shouldSummarize,
+  summarySourceStamp,
   type DiaryCreateParams,
   type DiaryMigrationResult,
   type DiaryPatch,
@@ -144,6 +145,7 @@ import type {
   DiaryAiResult,
   DiaryEntry,
   DiaryCommentReply,
+  VideoGenerateOptions,
 } from '../src/types';
 import { normalizeRelation } from '../src/types';
 import { RELATION_TYPES, RELATION_LABELS } from '../src/types';
@@ -178,6 +180,15 @@ import {
 // V3 桌面角色素材层：角色包导入/解压、nychar:// 私有协议、运行库目录
 import { registerCharacterAssetIPC, registerCharacterProtocol } from './characterAssets';
 import { seedBuiltinContent } from './builtinContent';
+// v3.0.27：视频参数校验唯一真源 + 主窗/球一致的 dismissed 任务 key
+import { normalizeVideoOptions, VIDEO_EXT } from './videoGenOptions';
+import { videoTaskKey } from '../src/utils/videoTaskState';
+// v3.0.27：摘要提示词唯一真源（纯摘要，无人设 / 无元指令）
+import {
+  DIARY_SUMMARY_SYSTEM_PROMPT,
+  buildDiarySummaryUserPrompt,
+  sanitizeSummaryText,
+} from './diaryPrompts';
 import {
   enqueueAndWait,
   initQueueBroadcaster,
@@ -3438,6 +3449,7 @@ function buildMessagesForRole(
   chatId?: string
 ): AIMessage[] {
   // v3.0.25：聊天不再每轮无差别注入全部日记；只在用户明确提到某篇日记时按摘要优先回忆。
+  // v3.0.27：selfRole 与群聊同源于 resolveActiveSelfRole() 的同一解析结果，严格身份匹配不放宽。
   const parts: string[] = [buildSystemPrompt({ ...role, affinity: affinityTotal }, freezeMemory, chatId)];
   const diaryRecall = buildDiaryRecallBlock(content, role.id, selfRole?.id || 'none');
   if (diaryRecall) parts.push(diaryRecall);
@@ -3508,9 +3520,16 @@ function buildGroupMessages(
   instruction?: string,
   freezeMemory = false,
   groupId?: string,
-  vision = false
+  vision = false,
+  userText = ''
 ): AIMessage[] {
   const parts: string[] = [buildSystemPrompt({ ...role, affinity: affinityTotal }, freezeMemory, groupId, selfRole?.id || 'none')];
+  // v3.0.27 R4：群聊按每个发言成员的 roleId 独立门控注入；未提及 / 不可见返回空串，零 token。
+  // selfRole 由调用方 resolveActiveSelfRole() 统一解析，与单聊口径完全一致。
+  if (userText) {
+    const diaryRecall = buildDiaryRecallBlock(userText, role.id, selfRole?.id || 'none');
+    if (diaryRecall) parts.push(diaryRecall);
+  }
   if (worldBook && worldBook.trim()) {
     parts.push(`【世界书 / 共享世界观】\n${worldBook.trim()}`);
   }
@@ -3644,7 +3663,7 @@ async function generateAIResponses(
     const total = allowEmotion ? applyAffinityChange(role, p.content, storedImage) : role.affinity;
     // 群聊：串行 + 带发言人标注，让成员能看见彼此的发言；单聊维持原逻辑
     const messages = isGroup
-      ? buildGroupMessages(role, groupNames, hist, total, selfRole, worldBook, undefined, obs?.freezeMemory, p.chatId, vision)
+      ? buildGroupMessages(role, groupNames, hist, total, selfRole, worldBook, undefined, obs?.freezeMemory, p.chatId, vision, p.content)
       : buildMessagesForRole(
           role,
           p.content,
@@ -3948,7 +3967,7 @@ async function handleStream(p: {
     // 群聊：每位成员发言前重新读取最新历史（含前面成员刚说的话），并用带发言人标注的构建器
     const hist = isGroup ? dm.getMessages(p.chatType, p.chatId).slice(-effectiveHistoryCap(cfg, true)) : history.slice(-effectiveHistoryCap(cfg, false));
     const messages = isGroup
-      ? buildGroupMessages(role, groupNames, hist, total, selfRole, worldBook, undefined, obs?.freezeMemory, p.chatId, vision)
+      ? buildGroupMessages(role, groupNames, hist, total, selfRole, worldBook, undefined, obs?.freezeMemory, p.chatId, vision, p.content)
       : buildMessagesForRole(
           role,
           p.content,
@@ -4211,7 +4230,9 @@ async function handleGroupContinue(
     worldBook,
     '（继续这段群聊：以你自己的身份自然接话，可以回应他人观点、提出新话题或提问，避免重复已说过的内容。）',
     obs.freezeMemory,
-    p.chatId
+    p.chatId,
+    false,
+    '' // 续写无用户本轮原文：保持未提及零 token
   );
 
   const streamId = `${p.chatId}:${role.id}`;
@@ -4384,7 +4405,9 @@ async function handleProactive(p: {
         worldBook,
         instruction,
         obs?.freezeMemory,
-        p.chatId
+        p.chatId,
+        false,
+        '' // 主动消息无用户本轮原文：不注入日记回忆
       )
       : buildMessagesForRole(
           role,
@@ -5502,43 +5525,92 @@ function notifyModelError(err: ModelErrorInfo, roleName?: string): void {
   });
 }
 
+// ===== v3.0.27 生视频进度抑制与统一落盘 =====
+/** 用户已关闭的进度卡（终止态）：只抑制 UI / 悬浮球，不取消后台生成。 */
+const dismissedVideoKeys = new Set<string>();
+/** 当前仍在生成的任务 key；用于 dismiss 后判断是否仍需在球上恢复常态。 */
+const activeVideoKeys = new Set<string>();
+
+/** 悬浮球进度统一出口：已关闭的卡片不再重建球进度。 */
+function reportBallVideoProgress(key: string, percent: number, statusText?: string): void {
+  if (dismissedVideoKeys.has(key)) {
+    if (percent === -1 && activeVideoKeys.size === 0) sendBallVideoProgress(-1);
+    return;
+  }
+  sendBallVideoProgress(percent, statusText);
+}
+
+/**
+ * b64 / url 双解析落盘（P0-VID-1）：generateVideo 明确支持 b64 返回，
+ * 旧消费方只取 url 会让 b64-only 供应商必然失败。文件名只影响本地路径。
+ */
+async function writeVideoBinary(result: { b64?: string; url?: string }, nameBase: string): Promise<string | null> {
+  const b64 = typeof result?.b64 === 'string' ? result.b64.trim() : '';
+  if (b64) {
+    try {
+      const raw = /^data:[^;,]+;base64,/i.test(b64) ? b64.replace(/^data:[^;,]+;base64,/i, '') : b64;
+      const buf = Buffer.from(raw, 'base64');
+      if (buf.length > 0) {
+        const dest = path.join(dm.imagesDir, `${nameBase}${VIDEO_EXT}`);
+        writeBinary(dest, buf);
+        return dest;
+      }
+    } catch (e) {
+      console.error('[nianyu] 解析 b64 视频失败', e);
+    }
+  }
+  const url = typeof result?.url === 'string' ? result.url.trim() : '';
+  if (url) {
+    try {
+      const resp = await fetch(url);
+      const buf = Buffer.from(await resp.arrayBuffer());
+      if (buf.length > 0) {
+        const dest = path.join(dm.imagesDir, `${nameBase}${VIDEO_EXT}`);
+        writeBinary(dest, buf);
+        return dest;
+      }
+    } catch (e) {
+      console.error('下载生视频失败', e);
+    }
+  }
+  return null;
+}
+
 // ===== 生视频后台任务 =====
 // 非阻塞执行：校验配置 → 调用 generateVideo（内部含任务式轮询）→ 下载到本地 → 写 AI 视频消息。
 // 全程广播 video:progress（0~100 进度）与 video:done（成功携带 imagePath / 失败携带 error）。
-async function runVideoGenJob(chatType: string, chatId: string, prompt: string, refDataUrl?: string): Promise<void> {
+async function runVideoGenJob(
+  chatType: string,
+  chatId: string,
+  prompt: string,
+  refDataUrl?: string,
+  opts?: VideoGenerateOptions
+): Promise<void> {
+  const taskKey = videoTaskKey({ chatType, chatId, prompt });
+  activeVideoKeys.add(taskKey);
   try {
     const settings = dm.getSettings();
     const vg = settings.videoGen;
     if (!vg || !vg.enabled || !vg.baseUrl || !vg.apiKey) {
       throw new Error('未配置生视频 API，请在设置中开启「生视频」并填写独立的 Base URL 与 API Key');
     }
+    const normalized = normalizeVideoOptions(opts, vg);
     broadcast('video:progress', { chatType, chatId, prompt, percent: 0, status: 'queued' });
-    sendBallVideoProgress(0, 'queued'); // 悬浮球显示轮巡进度（仅显示）
-    const { url } = await generateVideo(
+    reportBallVideoProgress(taskKey, 0, 'queued'); // 悬浮球显示轮巡进度（仅显示）
+    const result = await generateVideo(
       { baseUrl: vg.baseUrl, apiKey: vg.apiKey },
       prompt,
       vg.model || '',
-      vg.size || '1280x720',
-      vg.duration || '5',
+      normalized.size,
+      String(normalized.duration),
       refDataUrl ? [refDataUrl] : undefined,
       (percent, status) => {
         broadcast('video:progress', { chatType, chatId, prompt, percent, status: status || 'generating' });
-        sendBallVideoProgress(percent, status);
+        reportBallVideoProgress(taskKey, percent, status);
       }
     );
-    let videoPath: string | null = null;
-    if (url) {
-      try {
-        const resp = await fetch(url);
-        const buf = Buffer.from(await resp.arrayBuffer());
-        const name = `gen_${Date.now()}_${Math.floor(Math.random() * 1e6)}.mp4`;
-        const dest = path.join(dm.imagesDir, name);
-        writeBinary(dest, buf);
-        videoPath = dest;
-      } catch (e) {
-        console.error('下载生视频失败', e);
-      }
-    }
+    // b64-only 供应商也落盘；文件名只取安全化后的基名，聊天消息标题不受影响。
+    const videoPath = await writeVideoBinary(result, normalized.fileNameBase);
     if (!videoPath) throw new Error('生视频失败：未获取到视频数据');
     const aiName =
       chatType === 'single'
@@ -5556,7 +5628,10 @@ async function runVideoGenJob(chatType: string, chatId: string, prompt: string, 
       genPrompt: prompt,
     });
     broadcast('stream:user', aiMsg);
-    broadcast('video:done', { chatType, chatId, prompt, ok: true, imagePath: videoPath });
+    broadcast('video:done', {
+      chatType, chatId, prompt, ok: true, imagePath: videoPath,
+      warn: normalized.warnings.length ? normalized.warnings : undefined,
+    });
     pushMediaUnread(chatType, chatId, aiName, 'video'); // 主窗不可见/未盯该聊天则补未读
     // 桌面提示：视频已生成完成，点击卡片跳回该视频所在的聊天
     const lang1 = dm.getSettings().lang === 'en' ? 'en' : 'zh';
@@ -5571,7 +5646,8 @@ async function runVideoGenJob(chatType: string, chatId: string, prompt: string, 
     console.error('[nianyu] 生视频失败', e?.message || e);
     broadcast('video:done', { chatType, chatId, prompt, ok: false, error: e?.message || String(e) });
   } finally {
-    sendBallVideoProgress(-1); // 生成结束（成功/失败）：悬浮球图标恢复常态
+    activeVideoKeys.delete(taskKey);
+    reportBallVideoProgress(taskKey, -1); // 生成结束（成功/失败）：悬浮球图标恢复常态
   }
 }
 
@@ -5582,13 +5658,16 @@ async function runMomentVideoJob(roleId: string, momentId: number, prompt: strin
   if (!s.momentsVideoEnabled || !vg || !vg.enabled || !vg.baseUrl || !vg.apiKey) return;
   // v2.3.88：取角色名供三态提醒展示（取不到时回退 'AI'，与既有卡片文案口径一致）
   const roleName = dm.getRole(roleId)?.name || 'AI';
+  const taskKey = videoTaskKey({ chatType: 'moments', chatId: roleId, prompt });
+  activeVideoKeys.add(taskKey);
   try {
     // v2.3.88：配视频三态提醒。started 在真正调用生视频接口**之前**发；
     // 开关 / 配置校验已在上方 return，故走到这里即代表「真的要开始生成了」。
     emitMomentMediaStatus('started', 'video', roleId, roleName);
     broadcast('video:progress', { chatType: 'moments', chatId: roleId, prompt, percent: 0, status: 'queued' });
-    sendBallVideoProgress(0, 'queued'); // 悬浮球显示轮巡进度（仅显示）
-    const { url } = await generateVideo(
+    reportBallVideoProgress(taskKey, 0, 'queued'); // 悬浮球显示轮巡进度（仅显示）
+    // P2：朋友圈仍用全局配置，不接本次 opts；b64 兼容性由 writeVideoBinary 顺带修复。
+    const result = await generateVideo(
       { baseUrl: vg.baseUrl, apiKey: vg.apiKey },
       prompt,
       vg.model || '',
@@ -5597,22 +5676,13 @@ async function runMomentVideoJob(roleId: string, momentId: number, prompt: strin
       undefined,
       (percent, status) => {
         broadcast('video:progress', { chatType: 'moments', chatId: roleId, prompt, percent, status: status || 'generating' });
-        sendBallVideoProgress(percent, status);
+        reportBallVideoProgress(taskKey, percent, status);
       }
     );
-    let videoPath: string | null = null;
-    if (url) {
-      try {
-        const resp = await fetch(url);
-        const buf = Buffer.from(await resp.arrayBuffer());
-        const name = `moment_${Date.now()}_${Math.floor(Math.random() * 1e6)}.mp4`;
-        const dest = path.join(dm.imagesDir, name);
-        writeBinary(dest, buf);
-        videoPath = dest;
-      } catch (e) {
-        console.error('下载朋友圈视频失败', e);
-      }
-    }
+    const videoPath = await writeVideoBinary(
+      result,
+      `moment_${Date.now()}_${Math.floor(Math.random() * 1e6)}`
+    );
     if (videoPath) {
       const m = dm.listMoments(roleId, true).find((x) => x.id === momentId);
       if (m) dm.updateMoment(momentId, { videos: [...(m.videos || []), videoPath] });
@@ -5635,7 +5705,8 @@ async function runMomentVideoJob(roleId: string, momentId: number, prompt: strin
     emitMomentMediaStatus('failed', 'video', roleId, roleName, e?.message || String(e));
     broadcast('video:done', { chatType: 'moments', chatId: roleId, prompt, ok: false, error: e?.message || String(e) });
   } finally {
-    sendBallVideoProgress(-1); // 生成结束（成功/失败）：悬浮球图标恢复常态
+    activeVideoKeys.delete(taskKey);
+    reportBallVideoProgress(taskKey, -1); // 生成结束（成功/失败）：悬浮球图标恢复常态
   }
 }
 
@@ -5909,9 +5980,11 @@ async function summarizeDiary(diaryId: string, roleIds?: string[]): Promise<Diar
       continue;
     }
     try {
-      const system = `${buildSystemPrompt(role)}\n\n请以该角色视角概括主人日记的要点，只输出摘要正文，每行一条，保持人设，不得提及任何角色世界之外的事物。`;
-      const prompt = `请总结以下日记，便于之后在对话中快速回答相关问题：\n标题：${d.title || '（无标题）'}\n日期：${d.date}\n正文：${d.content}`;
-      const text = await callDiaryAI(role, system, prompt, '日记总结');
+      // v3.0.27：纯摘要——不再调用 buildSystemPrompt(role)，不给人设与元指令。
+      const system = DIARY_SUMMARY_SYSTEM_PROMPT;
+      const prompt = buildDiarySummaryUserPrompt(d);
+      const rawText = await callDiaryAI(role, system, prompt, '日记总结');
+      const text = sanitizeSummaryText(rawText);
       if (!text) {
         skipped.push(roleId);
         continue;
@@ -5923,7 +5996,7 @@ async function summarizeDiary(diaryId: string, roleIds?: string[]): Promise<Diar
         selfRoleId: d.selfRoleId,
         visibleRoleIdsSnapshot: [...d.visibleRoleIds],
         text,
-        sourceUpdatedAt: d.updated_at,
+        sourceUpdatedAt: summarySourceStamp(d),
         revoked: false,
         created_at: new Date().toISOString(),
       });
@@ -6611,7 +6684,7 @@ function registerIPC(): void {
     if (isGroup) {
       messages = buildGroupMessages(
         role, memberRoles.map((r) => r.name), recent, role.affinity,
-        selfRole, worldBook, instruction, false, p.chatId
+        selfRole, worldBook, instruction, false, p.chatId, false, ''
       );
     } else {
       messages = buildMessagesForRole(
@@ -7147,15 +7220,25 @@ function registerIPC(): void {
   // ---------- 生视频（专用视频生成 API，使用方式与生图一致） ----------
   // 非阻塞：handler 立即返回 started，生成在后台运行，进度经 video:progress / video:done 广播，
   // 完成时自动写入一条 AI 视频消息（broadcast stream:user）并广播 video:done；失败只广播 video:done。
-  ipcMain.handle('video:generate', async (_e, chatType: string, chatId: string, prompt: string) => {
-    void runVideoGenJob(chatType, chatId, prompt);
+  ipcMain.handle('video:generate', async (_e, chatType: string, chatId: string, prompt: string, opts?: VideoGenerateOptions) => {
+    void runVideoGenJob(chatType, chatId, prompt, undefined, opts);
     return { ok: true, started: true };
+  });
+  // v3.0.27：关闭进度卡只关 UI / 球，不取消生成；后续 progress/done 仍落盘并插消息。
+  ipcMain.handle('video:dismiss', async (_e, key: { chatType: string; chatId: string; prompt: string }) => {
+    if (key && key.chatType && key.chatId && key.prompt) {
+      const taskKey = videoTaskKey(key);
+      dismissedVideoKeys.add(taskKey);
+      activeVideoKeys.delete(taskKey);
+      if (activeVideoKeys.size === 0) sendBallVideoProgress(-1);
+    }
+    return { ok: true };
   });
   // 发图片生图 / 生视频：以用户发送的图片 + 文字提示词为输入
   // 仅当 prompt 非空才生效（只发图片无提示词则无效，不生图/生视频）
   ipcMain.handle(
     'image:generateFromImage',
-    async (_e, chatType: string, chatId: string, prompt: string, imagePath: string, kind: 'image' | 'video') => {
+    async (_e, chatType: string, chatId: string, prompt: string, imagePath: string, kind: 'image' | 'video', opts?: VideoGenerateOptions) => {
       if (!prompt || !prompt.trim()) {
         throw new Error('请先输入文字提示词：仅发送图片不会生图/生视频');
       }
@@ -7163,8 +7246,8 @@ function registerIPC(): void {
       const dataUrl = readImageDataUrl(imagePath);
       if (!dataUrl) throw new Error('参考图片读取失败');
       if (kind === 'video') {
-        // 非阻塞：图生视频同样走后台任务 + 进度气泡
-        void runVideoGenJob(chatType, chatId, prompt, dataUrl);
+        // 非阻塞：图生视频同样走后台任务 + 进度气泡；v3.0.27 透传本次参数
+        void runVideoGenJob(chatType, chatId, prompt, dataUrl, opts);
         return { ok: true, started: true };
       }
       // kind === 'image'

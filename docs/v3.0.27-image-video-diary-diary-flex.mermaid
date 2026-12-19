@@ -1,0 +1,12 @@
+flowchart TB
+    A["app-shell<br/>min-height:0"] --> B["diary-panel<br/>flex:1 1 auto; min-height:0"]
+    B --> C["diary-layout<br/>flex:1; min-height:0"]
+    C --> D["diary-main<br/>flex:1; min-height:0; overflow-y:auto"]
+    D --> E["diary-editor<br/>flex:1 1 0; min-height:0; overflow-y:auto<br/>gap:var(--diary-gap)=10px"]
+    E --> F["diary-field--content<br/>flex:1 1 auto; min-height:var(--diary-content-min)=96px; max-height:60%"]
+    F --> G["textarea.diary-content-input<br/>min-height:0; height:100%; max-height:100%<br/>resize:vertical; overflow-y:auto（内部滚动）"]
+    E --> H["diary-check-block（新）<br/>flex:0 0 auto; min-height:20px; margin-top:8px"]
+    H --> I["label.diary-check--allow + hint"]
+    E --> J["diary-role-pick<br/>v3.0.24 保持 240px 内部滚动"]
+    G -.->|"实测间距 ≥ 10px+8px = 18px"| I
+    I -.->|"全比例零重叠"| G

@@ -64,8 +64,11 @@ ok('下拉三条规则仅尺寸/间距（继承全局 select 令牌）',
   /\.diary-identity-picker \{[^}]*display:\s*inline-flex/.test(css) &&
   /\.diary-identity-label \{[^}]*font-size:/.test(css) &&
   /\.diary-identity-select \{[^}]*max-width:/.test(css));
-ok('正文 textarea flex:1 + 320px 上限（v3.0.25 起响应式 min()）未退化',
-  /\.diary-content-input \{[\s\S]{0,220}?flex:\s*1[\s\S]{0,180}?min-height:\s*(?:320px|min\(320px,)/.test(css));
+// v3.0.27 显式升级：v3.0.25 的响应式 320px 双 min 已由单一 --diary-content-min 取代。
+ok('正文 textarea flex:1 + v3.0.27 单一 min 来源未退化（原 320px 上限升级）',
+  /\.diary-content-input \{[\s\S]{0,220}?flex:\s*1/.test(css) &&
+  /min-height:\s*0/.test(css.slice(css.indexOf('.diary-content-input {'))) &&
+  /--diary-content-min:\s*96px/.test(css));
 ok('编辑态无 position:fixed/absolute',
   !/position:\s*(fixed|absolute)/.test(css.slice(css.indexOf('.diary-editor {'), css.indexOf('.diary-editor {') + 700)));
 
@@ -190,10 +193,12 @@ try {
 } catch (e) {
   diff = String(e?.stdout || e?.message || 'git diff failed');
 }
-const { only3026Diff } = await import(new URL('./lib/allow3026.mjs', import.meta.url).href);
-const diffVerdict3026 = only3026Diff(diff);
-ok('冻结区 + App.tsx 相对新基线仅允许 v3.0.26 气泡闪动增量', diffVerdict3026.ok,
-  diffVerdict3026.bad.slice(0, 3).join(' | ') || diff.slice(0, 200));
+// v3.0.27 显式继承升级：原「仅允许 v3.0.26 气泡闪动增量」断言升级为
+// 「v3.0.26 增量 + v3.0.27 视频参数 UI 增量」，旧白名单未删除，见 lib/allow3027.mjs。
+const { only3027Diff } = await import(new URL('./lib/allow3027.mjs', import.meta.url).href);
+const diffVerdict3027 = only3027Diff(diff);
+ok('冻结区 + App.tsx 相对新基线仅允许 v3.0.26 气泡闪动 + v3.0.27 视频参数增量（显式升级）', diffVerdict3027.ok,
+  diffVerdict3027.bad.slice(0, 3).join(' | ') || diff.slice(0, 200));
 const app = read('src/App.tsx');
 ok('任务 #1 光标修复仍完整保留',
   /syncNativeCursorHidden/.test(app) && /NATIVE_HIDDEN_CLASS/.test(app) &&

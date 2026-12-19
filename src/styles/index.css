@@ -2149,6 +2149,66 @@ html[data-anim-off~="panel"] .skill-call-spinner {
   color: var(--color-text-secondary);
 }
 
+/* v3.0.27 生视频参数控件：仅尺寸与排版，配色全部继承主题令牌 */
+.video-options-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+.video-opt-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.video-opt-row--compact {
+  width: 100%;
+  margin-top: 6px;
+  gap: 6px;
+}
+.video-opt-label {
+  flex: 0 0 auto;
+  font-size: calc(12px * var(--font-scale));
+  color: var(--color-text-secondary);
+}
+.video-opt-input {
+  flex: 1 1 160px;
+  min-width: 0;
+  color: var(--color-text);
+  background: var(--color-input-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+  font: inherit;
+  font-size: calc(13px * var(--font-scale));
+  outline: none;
+}
+.video-opt-input:focus { border-color: var(--color-primary); }
+.video-opt-input--size { flex: 0 1 140px; }
+.video-opt-hint {
+  flex: 1 1 180px;
+  font-size: calc(11px * var(--font-scale));
+  color: var(--color-text-secondary);
+}
+.video-opt-segments { display: flex; gap: 6px; flex-wrap: wrap; }
+.video-opt-seg {
+  color: var(--color-text);
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 4px 10px;
+  font: inherit;
+  font-size: calc(12px * var(--font-scale));
+  cursor: pointer;
+}
+.video-opt-seg.is-active {
+  color: var(--color-select-text, var(--color-text));
+  background: var(--color-select-bg, var(--color-panel));
+  border-color: var(--color-primary);
+}
+
 /* ===== 朋友圈 ===== */
 .moments-view {
   display: flex;
@@ -7600,14 +7660,19 @@ html[data-anim-off~='panel'] .msg-action-divider {
 /* v3.0.25：面板自身在有限高度内滚动，不再用 460px 硬编码把按钮顶出可视区。 */
 .diary-editor {
   /* flex-basis:0：先让同级提示/排程卡片占位，编辑器只吃剩余高度，避免次像素溢出 */
+  /* v3.0.27：唯一高度来源 --diary-content-min；正文与「允许 AI 留言」硬间距 --diary-check-gap */
+  --diary-gap: 10px;
+  --diary-content-min: 96px;
+  --diary-check-gap: 8px;
   flex: 1 1 0;
   min-height: 0;
   max-height: 100%;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--diary-gap);
   padding: 14px;
   margin: 0;
   box-sizing: border-box;
@@ -7620,12 +7685,35 @@ html[data-anim-off~='panel'] .msg-action-divider {
 .diary-field-row { display: flex; flex-wrap: wrap; gap: 12px; }
 .diary-field-row .diary-field { flex: 1 1 180px; }
 .diary-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--color-text); }
-/* v3.0.25：320px 仅作大窗上限，小窗按视口比例收缩；硬编码登记 硬编码清单.md。 */
-.diary-field--content { flex: 1 1 auto; min-height: min(320px, 30vh); min-width: 0; display: flex; flex-direction: column; }
-.diary-content-input {
-  flex: 1 1 auto; min-height: min(320px, 30vh); max-width: 100%; resize: vertical;
-  line-height: 1.7; border-radius: 8px;
+/* v3.0.27：取消双 min-height 叠加；正文唯一 min 由 --diary-content-min 提供，textarea 自身滚动。 */
+.diary-field--content {
+  flex: 1 1 auto;
+  min-height: var(--diary-content-min);
+  max-height: 60%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
+.diary-content-input {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  max-height: 100%;
+  max-width: 100%;
+  resize: vertical;
+  overflow-y: auto;
+  box-sizing: border-box;
+  line-height: 1.7;
+  border-radius: 8px;
+}
+/* v3.0.27：独立 flex 行，不随人物列表 / textarea 拖大而被挤压；与正文净间距 ≥8px。 */
+.diary-check-block {
+  flex: 0 0 auto;
+  min-height: 20px;
+  margin-top: var(--diary-check-gap);
+}
+.diary-hint--tight { margin: 4px 0 0; }
 .diary-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--color-text); cursor: pointer; }
 /* fieldset 默认 min-inline-size:min-content 会在窄窗顶破面板，显式归零。 */
 .diary-role-pick { display: flex; flex-direction: column; min-width: 0; gap: 5px; border: 1px solid var(--color-border); border-radius: 6px; color: var(--color-text); }

@@ -534,6 +534,16 @@ export interface VideoGenSettings {
   activeVideoId?: string; // 当前启用的生视频配置 id；空=用 videoConfigs[0]
 }
 
+/**
+ * v3.0.27 本次生成的视频参数（末尾追加可选参数，旧调用方无需传）。
+ * name 仅用于本地文件名安全化，绝不改变聊天消息标题。
+ */
+export interface VideoGenerateOptions {
+  name?: string;
+  size?: string; // "WxH"；宽高各 64–4096 正整数，合法时原样透传
+  duration?: number; // 仅 5 | 10 | 15
+}
+
 // 深度思考等级：off=关闭；low/medium/high=不同强度（仅对支持深度思考的模型生效）
 export type DeepThinkLevel = 'off' | 'low' | 'medium' | 'high';
 
@@ -790,6 +800,8 @@ export interface DiaryEntry {
   aiComments: DiaryComment[];
   created_at: string;
   updated_at: string;
+  /** v3.0.27：仅正文变更时推进；标题/日期/可见名单变更不再失效摘要。 */
+  contentUpdatedAt?: string;
   /** v3.0.25：仅 diary:list 返回时挂载的只读排程视图，绝不落盘。 */
   scheduleTasks?: DiaryCommentTask[];
 }

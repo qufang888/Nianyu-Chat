@@ -297,8 +297,9 @@ section('B3 编辑面板有限高度自适应 / 保存取消可达 / 240px 内�
 
   const contentField = ruleBody(cssSrc, '.diary-field--content');
   const contentInput = ruleBody(cssSrc, '.diary-content-input');
-  ok('B3 正文容器 320px 改响应式 min(320px, …)', /min-height:\s*min\(320px,/.test(contentField));
-  ok('B3 正文 textarea 320px 改响应式 min(320px, …)', /min-height:\s*min\(320px,/.test(contentInput));
+  // v3.0.27 显式升级：v3.0.25 响应式双 min 由单一 --diary-content-min 取代，间距改 --diary-check-gap。
+  ok('B3 正文容器 v3.0.27 单一 min 来源（原 min(320px, …) 升级）', /min-height:\s*var\(--diary-content-min\)/.test(contentField));
+  ok('B3 正文 textarea v3.0.27 min-height:0 内部滚动（原 min(320px, …) 升级）', /min-height:\s*0/.test(contentInput) && /max-height:\s*100%/.test(contentInput));
   ok('B3 正文 textarea 不超宽', /max-width:\s*100%/.test(contentInput));
 
   const rolePick = ruleBody(cssSrc, '.diary-role-pick');

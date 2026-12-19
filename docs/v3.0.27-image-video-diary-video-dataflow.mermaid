@@ -1,0 +1,17 @@
+flowchart LR
+    A["ChatWindow 生视频弹窗 / 图生视频"] --> B["MiniChat 图生视频参数行"]
+    A --> C["VideoOptionsFields 受控组件<br/>name / size / duration"]
+    B --> C
+    C --> D["api.generateVideo / generateImageFromImage<br/>末尾追加 opts"]
+    D --> E["src/ipc.ts 包装"]
+    E --> F["electron/preload.ts contextBridge"]
+    F --> G["ipcMain handler"]
+    G --> H["runVideoGenJob(ct,id,prompt,ref,opts)"]
+    H --> I["normalizeVideoOptions(opts, global)<br/>size 64-4096 / duration 5-10-15 / name 安全化"]
+    I -->|合法| J["原样透传 size + duration"]
+    I -->|非法| K["回退 1280x720 / 5s<br/>warnings → video:done.warn → toast"]
+    J --> L["ai.ts generateVideo(cfg,prompt,model,size,duration,refs,onProgress)"]
+    K --> L
+    L --> M["返回 b64 或 url"]
+    M --> N["writeVideoBinary → safeName.mp4<br/>聊天标题不变"]
+    H -.->|"无 opts 旧调用/朋友圈"| O["回退 settings.videoGen<br/>保持 v3.0.26 行为"]

@@ -1,0 +1,132 @@
+classDiagram
+    class VideoGenerateOptions {
+        +name?: string
+        +size?: string
+        +duration?: number
+    }
+    class NormalizedVideoOptions {
+        +size: string
+        +duration: number
+        +fileNameBase: string
+        +warnings: string[]
+    }
+    class VideoGenOptionsUtil {
+        +VIDEO_SIZE_MIN: number
+        +VIDEO_SIZE_MAX: number
+        +VIDEO_SIZE_DEFAULT: string
+        +VIDEO_DURATION_ALLOWED: number[]
+        +VIDEO_DURATION_DEFAULT: number
+        +VIDEO_NAME_MAX: number
+        +VIDEO_EXT: string
+        +normalizeSize(input?: string, fallback?: string) object
+        +normalizeDuration(input?: number|string) object
+        +sanitizeVideoName(input?: string, now?: number) string
+        +normalizeVideoOptions(opts?, global?) NormalizedVideoOptions
+    }
+    class VideoTask {
+        +id: string
+        +chatType: string
+        +chatId: string
+        +prompt: string
+        +percent: number
+        +status?: string
+        +done: boolean
+        +ok?: boolean
+        +imagePath?: string
+        +error?: string
+        +warn?: string
+    }
+    class VideoTaskState {
+        +videoTaskKey(p: ProgressPayload) string
+        +applyProgress(tasks: VideoTask[], p: ProgressPayload, dismissed: Set~string~) VideoTask[]
+        +applyDone(tasks: VideoTask[], d: DonePayload, dismissed: Set~string~) VideoTask[]
+        +dismissTask(tasks: VideoTask[], id: string, dismissed: Set~string~) VideoTask[]
+    }
+    class VideoBubble {
+        -tasks: VideoTask[]
+        -dismissedRef: Set~string~
+        -timersRef: Map~string, TimerEntry~
+        -pos: Position
+        +removeNow(id: string) void
+        +onPointerDown(e, id) void
+        +onPointerUp(e, id) void
+    }
+    class IpcApi {
+        +generateImage(ct, id, prompt) Promise~ImageResult~
+        +generateVideo(ct, id, prompt, opts?) Promise~Started~
+        +generateImageFromImage(ct, id, prompt, path, kind, opts?) Promise~Started~
+        +dismissVideoProgress(key: TaskKey) Promise~Ok~
+        +onVideoProgress(cb) Unlisten
+        +onVideoDone(cb) Unlisten
+    }
+    class MainHandlers {
+        -dismissedVideoKeys: Set~string~
+        +image_generate(ct, id, prompt) Promise~ImageResult~
+        +video_generate(ct, id, prompt, opts?) Started
+        +image_generateFromImage(ct, id, prompt, path, kind, opts?) Started
+        +video_dismiss(key: TaskKey) Ok
+    }
+    class VideoJobRunner {
+        +runVideoGenJob(ct, id, prompt, refDataUrl?, opts?) Promise~void~
+        +runMomentVideoJob(roleId, momentId, prompt) Promise~void~
+        -writeVideoBinary(result, name) string|null
+    }
+    class AiClient {
+        +generateImage(cfg, prompt, model, size, refs?) Promise~ImageResult~
+        +generateVideo(cfg, prompt, model, size, duration, refs?, onProgress?) Promise~VideoResult~
+    }
+    class DiaryEntry {
+        +id: string
+        +selfRoleId: string
+        +date: string
+        +title?: string
+        +content: string
+        +allowAi: boolean
+        +visibleRoleIds: string[]
+        +aiComments: DiaryComment[]
+        +created_at: string
+        +updated_at: string
+        +contentUpdatedAt?: string
+    }
+    class DiarySummary {
+        +diaryId: string
+        +roleId: string
+        +selfRoleId: string
+        +visibleRoleIdsSnapshot: string[]
+        +text: string
+        +sourceUpdatedAt: string
+        +revoked: boolean
+        +frozen?: boolean
+    }
+    class DiaryPrompts {
+        +DIARY_SUMMARY_SYSTEM_PROMPT: string
+        +buildDiarySummaryUserPrompt(d) string
+        +sanitizeSummaryText(raw) string
+    }
+    class DiaryRecall {
+        +resolveMentionedDiary(text, diaries, selfRoleId) DiaryEntry_or_null
+        +buildDiaryRecallBlock(text, roleId, selfRoleId) string
+        +buildDiaryBrief(d) string
+        +summarySourceStamp(d) string
+        +collectArtifactsForRole(input, includeReplies) DiaryArtifact[]
+    }
+    class MessageBuilder {
+        +buildMessagesForRole(role, content, ...) AIMessage[]
+        +buildGroupMessages(role, names, ..., userText?) AIMessage[]
+    }
+
+    VideoGenerateOptions <.. VideoGenOptionsUtil : validated by
+    VideoGenOptionsUtil --> NormalizedVideoOptions : produces
+    VideoTaskState "1" o-- "many" VideoTask : manages
+    VideoBubble --> VideoTaskState : uses
+    VideoBubble --> IpcApi : dismissVideoProgress
+    IpcApi <|.. MainHandlers : served by
+    MainHandlers --> VideoJobRunner : starts
+    MainHandlers --> VideoTaskState : videoTaskKey
+    VideoJobRunner --> VideoGenOptionsUtil : normalizes
+    VideoJobRunner --> AiClient : calls
+    AiClient ..> VideoGenerateOptions : ignores (uses primitives)
+    DiaryPrompts ..> DiarySummary : produces text only
+    DiaryRecall --> DiaryEntry : reads (never full content)
+    DiaryRecall --> DiarySummary : gated read
+    MessageBuilder --> DiaryRecall : on explicit mention

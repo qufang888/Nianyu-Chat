@@ -110,8 +110,11 @@ const mainSrc = fs.readFileSync(path.join(ROOT, 'electron/main.ts'), 'utf8');
 ok('R5a 单聊仅在明确提及时注入回忆块',
   /buildDiaryRecallBlock\(content, role\.id, selfRole\?\.id \|\| 'none'\)/.test(mainSrc) &&
   /if \(diaryRecall\) parts\.push\(diaryRecall\)/.test(mainSrc));
-ok('R5b 群聊仍走既有 buildDiaryContextBlock（口径不改）',
-  /buildSystemPrompt\(\{ \.\.\.role, affinity: affinityTotal \}, freezeMemory, groupId, selfRole\?\.id \|\| 'none'\)/.test(mainSrc));
+// v3.0.27 显式继承升级：主理人裁定群聊纳入按需回忆，原「群聊口径不变」断言升级为
+// 「未提及零 token」核心断言保留 + 按成员 roleId 门控注入（详见 verify-diary-recall-v3027.mjs R5b）。
+ok('R5b 群聊口径 v3.0.27 升级：按成员 roleId 门控注入；未提及仍零 token',
+  /buildSystemPrompt\(\{ \.\.\.role, affinity: affinityTotal \}, freezeMemory, groupId, selfRole\?\.id \|\| 'none'\)/.test(mainSrc) &&
+  /buildDiaryRecallBlock\(userText, role\.id, selfRole\?\.id \|\| 'none'\)/.test(mainSrc));
 ok('R5c 回忆函数源码不直接读取 diary.content', !/diary\.content/.test(D.buildDiaryRecallBlock.toString()));
 
 console.log('\n' + '='.repeat(70));

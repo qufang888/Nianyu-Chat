@@ -1,0 +1,20 @@
+flowchart TD
+    A["用户本轮消息 userText<br/>单聊 / 群聊"] --> B{"resolveMentionedDiary<br/>selfRoleId 严格相等?"}
+    B -->|否| Z["空串 → 零 token"]
+    B -->|是| C{"标题 ≥2字命中<br/>或明确指代正则命中?"}
+    C -->|否| Z
+    C -->|是| D["按当前发言成员 roleId 逐项门控"]
+    D --> E{"摘要 roleId/selfRoleId 匹配<br/>未 revoked、未 frozen<br/>sourceUpdatedAt == contentUpdatedAt<br/>visibleSnapshot ⊆ 当前可见?"}
+    E -->|是| F["加入 - [摘要] …"]
+    E -->|否| G{"当前可见留言/回复?"}
+    G -->|是| H["加入 - [留言]/- [回复]"]
+    G -->|否| I{"冻结快照?"}
+    I -->|是| J["加入冻结摘要/留言（v3.0.25 保持）"]
+    I -->|否| K{"无任何产物且当前可见?"}
+    K -->|是| L["buildDiaryBrief 有界兜底 ≤80字<br/>正文全文永不入 prompt"]
+    K -->|否| Z
+    F --> M["组装块头后注入 system"]
+    H --> M
+    J --> M
+    L --> M
+    M --> N["模型可见摘要；未提及/不可见角色零 token"]

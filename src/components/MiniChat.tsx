@@ -5,6 +5,8 @@ import { api } from '../ipc';
 import { useI18n } from '../i18n/I18nContext';
 import { useTheme } from '../theme/ThemeContext';
 import type { ChatListItem, ChatMessage, ChatType, Role, SelfRole, WorldBook } from '../types';
+// v3.0.27：小窗图生视频与生视频弹窗共用同一受控参数组件
+import VideoOptionsFields, { DEFAULT_VIDEO_OPTIONS, toVideoGenerateOptions, type VideoOptionsValue } from './VideoOptionsFields';
 
 // 联网搜索结果项（后端 search:results 广播的结构，前端仅用于折叠展示）
 interface SearchResultItem {
@@ -139,6 +141,9 @@ export const MiniChat: React.FC = () => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [streamingMsgs, setStreamingMsgs] = useState<Record<string, ChatMessage>>({});
   const [input, setInput] = useState('');
+
+  // v3.0.27：小窗图生视频参数（与生视频弹窗口径一致）
+  const [videoOpts, setVideoOpts] = useState<VideoOptionsValue>({ ...DEFAULT_VIDEO_OPTIONS });
   const [sending, setSending] = useState(false);
   // 请求限速（QPS）预排队状态
   const [queue, setQueue] = useState<{ waitMs: number; startedAt: number } | null>(null);
@@ -219,6 +224,13 @@ export const MiniChat: React.FC = () => {
   // 自我身份（用户自己的角色卡）：按会话覆盖
   const [selfRoles, setSelfRoles] = useState<SelfRole[]>([]);
   const { toast, showToast } = useToast();
+  // v3.0.27：与生视频参数回退提示共用 video:done.warn（不新增 IPC）。
+  useEffect(() => {
+    const off = api.onVideoDone((_e, data) => {
+      for (const code of data.warn || []) showToast(t(code));
+    });
+    return off;
+  }, [showToast, t]);
   // v2.3.81：订阅异步场景生图三态（sceneImage:status）。小窗未打开任何会话时不订阅（enabled=false），
   // 避免空会话下无谓监听；其余逻辑与主界面共用同一个 hook，保证两端行为一致。
   const sceneImage = useSceneImageStatus(
@@ -1824,7 +1836,10 @@ export const MiniChat: React.FC = () => {
     setInput('');
     setSending(true);
     try {
-      const res = await api.generateImageFromImage(current.chat_type, current.chat_id, text, img, kind);
+      const res = await api.generateImageFromImage(
+        current.chat_type, current.chat_id, text, img, kind,
+        kind === 'video' ? toVideoGenerateOptions(videoOpts) : undefined
+      );
       if (!res || !res.ok) showToast(kind === 'video' ? t('chat.genVideoFailed') : t('chat.drawFailed'));
     } catch (e: any) {
       showToast(e?.message || (kind === 'video' ? t('chat.genVideoFailed') : t('chat.drawFailed')));
@@ -2917,6 +2932,8 @@ export const MiniChat: React.FC = () => {
                 {t('chat.genVideoFromImage')}
               </button>
             </span>
+            {/* v3.0.27：小窗紧凑参数行；生图入口忽略，图生视频透传 */}
+            <VideoOptionsFields compact value={videoOpts} onChange={setVideoOpts} />
           </div>
         )}
         <div style={{ display: 'flex', gap: 6, width: '100%' }} onClick={() => inputRef.current?.focus()}>

@@ -28,6 +28,7 @@ import type {
   EncryptionStatus,
   BackupPeekInfo,
   PortableCreateResult,
+  VideoGenerateOptions,
 } from '../src/types';
 import type { ImportCharacterResult } from '../src/utils/characterCard';
 
@@ -296,20 +297,23 @@ export interface NianyuAPI {
   triggerRelationship: (chatType: string, chatId: string, roleId: string, withMoments?: boolean, doRelationship?: boolean) => Promise<{ ok: boolean; moments: number; relation?: string; error?: string }>;
   adjustBond: (roleId: string, delta: number) => Promise<number>;
   generateImage: (chatType: string, chatId: string, prompt: string) => Promise<{ ok: boolean; imagePath: string }>;
-  generateVideo: (chatType: string, chatId: string, prompt: string) => Promise<{ ok: boolean; started: boolean }>;
+  generateVideo: (chatType: string, chatId: string, prompt: string, opts?: VideoGenerateOptions) => Promise<{ ok: boolean; started: boolean }>;
   generateImageFromImage: (
     chatType: string,
     chatId: string,
     prompt: string,
     imagePath: string,
-    kind: 'image' | 'video'
+    kind: 'image' | 'video',
+    opts?: VideoGenerateOptions
   ) => Promise<{ ok: boolean; started?: boolean; imagePath?: string }>;
+  /** v3.0.27：与 src/ipc.ts 同构，关闭进度卡时同步抑制悬浮球。 */
+  dismissVideoProgress: (key: { chatType: string; chatId: string; prompt: string }) => Promise<{ ok: boolean }>;
   // AI 自动补全提示词（生图/生视频），调用默认模型，受 QPS 限速约束
   autocompletePrompt: (type: 'image' | 'video', text: string) => Promise<{ ok: boolean; prompt?: string; error?: string; rateLimited?: boolean; waitMs?: number }>;
   // 生视频进度/完成广播（主窗 + 小窗悬浮气泡订阅）
   onVideoProgress: (cb: (e: any, data: { chatType: string; chatId: string; prompt: string; percent: number; status?: string }) => void) => () => void;
   offVideoProgress: (cb: (e: any, data: any) => void) => void;
-  onVideoDone: (cb: (e: any, data: { chatType: string; chatId: string; prompt: string; ok: boolean; imagePath?: string; error?: string }) => void) => () => void;
+  onVideoDone: (cb: (e: any, data: { chatType: string; chatId: string; prompt: string; ok: boolean; imagePath?: string; error?: string; warn?: string[] }) => void) => () => void;
   offVideoDone: (cb: (e: any, data: any) => void) => void;
   // 异步场景生图状态广播（v2.3.81）：started / success / failed 三态，主界面与小窗都订阅。
   // 订阅函数返回退订函数，组件 unmount 时调用即可，无需再走 off。
@@ -988,9 +992,10 @@ const api: NianyuAPI = {
   triggerRelationship: (chatType, chatId, roleId, withMoments, doRelationship) => ipcRenderer.invoke('relationship:trigger', chatType, chatId, roleId, withMoments, doRelationship),
   adjustBond: (roleId, delta) => ipcRenderer.invoke('role:adjustBond', roleId, delta),
   generateImage: (chatType, chatId, prompt) => ipcRenderer.invoke('image:generate', chatType, chatId, prompt),
-  generateVideo: (chatType, chatId, prompt) => ipcRenderer.invoke('video:generate', chatType, chatId, prompt),
-  generateImageFromImage: (chatType, chatId, prompt, imagePath, kind) =>
-    ipcRenderer.invoke('image:generateFromImage', chatType, chatId, prompt, imagePath, kind),
+  generateVideo: (chatType, chatId, prompt, opts) => ipcRenderer.invoke('video:generate', chatType, chatId, prompt, opts),
+  generateImageFromImage: (chatType, chatId, prompt, imagePath, kind, opts) =>
+    ipcRenderer.invoke('image:generateFromImage', chatType, chatId, prompt, imagePath, kind, opts),
+  dismissVideoProgress: (key) => ipcRenderer.invoke('video:dismiss', key),
   autocompletePrompt: (type, text) => ipcRenderer.invoke('prompts:autocomplete', { type, text }),
   saveImageMemory: (p) => ipcRenderer.invoke('memory:saveImage', p),
   clearChatMessages: (chatType, chatId, withMemories) => ipcRenderer.invoke('chats:clearMessages', chatType, chatId, withMemories),

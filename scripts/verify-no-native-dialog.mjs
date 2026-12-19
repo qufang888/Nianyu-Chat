@@ -346,6 +346,11 @@ console.log('\n【断言 8】新组件零硬编码色值（14 套主题可读）
     //      这类是合法且可证伪的写法（例如 `var(--anim-speed, 1)`：动效速度变量
     //      由 applyAnimControl 在运行时写入，但在它写入之前必须能用 fallback 正常工作）。
     //      v2.3.97 首跑时因为只查变量名、不认fallback，把 `--anim-speed` 误报成未定义。
+    //   ④ **组件局部作用域自定义属性** → 在新增 CSS 段落内以 `--x: value` 声明，
+    //      作用于该选择器及其后代，是 CSS 自定义属性的标准用法。v3.0.27 日记布局
+    //      在 `.diary-editor{--diary-gap:10px;--diary-content-min:96px;--diary-check-gap:8px}`
+    //      定义三个局部量，正文/选项块作为后代继承，JS 真渲染实测 18px 间距零重叠。
+    //      原检查只认 ①②，把这类合法局部定义误报为未定义（QA 自修，不放宽“真未定义”判定）。
     const varAll = [...(withoutGlass.match(/var\((--[a-z-]+)(\s*,([^)]*))?\)/g) || [])];
     const varNames = new Set(varAll.map((v) => v.slice(4).split(/[\s,)]/)[0]));
     // 带 fallback 的变量名单（不需要在 variables.css / runtimeSet 里出现）
@@ -363,8 +368,13 @@ console.log('\n【断言 8】新组件零硬编码色值（14 套主题可读）
         .flatMap((s) => [...(s.match(runtimeVars) || [])])
         .map((v) => /setProperty\('(--[a-z-]+)'/.exec(v)[1])
     );
+    // ④ 新增 CSS 段落自身声明的局部自定义属性（选择器作用域内合法，后代继承）
+    const localDefined = new Set(
+      [...mine.matchAll(/(--[a-z-]+)\s*:/g)].map((m) => m[1])
+    );
     const undefinedVars = [...varNames].filter(
-      (v) => !varWithFallback.has(v) && !new RegExp(`${v}\\s*:`).test(varsSrc) && !runtimeSet.has(v)
+      (v) => !varWithFallback.has(v) && !new RegExp(`${v}\\s*:`).test(varsSrc) &&
+             !runtimeSet.has(v) && !localDefined.has(v)
     );
     check('新增 CSS 引用的 CSS 变量均真实存在（或带 fallback / 运行时 setProperty）',
       undefinedVars.length === 0, `未定义：${undefinedVars.join(', ')}`);
