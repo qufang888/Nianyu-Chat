@@ -129,6 +129,11 @@ export interface ProbeOptions {
   nsfw?: boolean;
   stream?: boolean;
   thinkLevel?: boolean; // 思考等级（reasoning_effort / thinking）：探测模型是否接受思考强度参数
+  // v3.0.32 向后兼容扩展：探测档位（未传=standard，保持旧行为）。
+  // deep 档含费用/副作用能力（音频/视频/生图等），需显式选择。
+  scope?: 'quick' | 'standard' | 'deep';
+  /** 深度档有副作用能力的二次确认（费用/审核日志）；未确认则跳过这些维度。 */
+  allowCostly?: boolean;
 }
 
 export interface Role {
@@ -804,6 +809,8 @@ export interface DiaryEntry {
   contentUpdatedAt?: string;
   /** v3.0.25：仅 diary:list 返回时挂载的只读排程视图，绝不落盘。 */
   scheduleTasks?: DiaryCommentTask[];
+  /** v3.0.30：用户自定义标签，可选；旧数据缺省视作 []，不迁移、不回填。 */
+  tags?: string[];
 }
 
 export interface DiaryStoreShape {
@@ -820,6 +827,34 @@ export interface DiaryAiResult {
   skippedRoleIds: string[];       // tone='skip' 或名单为空
   reason?: 'AI_DISABLED' | 'NO_VISIBLE_ROLE' | 'NO_MODEL' | 'ERROR';
 }
+
+// ===== v3.0.32 主动行为配置与模型路由类型（全部可选，旧配置零影响）=====
+/** 单类主动行为的模型选择模式。 */
+export type ActiveBehaviorModelMode = 'inherit' | 'systemDefault' | 'custom';
+export interface ActiveBehaviorModelSel {
+  mode: ActiveBehaviorModelMode;
+  modelId?: string; // mode='custom' 时指向 settings.models[].id
+}
+export type ActiveBehaviorKindKey = 'sceneImage' | 'moment' | 'randomEvent';
+/** 角色级单类行为覆盖；所有字段 undefined=继承全局。 */
+export interface ActiveBehaviorOverride {
+  enabled?: boolean;
+  activity?: number;      // 0~1 主动程度
+  frequency?: 'low' | 'normal' | 'high' | number; // 频率档位/倍率
+  cooldownMin?: number;   // 冷却分钟
+  dailyLimit?: number;    // 每日上限（0=无限）
+  model?: ActiveBehaviorModelSel;
+}
+export interface ActiveBehaviorRoleConfig {
+  sceneImage?: ActiveBehaviorOverride;
+  moment?: ActiveBehaviorOverride;
+  randomEvent?: ActiveBehaviorOverride;
+  // v3.0.31 旧扁平字段保留（兼容旧数据；新 UI 用上面的分组结构）
+  sceneImageEnabled?: boolean; sceneImageActivity?: number;
+  momentEnabled?: boolean; momentActivity?: number;
+  randomEventEnabled?: boolean; randomEventActivity?: number;
+}
+export type ActiveBehaviorModelsConfig = Record<ActiveBehaviorKindKey, ActiveBehaviorModelSel>;
 
 export interface AppSettings {
   apiKeys: ApiKeys;
@@ -1089,6 +1124,18 @@ export interface AppSettings {
   sceneImageIntervalSec: number; // 两次生图最小间隔（秒），设置内可调节
   sceneImageJudge: 'llm' | 'heuristic'; // 场景判定方式：'llm'=轻量模型判定（最准，耗 token）；'heuristic'=关键词/情绪启发式（零成本）
   asyncImageUseAvatar: boolean; // 异步生图时自动读取 AI 人物头像作为参考，使生成形象更贴近角色（无关内容时不影响图片）
+  // ===== v3.0.31 多行为主动调度（在现有 NHPP 之上扩展；不暴露 NHPP 数学参数）=====
+  // 每类行为独立开关 + 主动程度（0~1）。缺省视为开启/0.5，老用户平滑升级。
+  sceneImageEnabled?: boolean; // 场景变化自动生图（事件驱动为主，NHPP 为辅）
+  sceneImageActivity?: number; // 场景生图主动程度 0~1
+  momentEnabled?: boolean; // 朋友圈独立生活模拟（NHPP 提供机会 + 内容价值判定）
+  momentActivity?: number; // 朋友圈主动程度 0~1
+  randomEventEnabled?: boolean; // 随机事件自动触发（NHPP 提供机会 + 上下文合理性判定）
+  randomEventActivity?: number; // 随机事件主动程度 0~1
+  /** 角色级主动行为覆盖（undefined=继承全局，显式值=覆盖；以 roleId 为稳定键）。 */
+  activeBehaviorRoles?: Record<string, ActiveBehaviorRoleConfig>;
+  /** v3.0.32 全局主动行为模型路由：每种行为可跟随系统默认或指定模型。 */
+  activeBehaviorModels?: ActiveBehaviorModelsConfig;
   // ===== 调试模式 / 内置内容 =====
   debugMode?: boolean; // 调试模式：进入时快照数据，会话内修改在退出时全部恢复（不生效），并输出错误报告
   builtinSeeded?: boolean; // 内置人物卡/世界书是否已注入（只注入一次，删除后不复活）
@@ -1414,6 +1461,19 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sceneImageIntervalSec: 120,
   sceneImageJudge: 'llm',
   asyncImageUseAvatar: true,
+  // v3.0.31 多行为主动调度：默认开启但主动程度保守（0.4），尊重既有自动开关。
+  sceneImageEnabled: true,
+  sceneImageActivity: 0.4,
+  momentEnabled: true,
+  momentActivity: 0.4,
+  randomEventEnabled: true,
+  randomEventActivity: 0.4,
+  activeBehaviorRoles: {},
+  activeBehaviorModels: {
+    sceneImage: { mode: 'systemDefault' },
+    moment: { mode: 'systemDefault' },
+    randomEvent: { mode: 'systemDefault' },
+  },
   // ===== 自动生图/生视频调用确认默认值（默认开启，需用户许可才调用模型）=====
   confirmBeforeAutoImage: true,
   confirmBeforeAutoVideo: true,

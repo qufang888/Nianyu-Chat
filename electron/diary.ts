@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readText, writeText } from './secureStore';
 import { buildDiaryCommentSuffix, classifyDiaryCommentTone } from './diaryTone';
+import { normalizeTags } from '../src/utils/diaryTags';
 import type {
   DiaryAiResult,
   DiaryComment,
@@ -60,6 +61,8 @@ export interface DiaryCreateParams {
   date: string;
   title?: string;
   content: string;
+  /** v3.0.30：用户自定义标签，落盘前统一归一化。 */
+  tags?: string[];
 }
 
 /** v3.0.22 内部兼容迁移结果：只统计归属改写，不产生任何新产物或时间戳。 */
@@ -77,6 +80,8 @@ export interface DiaryPatch {
   visibleRoleIds?: string[];
   /** 删除单条 AI 留言：传入过滤后的数组（物理移除产物，不影响正文）。 */
   aiComments?: DiaryComment[];
+  /** v3.0.30：标签白名单分支；非数组一律忽略，落盘前统一归一化。 */
+  tags?: string[];
 }
 
 export interface DiaryAiWorkItem {
@@ -340,6 +345,8 @@ export class DiaryStore {
       date: p.date || now.slice(0, 10),
       title: p.title || '',
       content: p.content || '',
+      // v3.0.30：旧数据无 tags 时读路径按 [] 处理；新写入统一走归一化唯一真源。
+      tags: normalizeTags(p.tags),
       // 最保守默认：总开关关 + 名单空（裁定 #8）。
       allowAi: false,
       visibleRoleIds: [],
@@ -368,6 +375,7 @@ export class DiaryStore {
       d.visibleRoleIds = [...new Set(patch.visibleRoleIds.filter((x) => typeof x === 'string'))];
     }
     if (Array.isArray(patch.aiComments)) d.aiComments = patch.aiComments;
+    if (Array.isArray(patch.tags)) d.tags = normalizeTags(patch.tags);
 
     const contentChanged = patch.content !== undefined && patch.content !== oldContent;
     const switchedOff = oldAllow === true && d.allowAi === false;

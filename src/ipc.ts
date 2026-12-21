@@ -252,6 +252,11 @@ export interface NianyuAPI {
   offMomentsChanged: (cb: (e: any, data: any) => void) => void;
   onMomentsAutoPosted: (cb: (e: any, data: { roleId: string; selfRoleId: string; roleName: string; count: number }) => void) => () => void;
   offMomentsAutoPosted: (cb: (e: any, data: any) => void) => void;
+  // v3.0.31 多行为主动调度：自动随机事件信号 / 判定日志 / 状态摘要
+  onAutoRandomEvent: (cb: (e: any, data: { chatType: string; chatId: string; roleId: string; window?: string; ts: number }) => void) => () => void;
+  offAutoRandomEvent: (cb: (e: any, data: any) => void) => void;
+  behaviorLogs: (p?: { behavior?: 'scene_image' | 'moment' | 'random_event'; limit?: number }) => Promise<any[]>;
+  behaviorStatus: () => Promise<any>;
   // 故事线开关变更广播：一端开/关，主窗/小窗同步刷新展示
   onStoryChanged: (cb: (e: any, data: { chatType: string; chatId: string; enabled: boolean }) => void) => () => void;
   offStoryChanged: (cb: (e: any, data: any) => void) => void;
@@ -645,7 +650,7 @@ export interface NianyuAPI {
   }>;
   diaryList: (selfRoleId?: string) => Promise<DiaryEntry[]>;
   diaryGet: (id: string) => Promise<DiaryEntry | undefined>;
-  diaryCreate: (p: { selfRoleId: string; date: string; title?: string; content: string }) => Promise<DiaryEntry>;
+  diaryCreate: (p: { selfRoleId: string; date: string; title?: string; content: string; tags?: string[] }) => Promise<DiaryEntry>;
   diaryUpdate: (id: string, patch: Partial<DiaryEntry>) => Promise<DiaryEntry>;
   diaryDelete: (id: string) => Promise<boolean>;
   diaryRegenerateComments: (id: string, roleIds?: string[]) => Promise<DiaryAiResult>;

@@ -9,6 +9,7 @@ import { previewSound } from '../utils/sound';
 import SelectMenu from './SelectMenu';
 import { RoleTtsBinding, normalizeRoleTts, isEmptyRoleTts, type RoleTtsDraft } from './RoleTtsBinding';
 import { buildCharacterCard } from '../utils/export';
+import { RoleActiveBehaviorConfig } from './RoleActiveBehaviorConfig';
 
 function emptyRole(): Role {
   const now = new Date().toISOString();
@@ -343,6 +344,9 @@ export const RoleEditor: React.FC<{
                 />
               )}
             </Field>
+            <div style={{ gridColumn: '1 / -1' }}>
+              <RoleActiveBehaviorConfig roleId={role.id} />
+            </div>
             <Field label={t('role.initAffinity')}>
               <input
                 type="number"

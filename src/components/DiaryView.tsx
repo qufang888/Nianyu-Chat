@@ -4,7 +4,7 @@
  * 身份默认跟随设置；可在页内临时切到任一自我身份（会话内有效，不写设置），
  * 切换即清草稿，防止串册。无身份时引导去设置创建。正文永远不在此处拼 prompt。
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../i18n/I18nContext';
 import { api } from '../ipc';
 import type { DiaryComment, DiaryCommentTask, DiaryEntry, Role } from '../types';
@@ -15,6 +15,14 @@ import {
 } from '../utils/diaryIdentity';
 import { MAX_SUGGESTIONS, highlightParts, suggest } from '../utils/fuzzySearch';
 import { flashElement } from '../utils/flash';
+import {
+  buildSearchIndex, hasEffectiveCondition, resolveQuery, searchDiaries,
+  SEARCH_DEBOUNCE_MS,
+  type DiarySearchPage, type DiarySearchResult, type HitField,
+  type SearchLogic, type SearchScope, type SearchSort,
+} from '../utils/diarySearch';
+import { normalizeTags, TAG_MAX_COUNT, TAGS_ENABLED } from '../utils/diaryTags';
+import { clearHistory, loadHistory, pushHistory, removeHistory } from '../utils/diarySearchHistory';
 
 interface EditorState {
   id: string | null;
@@ -24,18 +32,70 @@ interface EditorState {
   content: string;
   allowAi: boolean;
   visibleRoleIds: string[];
+  tags: string[];
 }
 
 function emptyEditor(selfRoleId: string): EditorState {
   return {
     id: null,
     selfRoleId,
-    date: new Date().toISOString().slice(0, 10),
+    date: localDateString(new Date()),
     title: '',
     content: '',
     allowAi: false,
     visibleRoleIds: [],
+    tags: [],
   };
+}
+
+type QuickKey = 'today' | 'yesterday' | '7d' | '30d' | 'month' | 'year';
+
+/** 以上一次 30ms 定位后保留的正文行数作为滚动锚点；不新增 rAF / 关键帧动画。 */
+const TEXTAREA_LEADING_LINES = 2;
+const EMPTY_PAGE: DiarySearchPage = { total: 0, items: [], hasMore: false, nextPage: 1 };
+const QUICK_KEYS: Array<{ key: QuickKey; label: string }> = [
+  { key: 'today', label: 'diary.searchTimeToday' },
+  { key: 'yesterday', label: 'diary.searchTimeYesterday' },
+  { key: '7d', label: 'diary.searchTime7d' },
+  { key: '30d', label: 'diary.searchTime30d' },
+  { key: 'month', label: 'diary.searchTimeMonth' },
+  { key: 'year', label: 'diary.searchTimeYear' },
+];
+
+/** 本地时区日历日期，避免 toISOString 的 UTC 偏移改变「今天」。 */
+function localDateString(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/** 时间快捷 chip → YYYY-MM-DD 范围；today/end 一律取本地时区。 */
+function quickRange(key: QuickKey): { from: string; to: string } {
+  const now = new Date();
+  now.setHours(12, 0, 0, 0);
+  const today = localDateString(now);
+  if (key === 'today') return { from: today, to: today };
+  const start = new Date(now);
+  if (key === 'yesterday') start.setDate(start.getDate() - 1);
+  else if (key === '7d') start.setDate(start.getDate() - 6);
+  else if (key === '30d') start.setDate(start.getDate() - 29);
+  else if (key === 'month') start.setDate(1);
+  else start.setMonth(0, 1);
+  return { from: localDateString(start), to: today };
+}
+
+function scopeLabelKey(scope: SearchScope): string {
+  if (scope === 'title') return 'diary.searchScopeTitle';
+  if (scope === 'content') return 'diary.searchScopeContent';
+  if (scope === 'tags') return 'diary.searchScopeTags';
+  return 'diary.searchScopeAll';
+}
+
+function hitLabelKey(field: HitField): string {
+  if (field === 'title') return 'diary.searchHitTitle';
+  if (field === 'tags') return 'diary.searchHitTags';
+  return 'diary.searchHitContent';
 }
 
 /** v3.0.25：把毫秒差格式化为 m:ss / h:m:ss，纯展示，不含文案。 */
@@ -119,8 +179,60 @@ export const DiaryView: React.FC<{
   const [entries, setEntries] = useState<DiaryEntry[]>([]);
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [notice, setNotice] = useState<string>('');
-  const [query, setQuery] = useState<string>('');
+  // v3.0.30：搜索框与已提交文本分离；只有 committedText 驱动查询，防抖窗口显示加载态。
+  const [searchText, setSearchText] = useState<string>('');
+  const [committedText, setCommittedText] = useState<string>('');
+  const [scope, setScope] = useState<SearchScope>('all');
+  const [logic, setLogic] = useState<SearchLogic>('AND');
+  const [excludeText, setExcludeText] = useState<string>('');
+  const [dateFrom, setDateFrom] = useState<string>('');
+  const [dateTo, setDateTo] = useState<string>('');
+  const [activeQuick, setActiveQuick] = useState<QuickKey | null>(null);
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [sort, setSort] = useState<SearchSort>('relevance');
+  const [advancedOpen, setAdvancedOpen] = useState<boolean>(false);
+  const [historyOpen, setHistoryOpen] = useState<boolean>(false);
+  const [history, setHistory] = useState<string[]>(() => loadHistory());
+  const [page, setPage] = useState<number>(1);
+  const [tagDraft, setTagDraft] = useState<string>('');
   const listRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const editorRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLTextAreaElement | null>(null);
+  const scrollTopRef = useRef<number>(0);
+  const pendingJumpIdRef = useRef<string | null>(null);
+  const pendingOffsetRef = useRef<number>(0);
+  const pendingTermsRef = useRef<string[]>([]);
+
+  /** 一键/快捷键清空：搜索框、面板、chips、分页全部回到初值，历史保留。 */
+  const clearAllConditions = useCallback((): void => {
+    setSearchText('');
+    setCommittedText('');
+    setScope('all');
+    setLogic('AND');
+    setExcludeText('');
+    setDateFrom('');
+    setDateTo('');
+    setActiveQuick(null);
+    setSelectedTags([]);
+    setSort('relevance');
+    setAdvancedOpen(false);
+    setHistoryOpen(false);
+    setPage(1);
+    setTagDraft('');
+  }, []);
+
+  /**
+   * 兼容 v3023 身份切换行为闸门的历史变量名：保留名称与调用点，行为与 resolveSettings 对齐。
+   * 身份切换必须连同范围/逻辑/排除/日期/标签/排序一起清空，避免旧身份条件过滤新身份日记。
+   */
+  const setQuery = useCallback((value: string): void => {
+    clearAllConditions();
+    setSearchText(value);
+    setCommittedText(value);
+  }, [clearAllConditions]);
+
   // v3.0.24：回复串的每帖独立草稿 / 生成中 / 失败态（失败不清草稿，可点重试）。
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [replyBusy, setReplyBusy] = useState<Record<string, boolean>>({});
@@ -164,7 +276,7 @@ export const DiaryView: React.FC<{
       }
       // current 跟随新设置身份 / specific 身份被删回落：按 Q2 清草稿。
       setEditor(null);
-      setQuery('');
+      clearAllConditions();
       const eid = next?.id ?? '';
       effectiveRoleIdRef.current = eid;
       if (eid) await loadEntries(eid);
@@ -193,7 +305,7 @@ export const DiaryView: React.FC<{
     });
     // v3.0.24：通知卡片点击日记 → 置前主窗并跳到该篇（不误当聊天打开）。
     const offOpen = api.onDiaryOpen(({ diaryId }) => {
-      setQuery('');
+      clearAllConditions();
       window.setTimeout(() => {
         const el = listRef.current?.querySelector<HTMLElement>(`[data-diary-id="${diaryId}"]`);
         if (el) {
@@ -209,7 +321,7 @@ export const DiaryView: React.FC<{
       offOpen();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadEntries, t]);
+  }, [loadEntries, t, clearAllConditions]);
 
   // 派生有效身份：current 跟随设置解析结果；specific 只在本次会话内覆盖。
   const effectiveRoleId =
@@ -244,6 +356,7 @@ export const DiaryView: React.FC<{
           content: editor.content,
           allowAi: editor.allowAi,
           visibleRoleIds: editor.visibleRoleIds,
+          tags: normalizeTags(editor.tags),
         });
       } else {
         entry = await api.diaryCreate({
@@ -251,6 +364,7 @@ export const DiaryView: React.FC<{
           date: editor.date,
           title: editor.title,
           content: editor.content,
+          tags: normalizeTags(editor.tags),
         });
         if (editor.allowAi || editor.visibleRoleIds.length > 0) {
           entry = await api.diaryUpdate(entry.id, {
@@ -377,16 +491,184 @@ export const DiaryView: React.FC<{
     }
   };
 
+  // 索引随 entries 重建；查询对象由结构化控件与防抖后文本合并，UI 不含任何匹配逻辑。
+  const index = useMemo(() => buildSearchIndex(entries), [entries]);
+  const searchQuery = useMemo(() => resolveQuery({
+    inlineText: committedText,
+    excludeText,
+    scope,
+    logic,
+    sort,
+    tags: selectedTags,
+    dateFrom,
+    dateTo,
+  }), [committedText, excludeText, scope, logic, sort, selectedTags, dateFrom, dateTo]);
+  const isValid = useMemo(() => hasEffectiveCondition(searchQuery), [searchQuery]);
+  const result = useMemo(
+    () => isValid
+      ? searchDiaries(index, searchQuery, { today: localDateString(new Date()), page })
+      : EMPTY_PAGE,
+    [index, searchQuery, isValid, page]
+  );
+  const loading = searchText !== committedText;
+  const searchActive = Boolean(
+    committedText || excludeText.trim() || selectedTags.length || dateFrom || dateTo ||
+    scope !== 'all' || logic !== 'AND' || sort !== 'relevance'
+  );
+
   const suggestions = useMemo(
-    () => suggest(query, entries, (e) => ({
+    () => suggest(searchText, entries, (e) => ({
       label: `${e.date} ${e.title || ''} ${e.content}`.trim(),
       keywords: [e.date, e.title || ''],
     }), MAX_SUGGESTIONS),
-    [query, entries]
+    [searchText, entries]
   );
 
+  /** 防抖：280ms 后提交文本并重置页码；历史只在提交时写入，不逐字污染。 */
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setCommittedText(searchText);
+      setPage(1);
+      if (searchText.trim()) setHistory(pushHistory(searchText));
+    }, SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [searchText]);
+
+  /** 快捷键：组合键聚焦/清空；Escape 先历史后面板，只有真正关闭才 stopPropagation。 */
+  useEffect(() => {
+    const handler = (event: KeyboardEvent): void => {
+      if (editor) return;
+      const mod = event.ctrlKey || event.metaKey;
+      const key = event.key.toLowerCase();
+      if (mod && event.shiftKey && key === 'f') {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+        return;
+      }
+      if (mod && event.shiftKey && key === 'x') {
+        event.preventDefault();
+        clearAllConditions();
+        return;
+      }
+      if (event.key === 'Escape') {
+        let closed = false;
+        if (historyOpen) { setHistoryOpen(false); closed = true; }
+        else if (advancedOpen) { setAdvancedOpen(false); closed = true; }
+        if (closed) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }
+    };
+    document.addEventListener('keydown', handler);
+    return () => document.removeEventListener('keydown', handler);
+  }, [editor, clearAllConditions, advancedOpen, historyOpen]);
+
+  /** 外点关闭：点击搜索区之外时收起历史与高级面板；不拦截输入，不触碰光标链路。 */
+  useEffect(() => {
+    if (!advancedOpen && !historyOpen) return;
+    const handler = (event: MouseEvent): void => {
+      const shell = panelRef.current;
+      if (shell && !shell.contains(event.target as Node)) {
+        setAdvancedOpen(false);
+        setHistoryOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [advancedOpen, historyOpen]);
+
+  /** 打开编辑态后锚点滚动 + 正文命中的大致行定位；不承诺字符级精度。 */
+  useEffect(() => {
+    if (!editor || !pendingJumpIdRef.current || editor.id !== pendingJumpIdRef.current) return;
+    const id = pendingJumpIdRef.current;
+    const offset = pendingOffsetRef.current;
+    const terms = pendingTermsRef.current;
+    pendingJumpIdRef.current = null;
+    pendingOffsetRef.current = 0;
+    pendingTermsRef.current = [];
+    window.setTimeout(() => {
+      const anchor = editorRef.current?.querySelector<HTMLElement>(`[data-diary-id="${id}"]`);
+      if (anchor) {
+        anchor.scrollIntoView({ block: 'center' });
+        flashElement(anchor, 'setting-flash');
+      }
+      const textarea = contentRef.current;
+      if (!textarea || offset <= 0) return;
+      const pos = Math.min(Math.max(0, offset), textarea.value.length);
+      const line = textarea.value.slice(0, pos).split('\n').length;
+      const lineHeight = Number.parseFloat(window.getComputedStyle(textarea).lineHeight);
+      try {
+        textarea.setSelectionRange(pos, Math.min(textarea.value.length, pos + (terms[0]?.length || 0)));
+      } catch {
+        // 某些浏览器在不可见 textarea 上拒绝选区；忽略即可，片段与锚点已展示。
+      }
+      textarea.focus();
+      if (Number.isFinite(lineHeight) && lineHeight > 0) {
+        textarea.scrollTop = Math.max(0, (line - TEXTAREA_LEADING_LINES) * lineHeight);
+      }
+    }, 30);
+  }, [editor]);
+
+  /** 从编辑态返回时恢复列表滚动位置；搜索条件不清空。 */
+  useLayoutEffect(() => {
+    if (editor || scrollTopRef.current === 0) return;
+    const top = scrollTopRef.current;
+    scrollTopRef.current = 0;
+    window.setTimeout(() => {
+      if (listRef.current) listRef.current.scrollTop = top;
+    }, 0);
+  }, [editor]);
+
+  const applyQuick = (key: QuickKey): void => {
+    const range = quickRange(key);
+    setDateFrom(range.from);
+    setDateTo(range.to);
+    setActiveQuick(key);
+    setPage(1);
+  };
+
+  const toggleSelectedTag = (tag: string): void => {
+    setSelectedTags((prev) => prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]);
+    setPage(1);
+  };
+
+  const commitTag = (raw: string): void => {
+    if (!editor) return;
+    const next = normalizeTags([...editor.tags, raw]);
+    setEditor({ ...editor, tags: next });
+    setTagDraft('');
+  };
+
+  const applyHistory = (term: string): void => {
+    setSearchText(term);
+    setCommittedText(term);
+    setHistoryOpen(false);
+    setPage(1);
+    setHistory(pushHistory(term));
+  };
+
+  const openFromResult = (item: DiarySearchResult): void => {
+    scrollTopRef.current = listRef.current?.scrollTop ?? 0;
+    pendingJumpIdRef.current = item.entry.id;
+    pendingOffsetRef.current = item.primary.field === 'content' ? item.primary.offset : 0;
+    pendingTermsRef.current = item.matchedTerms;
+    setEditor({
+      id: item.entry.id,
+      selfRoleId: item.entry.selfRoleId,
+      date: item.entry.date,
+      title: item.entry.title || '',
+      content: item.entry.content,
+      allowAi: item.entry.allowAi,
+      visibleRoleIds: [...item.entry.visibleRoleIds],
+      tags: normalizeTags(item.entry.tags),
+    });
+    setTagDraft('');
+  };
+
   const jumpTo = (entry: DiaryEntry): void => {
-    setQuery('');
+    clearAllConditions();
     window.setTimeout(() => {
       const el = listRef.current?.querySelector<HTMLElement>(`[data-diary-id="${entry.id}"]`);
       if (el) {
@@ -400,6 +682,41 @@ export const DiaryView: React.FC<{
   const effectiveLabel = pickerMode === 'current'
     ? identityLabel
     : (selfRoles.find((r) => r.id === effectiveRoleId)?.name || identityLabel);
+
+  const chips: Array<{ key: string; label: string; clear: () => void; muted?: boolean }> = [];
+  if (scope !== 'all') chips.push({ key: 'scope', label: t(scopeLabelKey(scope)), clear: () => setScope('all') });
+  if (logic !== 'AND') {
+    chips.push({
+      key: 'logic',
+      label: t(logic === 'OR' ? 'diary.searchLogicOr' : 'diary.searchLogicAnd'),
+      clear: () => setLogic('AND'),
+    });
+  }
+  if (excludeText.trim()) {
+    chips.push({
+      key: 'exclude',
+      label: `${t('diary.searchExclude')}: ${excludeText.trim()}`,
+      clear: () => setExcludeText(''),
+    });
+  }
+  if (dateFrom || dateTo) {
+    chips.push({
+      key: 'date',
+      label: `${dateFrom || t('diary.searchDateFrom')} - ${dateTo || t('diary.searchDateTo')}`,
+      clear: () => { setDateFrom(''); setDateTo(''); setActiveQuick(null); },
+      muted: Boolean(dateFrom && dateTo && dateFrom > dateTo),
+    });
+  }
+  for (const tag of selectedTags) {
+    chips.push({ key: `tag:${tag}`, label: tag, clear: () => toggleSelectedTag(tag) });
+  }
+  if (sort !== 'relevance') {
+    chips.push({
+      key: 'sort',
+      label: t(sort === 'newest' ? 'diary.searchSortNewest' : 'diary.searchSortOldest'),
+      clear: () => setSort('relevance'),
+    });
+  }
 
   return (
     <div className="diary-panel">
@@ -449,29 +766,195 @@ export const DiaryView: React.FC<{
             </div>
           ) : (
             <>
-              <div className="diary-search">
-                <input
-                  className="diary-input"
-                  value={query}
-                  placeholder={t('diary.searchPlaceholderCurrent')}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-                {query.trim() && suggestions.length > 0 && (
+              <div className="diary-search-shell" ref={panelRef}>
+                <div className="diary-search">
+                <div className="diary-search-row">
+                  <input
+                    ref={searchInputRef}
+                    className="diary-input"
+                    value={searchText}
+                    placeholder={t('diary.searchPlaceholderCurrent')}
+                    aria-label={t('diary.searchKeywords')}
+                    onChange={(e) => setSearchText(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="diary-search-icon-btn"
+                    title={t('diary.searchShortcutClear')}
+                    onClick={clearAllConditions}
+                  >
+                    {t('diary.searchClearAll')}
+                  </button>
+                  <button
+                    type="button"
+                    className="diary-search-icon-btn"
+                    title={t('diary.searchHistory')}
+                    aria-expanded={historyOpen}
+                    onClick={() => setHistoryOpen((open) => !open)}
+                  >
+                    {t('diary.searchHistory')}
+                  </button>
+                  <button
+                    type="button"
+                    className="diary-search-icon-btn"
+                    title={advancedOpen ? t('diary.advancedSearchClose') : t('diary.advancedSearchOpen')}
+                    aria-expanded={advancedOpen}
+                    onClick={() => setAdvancedOpen((open) => !open)}
+                  >
+                    {t('diary.advancedSearch')}
+                  </button>
+                </div>
+                {historyOpen && (
+                  <div className="diary-search-history">
+                    <div className="diary-hint diary-hint--tight">{t('diary.searchHistory')}</div>
+                    {history.length === 0 && <div className="diary-hint">{t('diary.searchNoResultHint')}</div>}
+                    {history.map((term) => (
+                      <div className="diary-search-history-row" key={term}>
+                        <button type="button" onClick={() => applyHistory(term)}>{term}</button>
+                        <button
+                          type="button"
+                          title={t('diary.searchHistoryRemove')}
+                          aria-label={t('diary.searchHistoryRemove')}
+                          onClick={() => setHistory(removeHistory(term))}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                    {history.length > 0 && (
+                      <button type="button" onClick={() => setHistory(clearHistory())}>
+                        {t('diary.searchHistoryClear')}
+                      </button>
+                    )}
+                  </div>
+                )}
+                {searchText.trim() && suggestions.length > 0 && (
                   <div className="diary-suggest">
                     {suggestions.map((s) => (
                       <button type="button" key={s.id} onClick={() => jumpTo(s)}>
-                        {highlightParts(`${s.date} ${s.title || ''}`, query).map((p, i) =>
+                        {highlightParts(`${s.date} ${s.title || ''}`, searchText).map((p, i) =>
                           p.hit ? <mark key={i}>{p.text}</mark> : <React.Fragment key={i}>{p.text}</React.Fragment>
                         )}
                       </button>
                     ))}
                   </div>
                 )}
+                <div className="diary-hint diary-hint--tight">{t('diary.searchInlineHint')}</div>
+              </div>
+
+              {advancedOpen && (
+                <div className="diary-search-panel">
+                  <label className="diary-search-field">
+                    <span>{t('diary.searchScope')}</span>
+                    <select value={scope} onChange={(e) => { setScope(e.target.value as SearchScope); setPage(1); }}>
+                      <option value="all">{t('diary.searchScopeAll')}</option>
+                      <option value="title">{t('diary.searchScopeTitle')}</option>
+                      <option value="content">{t('diary.searchScopeContent')}</option>
+                      {TAGS_ENABLED && <option value="tags">{t('diary.searchScopeTags')}</option>}
+                    </select>
+                  </label>
+                  <div className="diary-search-field">
+                    <span>{t('diary.searchLogic')}</span>
+                    <label className="diary-check">
+                      <input type="radio" name="diary-search-logic" checked={logic === 'AND'} onChange={() => { setLogic('AND'); setPage(1); }} />
+                      <span>{t('diary.searchLogicAnd')}</span>
+                    </label>
+                    <label className="diary-check">
+                      <input type="radio" name="diary-search-logic" checked={logic === 'OR'} onChange={() => { setLogic('OR'); setPage(1); }} />
+                      <span>{t('diary.searchLogicOr')}</span>
+                    </label>
+                  </div>
+                  <label className="diary-search-field">
+                    <span>{t('diary.searchExclude')}</span>
+                    <input
+                      className="diary-input"
+                      value={excludeText}
+                      onChange={(e) => { setExcludeText(e.target.value); setPage(1); }}
+                    />
+                  </label>
+                  <div className="diary-search-field-row">
+                    <label className="diary-search-field">
+                      <span>{t('diary.searchDateFrom')}</span>
+                      <input
+                        className="diary-input"
+                        type="date"
+                        value={dateFrom}
+                        onChange={(e) => { setDateFrom(e.target.value); setActiveQuick(null); setPage(1); }}
+                      />
+                    </label>
+                    <label className="diary-search-field">
+                      <span>{t('diary.searchDateTo')}</span>
+                      <input
+                        className="diary-input"
+                        type="date"
+                        value={dateTo}
+                        onChange={(e) => { setDateTo(e.target.value); setActiveQuick(null); setPage(1); }}
+                      />
+                    </label>
+                  </div>
+                  <div className="diary-search-quick">
+                    <span>{t('diary.searchTimeQuick')}</span>
+                    {QUICK_KEYS.map((quick) => (
+                      <button
+                        type="button"
+                        key={quick.key}
+                        className={activeQuick === quick.key ? 'diary-chip diary-chip--active' : 'diary-chip'}
+                        onClick={() => applyQuick(quick.key)}
+                      >
+                        {t(quick.label)}
+                      </button>
+                    ))}
+                  </div>
+                  {TAGS_ENABLED && index.allTags.length > 0 && (
+                    <div className="diary-search-field">
+                      <span>{t('diary.tagFilter')}</span>
+                      <div className="diary-tag-options">
+                        {index.allTags.map((tag) => (
+                          <button
+                            type="button"
+                            key={tag}
+                            className={selectedTags.includes(tag) ? 'diary-chip diary-chip--active' : 'diary-chip'}
+                            aria-pressed={selectedTags.includes(tag)}
+                            onClick={() => toggleSelectedTag(tag)}
+                          >
+                            {tag}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  <label className="diary-search-field">
+                    <span>{t('diary.searchSort')}</span>
+                    <select value={sort} onChange={(e) => { setSort(e.target.value as SearchSort); setPage(1); }}>
+                      <option value="relevance">{t('diary.searchSortRelevance')}</option>
+                      <option value="newest">{t('diary.searchSortNewest')}</option>
+                      <option value="oldest">{t('diary.searchSortOldest')}</option>
+                    </select>
+                  </label>
+                </div>
+              )}
+
+              {chips.length > 0 && (
+                <div className="diary-filter-chips">
+                  {chips.map((chip) => (
+                    <button
+                      type="button"
+                      key={chip.key}
+                      className={chip.muted ? 'diary-chip diary-chip--muted' : 'diary-chip'}
+                      title={t('diary.searchClearOne')}
+                      onClick={chip.clear}
+                    >
+                      {chip.label} ×
+                    </button>
+                  ))}
+                  <button type="button" onClick={clearAllConditions}>{t('diary.searchClearAll')}</button>
+                </div>
+              )}
               </div>
               <div className="diary-hint">{t('diary.identityHint')}</div>
 
               {editor && (
-                <div className="diary-editor">
+                <div className="diary-editor" ref={editorRef} data-diary-id={editor.id ?? ''}>
                   <div className="diary-editor-head">{effectiveLabel}</div>
                   <div className="diary-field-row">
                     <div className="diary-field">
@@ -495,11 +978,46 @@ export const DiaryView: React.FC<{
                   <div className="diary-field diary-field--content">
                     <label>{t('diary.content')}</label>
                     <textarea
+                      ref={contentRef}
                       className="diary-input diary-content-input"
                       value={editor.content}
                       onChange={(e) => setEditor({ ...editor, content: e.target.value })}
                     />
                   </div>
+                  {TAGS_ENABLED && (
+                    <div className="diary-field diary-tags-field">
+                      <label>
+                        {t('diary.tags')} {editor.tags.length}/{TAG_MAX_COUNT}
+                      </label>
+                      <input
+                        className="diary-input"
+                        value={tagDraft}
+                        placeholder={t('diary.tagsPlaceholder')}
+                        aria-label={t('diary.tags')}
+                        onChange={(e) => setTagDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ',') {
+                            e.preventDefault();
+                            commitTag(tagDraft);
+                          }
+                        }}
+                      />
+                      <div className="diary-tag-chips">
+                        {editor.tags.map((tag) => (
+                          <button
+                            type="button"
+                            key={tag}
+                            title={t('diary.searchClearOne')}
+                            aria-label={t('diary.searchClearOne')}
+                            onClick={() => setEditor({ ...editor, tags: editor.tags.filter((item) => item !== tag) })}
+                          >
+                            {tag} ×
+                          </button>
+                        ))}
+                      </div>
+                      <div className="diary-hint diary-hint--tight">{t('diary.tagsHint')}</div>
+                    </div>
+                  )}
                   {/* v3.0.27：独立 flex 行，保证正文 textarea 与「允许 AI 留言」全比例不重叠 */}
                   <div className="diary-check-block">
                     <label className="diary-check">
@@ -556,8 +1074,8 @@ export const DiaryView: React.FC<{
 
               {!editor && (
                 <div className="diary-entries" ref={listRef}>
-                  {entries.length === 0 && <div className="diary-empty">{t('diary.noEntries')}</div>}
-                  {entries.map((entry) => (
+                  {!searchActive && entries.length === 0 && <div className="diary-empty">{t('diary.noEntries')}</div>}
+                  {!searchActive && entries.map((entry) => (
                     <article className="diary-card" key={entry.id} data-diary-id={entry.id}>
                       <div className="diary-card-head">
                         <div>
@@ -574,6 +1092,7 @@ export const DiaryView: React.FC<{
                             content: entry.content,
                             allowAi: entry.allowAi,
                             visibleRoleIds: [...entry.visibleRoleIds],
+                            tags: normalizeTags(entry.tags),
                           })}>{t('diary.edit')}</button>
                           <button type="button" onClick={() => void remove(entry)}>{t('diary.delete')}</button>
                         </div>
@@ -662,6 +1181,79 @@ export const DiaryView: React.FC<{
                       <DiarySchedule tasks={entry.scheduleTasks || []} roles={roles} entry={entry} t={t} />
                     </article>
                   ))}
+
+                  {searchActive && (
+                    <div className="diary-results">
+                      {loading && <div className="diary-search-loading">{t('diary.searchLoading')}</div>}
+                      {!loading && result.total > 0 && (
+                        <div className="diary-result-count">
+                          {t('diary.searchResultCount').replace('{count}', String(result.total))}
+                        </div>
+                      )}
+                      {!loading && !isValid && (
+                        <div className="diary-empty">
+                          <div>{t('diary.searchNoResult')}</div>
+                          <div className="diary-hint">{t('diary.searchNoResultHint')}</div>
+                        </div>
+                      )}
+                      {!loading && isValid && result.total === 0 && (
+                        <div className="diary-empty">
+                          <div>{t('diary.searchNoResult')}</div>
+                          <div className="diary-hint">{t('diary.searchNoResultHint')}</div>
+                        </div>
+                      )}
+                      {!loading && result.items.map((item) => (
+                        <article
+                          className="diary-card diary-result-card"
+                          key={item.entry.id}
+                          data-diary-id={item.entry.id}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => openFromResult(item)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              openFromResult(item);
+                            }
+                          }}
+                        >
+                          <div className="diary-card-head">
+                            <div>
+                              <div className="diary-date">{item.entry.date}</div>
+                              <h3>{item.entry.title || item.entry.date}</h3>
+                            </div>
+                            <div className="diary-badge">
+                              {t('diary.searchRelevance')} {item.score}
+                            </div>
+                          </div>
+                          <div className="diary-meta">
+                            <span>{item.entry.created_at}</span>
+                            <span>{item.entry.updated_at}</span>
+                          </div>
+                          <div className="diary-result-badges">
+                            {item.matchedFields.map((field) => (
+                              <span className="diary-badge" key={field}>{t(hitLabelKey(field))}</span>
+                            ))}
+                          </div>
+                          <div className="diary-result-snippet">
+                            {item.primary.parts.map((part, i) => (
+                              part.hit
+                                ? <mark key={i} className="diary-result-mark">{part.text}</mark>
+                                : <React.Fragment key={i}>{part.text}</React.Fragment>
+                            ))}
+                          </div>
+                          {TAGS_ENABLED && item.entry.tags && item.entry.tags.length > 0 && (
+                            <div className="diary-tag-chips">
+                              {item.entry.tags.map((tag) => <span className="diary-chip" key={tag}>{tag}</span>)}
+                            </div>
+                          )}
+                        </article>
+                      ))}
+                      {!loading && result.hasMore && (
+                        <button type="button" onClick={() => setPage(result.nextPage)}>{t('chat.more')}</button>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </>

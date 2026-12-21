@@ -2375,6 +2375,13 @@ export const ChatWindow: React.FC<{
 
     const offUser = api.onStreamUser(onUser);
 
+    // v3.0.31：主进程多行为调度产生的自动随机事件信号——仅目标会话、且当前无事件弹窗时触发。
+    const offAutoEvent = api.onAutoRandomEvent((_e, data) => {
+      if (!data || data.chatType !== chatType || data.chatId !== chatId) return;
+      if (eventStateRef.current || eventLoadingRef.current) return;
+      void triggerEvent();
+    });
+
     const offEvent = api.onEventChosen((_e, data) => {
 
       if (!data || data.chatId !== chatId) return;
@@ -2484,6 +2491,8 @@ export const ChatWindow: React.FC<{
       setSkillCalls({});
 
       offUser();
+
+      offAutoEvent();
 
       offEvent();
 

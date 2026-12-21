@@ -17,6 +17,25 @@ import {
 import { useToast, ToastView } from './Toast';
 import SelectMenu from './SelectMenu';
 import Hint from './Hint';
+import {
+  effectiveBaseUrl,
+  baseUrlPlaceholder,
+  baseUrlOnProviderSwitch,
+} from '../utils/modelFieldHints';
+
+/** v3.0.32：按供应商选择 API Key 占位提示（i18n key，动态匹配协议）。 */
+function apiKeyPhKey(provider: Provider): string {
+  if (provider === 'local') return 'model.apiKeyPhLocal';
+  if (provider === 'gemini') return 'model.apiKeyPhGemini';
+  if (provider === 'anthropic' || provider === 'anthropic-compatible') return 'model.apiKeyPhAnthropic';
+  return 'model.apiKeyPh';
+}
+/** v3.0.32：按供应商选择模型 ID 占位提示（i18n key）。 */
+function modelIdPhKey(provider: Provider): string {
+  if (provider === 'gemini') return 'model.modelIdPhGemini';
+  if (provider === 'anthropic' || provider === 'anthropic-compatible') return 'model.modelIdPhAnthropic';
+  return 'model.customModel';
+}
 
 // 能力徽章：探测结果为布尔时显示「支持/不支持」，为 undefined/null 时显示「未探测」
 const CapBadge: React.FC<{ label: string; on?: boolean | null }> = ({ label, on }) => {
@@ -204,7 +223,7 @@ export const ModelEditor: React.FC<{
   }, [onClose]);
 
   const refreshModels = async () => {
-    const effBase = isHiddenBase ? PROVIDER_DEFAULTS[cfg.provider].baseUrl : cfg.baseUrl;
+    const effBase = effectiveBaseUrl(cfg.provider, cfg.baseUrl);
     if (!effBase) {
       setListError(t('model.listFail', { msg: '请先填写 API Base URL' }));
       return;
@@ -230,7 +249,7 @@ export const ModelEditor: React.FC<{
     setTesting(true);
     setTestState(null);
     try {
-      const res = await api.testModel({ ...cfg });
+      const res = await api.testModel({ ...cfg, baseUrl: effectiveBaseUrl(cfg.provider, cfg.baseUrl) });
       setTestState(res);
       showToast(res.ok ? t('model.testOkToast') : t('model.testFailToast'), { error: !res.ok });
     } catch (e: any) {
@@ -260,7 +279,7 @@ export const ModelEditor: React.FC<{
     try {
       const res = isSavedModel
         ? await api.detectModel(cfg.id, probeScope, cfg.qps) // v2.3.40 传表单当前 qps：未保存的限速修改也立即生效
-        : await api.detectModelConfig({ ...cfg, id: cfg.id || '__draft__' }, probeScope);
+        : await api.detectModelConfig({ ...cfg, id: cfg.id || '__draft__', baseUrl: effectiveBaseUrl(cfg.provider, cfg.baseUrl) }, probeScope);
       if (res.config) {
         // 把探测结果同步进本地草稿，便于用户查看/手动微调后保存
         setCfg((c) => ({
@@ -309,8 +328,16 @@ export const ModelEditor: React.FC<{
   };
 
   const onProvider = (p: Provider) => {
+    // v3.0.32：切换供应商只更新"协议相关的系统默认"（maxContext），
+    // 绝不把 PROVIDER_DEFAULTS.baseUrl / model 写进用户输入 value——
+    // 官方端点由 effectiveBaseUrl() 内部回落，输入框保持用户真实输入/空值（历史 Bug 修复）。
     const d = PROVIDER_DEFAULTS[p];
-    setCfg((c) => ({ ...c, provider: p, baseUrl: d.baseUrl, model: d.model, maxContext: d.maxContext }));
+    setCfg((c) => ({
+      ...c,
+      provider: p,
+      baseUrl: baseUrlOnProviderSwitch(p, c.baseUrl), // 原样保留用户输入
+      maxContext: d.maxContext,
+    }));
   };
 
   const isHiddenBase = cfg.provider === 'openai' || cfg.provider === 'deepseek' || cfg.provider === 'anthropic';
@@ -348,8 +375,9 @@ export const ModelEditor: React.FC<{
     if (customHeadersInvalid(cfg.customHeaders)) {
       return setMsg(t('model.apiCustomHeadersInvalid'));
     }
-    // OpenAI / DeepSeek / Anthropic 由各厂商官方 Base URL 直连，前端不暴露输入框，仅用默认地址
-    const baseUrl = isHiddenBase ? PROVIDER_DEFAULTS[cfg.provider].baseUrl : cfg.baseUrl.trim();
+    // v3.0.32：生效 Base URL = 用户输入优先，空值回落系统内部默认（官方端点）。
+    // 输入框 value 始终是用户真实输入/空值，示例只作 placeholder，绝不落库为假配置。
+    const baseUrl = effectiveBaseUrl(cfg.provider, cfg.baseUrl);
     onSave({ ...cfg, name: cfg.name.trim(), model: cfg.model.trim(), baseUrl });
   };
 
@@ -404,7 +432,7 @@ export const ModelEditor: React.FC<{
                 <input
                   value={cfg.baseUrl}
                   onChange={(e) => set('baseUrl', e.target.value)}
-                  placeholder=""
+                  placeholder={baseUrlPlaceholder(cfg.provider)}
                 />
                 {/* v2.3.44：Base URL 一律不预填，底部灰字给出格式示例（按提供商区分） */}
                 <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 6, lineHeight: 1.6 }}>
@@ -427,7 +455,7 @@ export const ModelEditor: React.FC<{
                   type={showApiKey ? 'text' : 'password'}
                   value={cfg.apiKey}
                   onChange={(e) => set('apiKey', e.target.value)}
-                  placeholder={t('model.apiKeyPh')}
+                  placeholder={t(apiKeyPhKey(cfg.provider))}
                   style={{ paddingRight: 40 }}
                 />
                 {/* 显隐切换（v2.3.38）：眼睛图标切换密码/明文，便于确认当前使用哪个 Key */}
@@ -461,7 +489,7 @@ export const ModelEditor: React.FC<{
                   value={cfg.model}
                   onChange={(v) => set('model', v)}
                   options={modelList}
-                  placeholder={t('model.customModel')}
+                  placeholder={t(modelIdPhKey(cfg.provider))}
                   openSignal={listOpenSeq}
                   style={{ flex: 1, minWidth: 0 }}
                 />

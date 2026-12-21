@@ -61,7 +61,14 @@
     "verify:video-i18n-10": "node scripts/verify-video-i18n-10.mjs",
     "verify:probe-connection-3029": "node scripts/verify-probe-connection-3029.mjs",
     "verify:i18n-toolbar-3029": "node scripts/verify-i18n-toolbar-3029.mjs",
-    "verify:notify-card-3029": "node scripts/verify-notify-card-3029.mjs"
+    "verify:notify-card-3029": "node scripts/verify-notify-card-3029.mjs",
+    "verify:diary-search": "node scripts/verify-diary-search.mjs",
+    "verify:active-behaviors": "node scripts/verify-active-behaviors.mjs",
+    "verify:capability-probe": "node scripts/verify-capability-probe.mjs",
+    "verify:param-compat": "node scripts/verify-param-compat.mjs",
+    "verify:active-role-config": "node scripts/verify-active-role-config.mjs",
+    "verify:behavior-model-router": "node scripts/verify-behavior-model-router.mjs",
+    "verify:model-field-hints": "node scripts/verify-model-field-hints.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",

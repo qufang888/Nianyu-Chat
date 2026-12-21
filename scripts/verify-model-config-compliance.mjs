@@ -28,6 +28,9 @@ const EXIT_FNS = [
   'resolveRoleModel',
   'resolveChatModel',
   'getVisionModelConfig',
+  // v3.0.32：主动行为模型路由出口，内部 find 后统一 return effectiveModel(cfg, settings)，
+  // 并含降级链/能力门槛；语义等同 getDefaultModelConfig，是合规出口（非绕过）。
+  'resolveActiveBehaviorModel',
 ];
 
 let violations = [];
@@ -35,7 +38,8 @@ let checked = 0;
 
 /** qps-only 路径：所在函数只用于限速/探测，不发请求体 */
 const QPS_ONLY_FNS = ['rateWaitMs', 'getRateModelId'];
-const PROBE_FNS = ['detectModel'];
+/** 能力探测/可用性检查：只判断模型是否可用，不构造请求体、不调用模型。 */
+const PROBE_FNS = ['detectModel', 'canUse'];
 
 /**
  * IPC 回调豁免：这三处是匿名 handler，不在具名函数体内，需按通道名判定。

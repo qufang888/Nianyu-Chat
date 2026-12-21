@@ -135,9 +135,10 @@ try {
 }
 // v3.0.27 显式继承升级：原「仅允许 v3.0.26 气泡闪动增量」断言升级为
 // 「v3.0.26 增量 + v3.0.27 视频参数 UI 增量」，旧白名单未删除，见 lib/allow3027.mjs。
-const { only3029Diff } = await import(new URL('./lib/allow3029.mjs', import.meta.url).href);
-const frozenVerdict3029 = only3029Diff(frozenDiff);
-ok('冻结区相对开工基线仅允许 v3.0.26 气泡闪动 + v3.0.27 视频参数 + v3.0.29 工具栏开关态增量（显式升级）', frozenVerdict3029.ok,
+// v3.0.31 显式继承升级：追加「自动随机事件信号订阅」白名单，旧白名单未删除，见 lib/allow3031.mjs。
+const { only3031Diff } = await import(new URL('./lib/allow3031.mjs', import.meta.url).href);
+const frozenVerdict3029 = only3031Diff(frozenDiff);
+ok('冻结区相对开工基线仅允许 v3.0.26 气泡闪动 + v3.0.27 视频参数 + v3.0.29 工具栏开关态 + v3.0.31 自动随机事件订阅增量（显式升级）', frozenVerdict3029.ok,
   frozenVerdict3029.bad.slice(0, 3).join(' | ') || frozenDiff.slice(0, 200));
 ok('上一路光标门控代码完整保留',
   /syncNativeCursorHidden/.test(app) && /ballDraggingRef/.test(app) &&

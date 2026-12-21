@@ -115,6 +115,17 @@ import {
   rescheduleDiaryComment,
   clearDiaryNhppsForRole,
 } from './proactive';
+// v3.0.31：多行为主动调度（场景生图 / 朋友圈 / 随机事件 独立 NHPP 机会 + 内容判定 + 全局协调）。
+import {
+  initActiveBehaviors,
+  heartbeatActiveBehaviors,
+  sceneImageGate,
+  recordProactiveMessage,
+  getBehaviorLogs,
+  getBehaviorStatus,
+} from './activeBehaviorRuntime';
+// v3.0.32：主动行为模型路由（纯决策 + 现有模型管理，不复制配置、不新建调用链）。
+import { resolveBehaviorModel } from './behaviorModelRouter';
 // v3.0.24：日记留言排程器（普通三子模式 / 配置重排），不 import 本文件，靠 deps 注入。
 import { DIARY_HEARTBEAT_PHASE_MS, getDiaryCommentScheduler } from './diarySchedule';
 // v2.3.93：等待态状态机（用户回复 / 「我不回复」两条路径共用同一份清理逻辑）
@@ -2304,42 +2315,245 @@ function scenePromptInvolvesPerson(prompt: string, roleName: string): boolean {
   return /(人|角色|他|她|我|你|们|脸|肖像|形象|自拍|合照|站|坐|走|看|笑|哭|抱|牵|亲)/.test(prompt);
 }
 
-async function triggerSceneImage(chatType: string, chatId: string, roleId: string): Promise<void> {
+// ===== v3.0.31 多行为 AI 判定助手（供 activeBehaviorRuntime 注入）=====
+/** 场景生图价值判定：复用既有 LLM / 启发式判定，不新造 prompt。 */
+async function abSceneJudge(roleId: string, recentText: string): Promise<{ should: boolean; prompt: string }> {
   const settings = dm.getSettings();
-  if (!settings.autoSceneImageChats?.[`${chatType}:${chatId}`]) return; // 该对话未开启场景生图
+  if (settings.sceneImageJudge === 'heuristic') return judgeSceneImageHeuristic(recentText);
+  const role = dm.getRole(roleId);
+  if (!role) return { should: false, prompt: '' };
+  const cfg = resolveActiveBehaviorModel('sceneImage', roleId);
+  if (!cfg) return { should: false, prompt: '' };
+  return judgeSceneImageLLM(role, cfg, recentText);
+}
+
+/** 独立生活朋友圈内容生成：无聊天上下文，依据角色人设/心情/好感/近期已发内容生成一条值得分享的动态。 */
+async function abMomentGenerate(roleId: string): Promise<{ content: string; needImage: boolean; imagePrompt: string } | null> {
+  const role = dm.getRole(roleId);
+  if (!role) return null;
+  const settings = dm.getSettings();
+  const cfg = resolveActiveBehaviorModel('moment', roleId);
+  if (!cfg) return null;
+  // 近期已发内容（仅取文案前 60 字做去重提示，不含图片/隐私）
+  const recentPosts = dm.listMoments(roleId, true)
+    .filter((m) => m.published)
+    .slice(-6)
+    .map((m) => (m.content || '').slice(0, 60));
+  const selfRole = settings.selfRoles?.find((r) => r.id === settings.currentSelfRoleId);
+  const prompt = [
+    `你是生活叙事助手。为角色「${role.name}」写一条**独立生活**朋友圈（此刻没有和用户的聊天，角色在自己过日子）。`,
+    `角色设定：${role.personality || role.background || '（无）'}`,
+    `当前心情：${role.mood || '平静'}；与用户的好感：${role.affinity}/100。`,
+    selfRole ? `用户当前身份「${selfRole.name}」——不要在文案里点名或泄露该身份的私人信息。` : '',
+    recentPosts.length ? `该角色近期已发（避免重复/雷同）：\n${recentPosts.join('\n')}` : '',
+    `只输出严格 JSON：{"worth": true或false, "content": "角色第一人称、自然口语、≤60字的生活动态", "needImage": true或false, "imagePrompt": "需要配图则给英文场景提示词，否则空串"}`,
+    `要求：只写有真实分享价值的生活瞬间（吃饭/散步/天气/心情/遇到的事/自己的念头）；若此刻没有值得分享的新内容，worth 给 false。绝不复读与用户的私聊，不公开用户隐私，不写情绪极端或上下文不明的内容。`,
+  ].filter(Boolean).join('\n');
+  try {
+    await enqueueAndWait(cfg.id, cfg.qps, '独立生活动态判定');
+    const res = await queryAI(cfg, [
+      { role: 'system', content: '你是生活叙事助手，严格只输出要求的 JSON，不要多余内容。' },
+      { role: 'user', content: prompt },
+    ], 400);
+    const p = parseFirstJson(res.content);
+    if (!p || p.worth === false || typeof p.content !== 'string' || !p.content.trim()) return null;
+    const content = p.content.trim().slice(0, 120);
+    return { content, needImage: p.needImage === true, imagePrompt: typeof p.imagePrompt === 'string' ? p.imagePrompt.slice(0, 400) : '' };
+  } catch {
+    return null;
+  }
+}
+
+/** 执行独立朋友圈发布（复用现有配图/落库/广播链路，但内容是独立生成的）。 */
+async function abMomentExecute(roleId: string, content: string, needImage: boolean, imagePrompt: string): Promise<boolean> {
+  try {
+    const settings = dm.getSettings();
+    const ig = settings.imageGen;
+    const igCfg = ig && ig.enabled && ig.baseUrl && ig.apiKey ? ig : undefined;
+    const images: string[] = [];
+    if (needImage && igCfg && (await allowAutoGeneration('image', '朋友圈自动配图'))) {
+      emitMomentMediaStatus('started', 'image', roleId, dm.getRole(roleId)?.name || '');
+      try {
+        const { b64 } = await generateImage(
+          { baseUrl: igCfg.baseUrl!, apiKey: igCfg.apiKey! },
+          imagePrompt.slice(0, 400),
+          ig!.model || 'gpt-image-1',
+          ig!.size || '1024x1024'
+        );
+        const p = b64 ? saveGeneratedImage(b64) : null;
+        if (p) { images.push(p); emitMomentMediaStatus('success', 'image', roleId, dm.getRole(roleId)?.name || ''); }
+        else emitMomentMediaStatus('failed', 'image', roleId, dm.getRole(roleId)?.name || '', '配图未生成');
+      } catch (e) {
+        emitMomentMediaStatus('failed', 'image', roleId, dm.getRole(roleId)?.name || '', (e as Error)?.message);
+      }
+    }
+    const selfRoleId = settings.currentSelfRoleId || '';
+    dm.addMoment(roleId, content, images, undefined, selfRoleId);
+    broadcast('moments:changed', { roleId, selfRoleId });
+    broadcast('moments:autoPosted', { roleId, selfRoleId, roleName: dm.getRole(roleId)?.name || '', count: 1 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 随机事件上下文合理性判定（轻量 AI）：只判断是否该触发，不生成事件内容（内容仍走既有 handleRandomEvent）。 */
+async function abEventJudge(chatType: string, chatId: string, roleId: string, recentText: string): Promise<{ decision: 'allow' | 'deny' | 'defer' | 'insufficient'; reason: string }> {
+  try {
+    const role = dm.getRole(roleId);
+    const cfg = resolveActiveBehaviorModel('randomEvent', roleId);
+    if (!cfg) return { decision: 'insufficient', reason: '无可用模型' };
+    const hour = new Date().getHours();
+    const prompt = [
+      `你是主动行为合理性判定助手。判断此刻角色「${role?.name || 'AI'}」是否适合主动抛出一个生活随机事件（小插曲）。`,
+      `场景：${chatType === 'group' ? '群聊' : '单聊'}（会话 ${String(chatId || '').slice(0, 24)}）。`,
+      role ? `角色设定：${role.personality || role.background || '（无）'}；当前心情：${role.mood || '平静'}；好感：${role.affinity}/100。` : '',
+      `当前本地时间：${hour} 点。${hour >= 23 || hour < 7 ? '深夜，应尽量避免打扰。' : ''}`,
+      recentText ? `最近对话：\n${recentText.slice(0, 400)}` : '最近没有对话（角色在独立生活）。',
+      `只输出严格 JSON：{"decision":"allow|deny|defer|insufficient", "reason":"≤30字的中文理由"}`,
+      `规则：有自然发生的合理契机（作息时段合适、有可围绕的生活情境、不与刚发生的内容冲突）才 allow；没有合适契机 deny；信息不足 insufficient；虽合理但此刻不宜打断 defer。不要为了触发而编造。`,
+    ].filter(Boolean).join('\n');
+    await enqueueAndWait(cfg.id, cfg.qps, '随机事件合理性判定');
+    const res = await queryAI(cfg, [
+      { role: 'system', content: '严格只输出 JSON，不要多余内容。' },
+      { role: 'user', content: prompt },
+    ], 200);
+    const p = parseFirstJson(res.content);
+    if (!p) return { decision: 'insufficient', reason: '判定输出解析失败' };
+    const d = String(p.decision || '');
+    const decision = ['allow', 'deny', 'defer', 'insufficient'].includes(d) ? d as 'allow' | 'deny' | 'defer' | 'insufficient' : 'insufficient';
+    const reason = typeof p.reason === 'string' && p.reason.trim() ? p.reason.trim().slice(0, 30) : '无明确理由';
+    return { decision, reason };
+  } catch {
+    return { decision: 'insufficient', reason: '判定调用失败' };
+  }
+}
+
+/** 执行随机事件：广播信号给渲染端，由渲染端复用既有 randomEvent IPC 流程弹窗生成内容。 */
+async function abEventExecute(chatType: string, chatId: string, roleId: string): Promise<boolean> {
+  if (!chatType || !chatId) return false;
+  broadcast('behavior:autoRandomEvent', { chatType, chatId, roleId, window: 'main', ts: Date.now() });
+  return true;
+}
+
+/** 选一个可生成独立生活朋友圈的角色（按 activeBehaviorRoles 配置的优先，否则取最近更新的角色）。 */
+function abPickMomentRole(): string {
+  const settings = dm.getSettings();
+  const configured = Object.keys(settings.activeBehaviorRoles || {}).filter(
+    (id) => settings.activeBehaviorRoles?.[id]?.momentEnabled !== false && dm.getRole(id)
+  );
+  if (configured.length > 0) return configured[Math.floor(Math.random() * configured.length)];
+  const roles = dm.listRoles();
+  return roles.length > 0 ? roles[Math.floor(Math.random() * roles.length)].id : '';
+}
+
+/** 选一个当前适合触发随机事件的聊天上下文（活跃主窗会话，且不在忙碌生成中）。 */
+function abPickEventContext(): { chatType: string; chatId: string; roleId: string; recentText: string; lastUserAt: number } | null {
+  const chats = dm.getChatList();
+  const candidates = chats.filter((c) => {
+    if (streamControllers.has(c.chat_id)) return false; // 正在生成
+    if ((dm.getSettings().chatIdleEnabled || {})[`${c.chat_type}:${c.chat_id}`] === false) return false;
+    return true;
+  });
+  if (candidates.length === 0) return null;
+  const chat = candidates[Math.floor(Math.random() * candidates.length)];
+  const msgs = dm.getMessages(chat.chat_type, chat.chat_id).slice(-8);
+  const recentText = msgs.map((m) => `${m.sender_name}: ${(m.content || '').slice(0, 120)}`).join('\n');
+  const lastUser = [...msgs].reverse().find((m) => m.sender_type === 'user');
+  const lastUserAt = lastUser ? new Date(lastUser.timestamp).getTime() : 0;
+  const members = resolveMembers(chat.chat_type, chat.chat_id, '');
+  const roleId = chat.chat_type === 'group'
+    ? (members[Math.floor(Math.random() * members.length)]?.id || '')
+    : (members[0]?.id || '');
+  if (!roleId) return null;
+  return { chatType: chat.chat_type, chatId: chat.chat_id, roleId, recentText, lastUserAt };
+}
+
+/** v3.0.32：列出参与主动行为的角色 id（现存角色；用于角色级独立调度状态隔离）。 */
+function abListBehaviorRoles(): string[] {
+  return dm.listRoles().map((r) => r.id).filter(Boolean);
+}
+
+/** v3.0.32 生命周期：删除角色时清理其主动行为配置（按 roleId 稳定键）。 */
+function abOnRoleDeleted(roleId: string): void {
+  const settings = dm.getSettings();
+  const map = settings.activeBehaviorRoles || {};
+  if (!map[roleId]) return;
+  const next = { ...map };
+  delete next[roleId];
+  dm.saveSettings({ activeBehaviorRoles: next });
+  broadcast('settings:changed', { activeBehaviorRoles: next });
+}
+
+/** v3.0.32 生命周期：复制角色时深拷贝其主动行为配置到新 roleId。 */
+function abOnRoleCopied(srcId: string, newId: string): void {
+  const settings = dm.getSettings();
+  const map = settings.activeBehaviorRoles || {};
+  const src = map[srcId];
+  if (!src || !newId) return;
+  dm.saveSettings({ activeBehaviorRoles: { ...map, [newId]: JSON.parse(JSON.stringify(src)) } });
+}
+
+/** v3.0.32 生命周期：导入后清理指向不存在角色的孤儿配置键，避免数据污染。 */
+function abPruneOrphanRoleConfig(): void {
+  const settings = dm.getSettings();
+  const map = settings.activeBehaviorRoles || {};
+  const alive = new Set(dm.listRoles().map((r) => r.id));
+  const next: Record<string, any> = {};
+  let changed = false;
+  for (const [id, cfg] of Object.entries(map)) {
+    if (alive.has(id)) next[id] = cfg;
+    else changed = true;
+  }
+  if (changed) dm.saveSettings({ activeBehaviorRoles: next });
+}
+
+/** v3.0.32：为指定角色选一个聊天上下文（单聊绑定该角色优先，群聊含该角色次之）。 */
+function abPickEventContextForRole(roleId: string): { chatType: string; chatId: string; roleId: string; recentText: string; lastUserAt: number } | null {
+  const chats = dm.getChatList().filter((c) => {
+    if (streamControllers.has(c.chat_id)) return false;
+    if ((dm.getSettings().chatIdleEnabled || {})[`${c.chat_type}:${c.chat_id}`] === false) return false;
+    return true;
+  });
+  // 单聊：chat_id 即角色 id；群聊：成员含该角色。
+  const match = chats.find((c) => c.chat_type === 'single' && c.chat_id === roleId)
+    || chats.find((c) => {
+      if (c.chat_type !== 'group') return false;
+      return resolveMembers('group', c.chat_id, '').some((m) => m.id === roleId);
+    });
+  if (!match) return null;
+  const msgs = dm.getMessages(match.chat_type, match.chat_id).slice(-8);
+  const recentText = msgs.map((m) => `${m.sender_name}: ${(m.content || '').slice(0, 120)}`).join('\n');
+  const lastUser = [...msgs].reverse().find((m) => m.sender_type === 'user');
+  return {
+    chatType: match.chat_type, chatId: match.chat_id, roleId, recentText,
+    lastUserAt: lastUser ? new Date(lastUser.timestamp).getTime() : 0,
+  };
+}
+
+/**
+ * v3.0.31：真正执行场景生图（判定已完成）。从原 triggerSceneImage 的「用户许可」段原样抽出，
+ * 供新门控（sceneImageGate）与手动触发共用，保证生成/落库/广播/三态提醒逻辑单一真源。
+ */
+async function executeSceneImageGeneration(chatType: string, chatId: string, roleId: string, prompt: string): Promise<boolean> {
+  const settings = dm.getSettings();
   const ig = settings.imageGen;
-  if (!ig || !ig.enabled || !ig.baseUrl || !ig.apiKey) return; // 未配置生图 API 则跳过
+  if (!ig || !ig.enabled || !ig.baseUrl || !ig.apiKey) return false;
   const key = `${chatType}:${chatId}`;
   const now = Date.now();
-  const last = lastSceneImageAt.get(key) || 0;
-  const interval = Math.max(5, Math.min(3600, settings.sceneImageIntervalSec || 120)) * 1000;
-  if (now - last < interval) return; // 节流：两次生图间隔不足则跳过
-  // v2.3.81：上次失败仍在冷却窗口内则直接静默返回（防连续失败反复弹错 + 打爆生图 API）
-  if (sceneImageInFailCooldown(key)) return;
   const role = dm.getRole(roleId);
-  if (!role) return;
-  const history = dm.getMessages(chatType, chatId).slice(-(settings.moodJudgeHistory ?? 10));
-  const recent = history.map((m) => `${m.sender_name}: ${(m.content || '').slice(0, 200)}`).join('\n');
-  let judge: { should: boolean; prompt: string };
-  if (settings.sceneImageJudge === 'heuristic') {
-    judge = judgeSceneImageHeuristic(recent);
-  } else {
-    const cfg = getDefaultModelConfig(settings) || resolveRoleModel(role, settings);
-    if (!cfg) return;
-    judge = await judgeSceneImageLLM(role, cfg, recent);
-  }
-  if (!judge.should || !judge.prompt) return;
+  if (!role) return false;
   // 异步场景生图前先取得用户许可。未获许可则跳过本次并按间隔冷却（避免反复弹窗打扰），手动生图不受影响
   if (!(await allowAutoGeneration('image', '异步场景生图'))) {
     lastSceneImageAt.set(key, now);
-    return;
+    return false;
   }
   lastSceneImageAt.set(key, now); // 先占位，避免并发重复生成
   // 自动读取人物头像作为参考图（仅当开启且场景涉及人物时），使生成形象更贴近角色；无关场景不传，不影响内容
   let referenceImages: string[] | undefined;
   if (settings.asyncImageUseAvatar && role.avatar_path) {
     const avatar = readImageDataUrl(role.avatar_path);
-    if (avatar && scenePromptInvolvesPerson(judge.prompt, role.name)) {
+    if (avatar && scenePromptInvolvesPerson(prompt, role.name)) {
       referenceImages = [avatar];
     }
   }
@@ -2352,7 +2566,7 @@ async function triggerSceneImage(chatType: string, chatId: string, roleId: strin
     emitSceneImageStatus('started', chatType, chatId, roleId, aiName);
     const { b64, url } = await generateImage(
       { baseUrl: ig.baseUrl!, apiKey: ig.apiKey! },
-      judge.prompt,
+      prompt,
       ig.model || 'gpt-image-1',
       ig.size || '1024x1024',
       referenceImages
@@ -2378,7 +2592,7 @@ async function triggerSceneImage(chatType: string, chatId: string, roleId: strin
       sceneImageFailAt.set(key, Date.now());
       lastSceneImageAt.delete(key); // 回退节流，允许冷却期后重试
       emitSceneImageStatus('failed', chatType, chatId, roleId, aiName, SCENE_IMAGE_ERR_DOWNLOAD[lang]);
-      return;
+      return false;
     }
     const aiMsg = dm.addMessage({
       chat_type: chatType as any,
@@ -2389,7 +2603,7 @@ async function triggerSceneImage(chatType: string, chatId: string, roleId: strin
       image_path: imagePath,
       token_used: 0,
       timestamp: new Date().toISOString(),
-      genPrompt: judge.prompt,
+      genPrompt: prompt,
     });
     broadcast('stream:user', aiMsg); // 主窗/小窗同时收到，只生一次
     // 成功：清掉失败冷却记录，让后续生图恢复正常节奏
@@ -2409,13 +2623,56 @@ async function triggerSceneImage(chatType: string, chatId: string, roleId: strin
       !!(anyNotifyWindowVisible() && !isViewingChat(chatType, chatId))
     );
     emitSceneImageStatus('success', chatType, chatId, roleId, aiName);
+    return true;
   } catch (e) {
     console.error('[nianyu] 场景生图失败', e);
     lastSceneImageAt.delete(key); // 失败则回退节流，允许下次重试
     // v2.3.81：失败也上报 + 进入 60s 冷却，防止连续失败反复打扰
     sceneImageFailAt.set(key, Date.now());
     emitSceneImageStatus('failed', chatType, chatId, roleId, aiName, (e as Error)?.message);
+    return false;
   }
+}
+
+/**
+ * v3.0.31 场景生图入口：新增门控（场景变化检测 + 价值判定 + 去重 + 全局协调）。
+ * 行为兼容：settings.sceneImageEnabled===false 时**完全走旧逻辑**（原节流 + LLM/启发式判定 + 生成），
+ * 不启用新门控，老用户体验零变化。默认开启时走新门控，NHPP 不阻断明显场景变化（事件驱动优先）。
+ */
+async function triggerSceneImage(chatType: string, chatId: string, roleId: string): Promise<void> {
+  const settings = dm.getSettings();
+  if (!settings.autoSceneImageChats?.[`${chatType}:${chatId}`]) return; // 该对话未开启场景生图
+  const ig = settings.imageGen;
+  if (!ig || !ig.enabled || !ig.baseUrl || !ig.apiKey) return; // 未配置生图 API 则跳过
+  const key = `${chatType}:${chatId}`;
+  const now = Date.now();
+  const last = lastSceneImageAt.get(key) || 0;
+  const interval = Math.max(5, Math.min(3600, settings.sceneImageIntervalSec || 120)) * 1000;
+  if (now - last < interval) return; // 节流：两次生图间隔不足则跳过
+  if (sceneImageInFailCooldown(key)) return; // 失败冷却
+  const role = dm.getRole(roleId);
+  if (!role) return;
+  const history = dm.getMessages(chatType, chatId).slice(-(settings.moodJudgeHistory ?? 10));
+  const recent = history.map((m) => `${m.sender_name}: ${(m.content || '').slice(0, 200)}`).join('\n');
+
+  // 新门控（默认开）：场景变化检测 → 价值判定 → 去重 → 全局协调。
+  // 场景缓存首次为空（EMPTY_SCENE），首个明确场景视为一次有效变化；成功后更新基线，同场景不再重复生成。
+  if (settings.sceneImageEnabled !== false) {
+    await sceneImageGate(chatType, chatId, roleId, recent);
+    return;
+  }
+
+  // 旧逻辑（开关关闭时保持原样）
+  let judge: { should: boolean; prompt: string };
+  if (settings.sceneImageJudge === 'heuristic') {
+    judge = judgeSceneImageHeuristic(recent);
+  } else {
+    const cfg = resolveActiveBehaviorModel('sceneImage', roleId);
+    if (!cfg) return;
+    judge = await judgeSceneImageLLM(role, cfg, recent);
+  }
+  if (!judge.should || !judge.prompt) return;
+  await executeSceneImageGeneration(chatType, chatId, roleId, judge.prompt);
 }
 
 // ===== 联网搜索：把检索结果作为上下文注入 AI 回复（类 DeepSeek 联网搜索） =====
@@ -3337,6 +3594,43 @@ function resolveChatModel(chatType: string, chatId: string, role: Role, settings
 function getDefaultModelConfig(settings: AppSettings): ModelConfig | undefined {
   const cfg = settings.models.find((m) => m.id === settings.defaultModel && m.enabled);
   return cfg ? effectiveModel(cfg, settings) : undefined;
+}
+
+/**
+ * v3.0.32：主动行为专用模型解析（复用纯路由决策 + 现有模型管理/effectiveModel）。
+ * 统一散点模型选择，支持全局/角色级指定模型 + 能力门槛 + 降级链；安全跳过时返回 undefined 并写日志。
+ */
+function resolveActiveBehaviorModel(
+  kind: 'sceneImage' | 'moment' | 'randomEvent',
+  roleId?: string
+): ModelConfig | undefined {
+  const settings = dm.getSettings();
+  const role = roleId ? dm.getRole(roleId) : undefined;
+  const roleBoundId = role?.model_config_id || settings.defaultModel;
+  // 能力门槛：场景生图判定若配置为 LLM 且需要图片输入，要求模型/接口支持图片理解。
+  const canUse = (id: string): boolean => {
+    const cfg = settings.models.find((m) => m.id === id && m.enabled !== false);
+    if (!cfg) return false;
+    if (kind === 'sceneImage' && settings.sceneImageJudge !== 'heuristic') {
+      // 未知能力不冒充支持：仅在明确标记 supportsImages=false 时阻止；未知允许知情尝试（既有行为）。
+      if (cfg.supportsImages === false) return false;
+    }
+    return true;
+  };
+  const decision = resolveBehaviorModel(kind, settings, roleId, roleBoundId, canUse);
+  if (decision.kind === 'skip') {
+    dm.logError('functional', `主动行为模型不可用（${kind}/${roleId || 'global'}）：${decision.reason}`);
+    return undefined;
+  }
+  const cfg = settings.models.find((m) => m.id === decision.modelId && m.enabled !== false);
+  if (!cfg) {
+    dm.logError('functional', `主动行为模型解析后仍未找到（${kind}）：${decision.reason}`);
+    return undefined;
+  }
+  if (decision.degraded) {
+    dm.logError('functional', `主动行为模型降级（${kind}/${roleId || 'global'}）：${decision.reason}`);
+  }
+  return effectiveModel(cfg, settings);
 }
 
 // 识图模型（v2.3.51）：聊天中带图消息路由到该模型识别与回复；未设置 / 已失效时回退 undefined（图片走原模型）
@@ -4479,6 +4773,8 @@ async function handleProactive(p: {
       // 主动消息冷却：记录该聊天等待用户回复（idleCooldownUntilReply 开启时阻止下一条主动消息）
       // v2.3.93：走 tracker.mark，顺带广播 proactive:awaiting → 各窗口立即显示「正在等你回复」提示
       awaitingReplyTracker.mark(`${p.chatType}:${p.chatId}`);
+      // v3.0.31：记录到全局行为协调，避免刚发主动消息就紧接着发朋友圈/随机事件。
+      recordProactiveMessage(`${p.chatType}:${p.chatId}`);
       void requestMoodJudge(p.chatType, p.chatId, role.id);
       void requestRelationshipAndMoments(p.chatType, p.chatId, role.id);
       void triggerSceneImage(p.chatType, p.chatId, role.id);
@@ -4682,8 +4978,8 @@ async function handleRandomEvent(p: {
   try {
     // 单聊用该角色；群聊随机挑一位成员，让事件视角更多样
     const role = p.chatType === 'group' ? members[Math.floor(Math.random() * members.length)] : members[0];
-  // 随机事件一律用默认 AI 生成（不计入聊天 token 消耗）
-  const cfg = getDefaultModelConfig(settings) || resolveRoleModel(role, settings);
+  // v3.0.32：随机事件内容生成走主动行为模型路由（跟随默认/指定模型 + 降级），不计入聊天 token 消耗
+  const cfg = resolveActiveBehaviorModel('randomEvent', role.id);
   if (!cfg) {
     throw new Error('未配置可用的默认模型，无法生成随机事件（请在设置中选定默认模型）');
   }
@@ -6148,7 +6444,7 @@ function registerIPC(): void {
   ipcMain.handle('roles:list', () => dm.listRoles());
   ipcMain.handle('roles:get', (_e, id) => dm.getRole(id));
   ipcMain.handle('roles:save', (_e, role) => dm.createRole(role));
-  ipcMain.handle('roles:delete', (_e, id) => dm.deleteRole(id));
+  ipcMain.handle('roles:delete', (_e, id) => { dm.deleteRole(id); abOnRoleDeleted(id); });
   ipcMain.handle('roles:aiComplete', async (_e, basic, modelId) => {
     const settings = dm.getSettings();
     // v2.3.94 需求 5：此前取裸 cfg，绕过 effectiveModel → 全局采样参数不生效。
@@ -6159,6 +6455,10 @@ function registerIPC(): void {
     return aiCompleteRole(cfg, basic);
   });
 
+  // v3.0.31 多行为主动调度：判定日志 / 状态摘要（调试与设置页使用）
+  ipcMain.handle('behavior:logs', (_e, p?: { behavior?: 'scene_image' | 'moment' | 'random_event'; limit?: number }) =>
+    getBehaviorLogs(p));
+  ipcMain.handle('behavior:status', () => getBehaviorStatus());
   ipcMain.handle('chats:list', () => dm.getChatList());
   ipcMain.handle('chats:messages', (_e, type, id) => dm.getMessages(type, id));
   ipcMain.handle('chats:send', async (_e, p) => handleSend(p));
@@ -6266,7 +6566,11 @@ function registerIPC(): void {
   // 复制聊天：1:1 复制消息与卡片，新卡片名加「副本」后缀
   ipcMain.handle('chats:copy', (_e, chatType: string, chatId: string) => dm.copyChat(chatType, chatId));
   // 复制数字人：克隆角色状态 + 记忆参数；includeChats 为 true 时一并复制聊天记录与聊天隔离记忆（chatId 重映射）
-  ipcMain.handle('roles:copy', (_e, id: string, includeChats: boolean) => dm.copyRole(id, !!includeChats));
+  ipcMain.handle('roles:copy', (_e, id: string, includeChats: boolean) => {
+    const res = dm.copyRole(id, !!includeChats);
+    if (res?.id) abOnRoleCopied(id, res.id); // 深拷贝角色级主动行为配置
+    return res;
+  });
   // ===== 模型对比（测试窗口，与角色记忆完全无关）=====
   // 同一问题同时发给 ≤3 个模型；返回每模型耗时/token；随后用默认模型对输出质量打分
   // 模型对比：同一问题并发发给 ≤3 个模型；每个模型完成后立即广播 compare:result，
@@ -7418,6 +7722,7 @@ function registerIPC(): void {
   ipcMain.handle('backup:restorePortable', (_e, backupPath: string, passphrase: string) => {
     restorePortableBackup(String(backupPath || ''), dm.dataDirectory, String(passphrase || ''));
     dm.reloadAll();
+    abPruneOrphanRoleConfig(); // v3.0.32：导入后清理指向不存在角色的主动行为配置，避免数据污染
     app.relaunch();
     app.exit(0);
   });
@@ -8734,6 +9039,28 @@ app.whenReady().then(() => {
       /* 心跳异常不中断 */
     }
   }, 60_000);
+
+  // ===== v3.0.31 多行为主动调度：场景生图 / 朋友圈 / 随机事件 独立 NHPP 机会 + 全局协调 =====
+  // 与聊天主动消息共用同一 nhppCore 采样核心，但独立 store / 独立 tuning / 独立心跳相位（错峰 30s）。
+  initActiveBehaviors({
+    getSettings: () => dm.getSettings(),
+    logError: (category, message, detail) => dm.logError(category, message, detail),
+    sceneJudge: (roleId, recentText) => abSceneJudge(roleId, recentText),
+    sceneExecute: (chatType, chatId, roleId, prompt) => executeSceneImageGeneration(chatType, chatId, roleId, prompt),
+    momentGenerate: (roleId) => abMomentGenerate(roleId),
+    momentExecute: (roleId, content, needImage, imagePrompt) => abMomentExecute(roleId, content, needImage, imagePrompt),
+    listBehaviorRoles: () => abListBehaviorRoles(),
+    pickMomentRole: () => abPickMomentRole(),
+    eventJudge: (chatType, chatId, roleId, recentText) => abEventJudge(chatType, chatId, roleId, recentText),
+    eventExecute: (chatType, chatId, roleId) => abEventExecute(chatType, chatId, roleId),
+    pickEventContext: () => abPickEventContext(),
+    pickEventContextForRole: (roleId) => abPickEventContextForRole(roleId),
+  });
+  setTimeout(() => {
+    setInterval(() => {
+      try { void heartbeatActiveBehaviors(); } catch { /* 多行为心跳异常不中断 */ }
+    }, 60_000);
+  }, 30_000); // 错峰 30s，避开聊天(0s)与日记(15s)心跳
 
   // ===== v3.0.24 日记留言排程 + 日记 NHPP：独立时钟，错峰 15s，与聊天心跳互不阻塞 =====
   getDiaryCommentScheduler().init({

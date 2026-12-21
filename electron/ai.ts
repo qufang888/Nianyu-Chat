@@ -893,6 +893,19 @@ export interface CapabilityProbeResult {
   supportsThinkLevel: boolean | null; // 思考等级（reasoning_effort / thinking budget）：true=可切换思考强度，false=不接受该参数，null=无法判定
   maxContext: number | null; // 从 /models 读到的上下文窗口（读不到=null）
   undetected?: string[]; // 未能探测的能力列表（如 Anthropic 仅做连通性）
+  // v3.0.32 向后兼容扩展（全部可选：旧调用方零改动，旧配置无此字段时走未知）：
+  /** 各能力维度的四态元信息（来源/可信度/三层能力/理由）。 */
+  meta?: Partial<Record<string, {
+    state: 'supported' | 'unsupported' | 'unknown' | 'not-testable';
+    source: 'measured' | 'metadata' | 'declared' | 'interface-check' | 'none';
+    confidence: 'high' | 'medium' | 'low';
+    modelCapability?: 'supported' | 'unsupported' | 'unknown' | 'not-testable';
+    interfaceExposure?: 'supported' | 'unsupported' | 'unknown' | 'not-testable';
+    configTunable?: 'supported' | 'unsupported' | 'unknown' | 'not-testable';
+    reason?: string; detail?: string; checkedAt?: number;
+  }>>;
+  /** 本次探测档位。 */
+  scope?: 'quick' | 'standard' | 'deep';
 }
 
 // ProbeOptions 定义在 src/types.ts（渲染进程与主进程共用），此处仅重新导出方便主进程单点引用
@@ -1317,6 +1330,38 @@ export async function detectCapabilities(
   collect('supportsStream', 'supportsStream');
   collect('supportsThinkLevel', 'supportsThinkLevel');
   out.undetected = undetected;
+
+  // v3.0.32：为旧 6 维附加四态元信息（纯派生，不改变任何探测请求与布尔结果）。
+  // 实测项 state 由布尔值直接映射；null（含早退的 Anthropic/Gemini）标 unknown/not-testable，
+  // 保留用户手动标记语义——不覆盖、不冒充支持。
+  try {
+    const meta: NonNullable<CapabilityProbeResult['meta']> = {};
+    const derived = (v: boolean | null, measured: boolean, key: string) => {
+      const st = v === true ? 'supported' : v === false ? 'unsupported' : 'unknown';
+      const inUndetected = undetected.includes(key);
+      const state = v === null && inUndetected ? 'not-testable' : st;
+      meta[key] = {
+        state,
+        source: measured && v !== null ? 'measured' : 'none',
+        confidence: measured && v !== null ? 'high' : 'low',
+        modelCapability: state, interfaceExposure: state, configTunable: state,
+        reason: v === null ? (inUndetected ? '当前协议/档位未探测' : '探测未决（网络/鉴权/额度等）') : '实测判定',
+        checkedAt: Date.now(),
+      };
+    };
+    // 注：gemini 在上方已早退，此处仅需识别 Anthropic 系（其能力项在上方跳过）。
+    const skippedEarly = isAnthropicLike(cfg.provider);
+    derived(out.supportsImages, want.images && !skippedEarly, 'supportsImages');
+    derived(out.supportsTools, want.tools && !skippedEarly, 'supportsTools');
+    derived(out.supportsJson, want.json && !skippedEarly, 'supportsJson');
+    derived(out.supportsNsfw, want.nsfw && !skippedEarly, 'supportsNsfw');
+    derived(out.supportsStream, want.stream, 'supportsStream');
+    derived(out.supportsThinkLevel, want.thinkLevel && !skippedEarly, 'supportsThinkLevel');
+    out.meta = meta;
+    out.scope = opts?.scope || 'standard';
+  } catch {
+    /* 元信息派生失败不影响既有探测结果 */
+  }
   return out;
 }
 

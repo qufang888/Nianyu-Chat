@@ -10,6 +10,9 @@ import * as path from 'path';
 import type { AppSettings, ChatMessage } from '../src/types';
 // v3.0.18：行为模型属派生结构化文本，落盘统一走加密读写（userData/proactive-nhpp.json）。
 import { readText, writeText } from './secureStore';
+// v3.0.31：thinning 采样原语提炼为纯函数核心，聊天/日记/多行为共用同一算法。
+// 采样分布与旧内联实现逐字一致（默认 rng=Math.random）。
+import { thinningSample } from './nhppCore';
 
 // ===== 数据结构（新表）=====
 export interface ProactivePrior {
@@ -222,42 +225,16 @@ function intensity(chatKey: string, t: Date, now: number, s: ProactiveStore = st
 
 // Lewis-Shedler thinning：从 λ(t) 采样下一个候选时刻；找不到（强度极低）返回 null
 function sampleCandidate(chatKey: string, now: number, s: ProactiveStore = store): number | null {
-  const end = now + SAMPLE_WINDOW_MS;
-  const hourMs = 3600_000;
-  // λ_max：取窗口内最大基线（高时段）× 缩放 × 疲劳（疲劳随时间只会缓解，用当前值做上界是安全的）
+  // v3.0.31：原内联 thinning 逻辑逐字迁移到 nhppCore.thinningSample。
+  // λ_max：取窗口内最大基线（高时段）× 缩放 × 疲劳（疲劳随时间只会缓解，用当前值做上界是安全的）。
+  // intensityAt 用闭包保留 now，与旧实现 `intensity(chatKey, new Date(t), now, s)` 完全等价。
   const lambdaMax = intensity(chatKey, new Date(now), now, s);
-  const expected = (lambdaMax * SAMPLE_WINDOW_MS) / hourMs;
-  const nCand = poissonSample(Math.max(0.05, expected));
-  const accepted: number[] = [];
-  for (let i = 0; i < nCand; i++) {
-    const t = now + Math.random() * SAMPLE_WINDOW_MS;
-    if (Math.random() < intensity(chatKey, new Date(t), now, s) / Math.max(1e-9, lambdaMax)) accepted.push(t);
-  }
-  if (accepted.length === 0) {
-    // 窗口内无接受点：候选顺延到窗口末端（下轮心跳/交互再重算）
-    return end;
-  }
-  accepted.sort((a, b) => a - b);
-  return accepted[0] < end ? accepted[0] : end;
-}
-function poissonSample(lambda: number): number {
-  if (lambda <= 0) return 0;
-  if (lambda > 30) return Math.round(lambda + Math.sqrt(lambda) * gauss()); // 大 λ 正态近似
-  let k = 0;
-  let p = 1;
-  const L = Math.exp(-lambda);
-  do {
-    k++;
-    p *= Math.random();
-  } while (p > L);
-  return k - 1;
-}
-function gauss(): number {
-  let u = 0;
-  let v = 0;
-  while (u === 0) u = Math.random();
-  while (v === 0) v = Math.random();
-  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+  return thinningSample({
+    now,
+    windowMs: SAMPLE_WINDOW_MS,
+    lambdaMax,
+    intensityAt: (t) => intensity(chatKey, new Date(t), now, s),
+  });
 }
 
 // ===== 重算候选（每次用户交互时调用，覆盖旧候选）=====

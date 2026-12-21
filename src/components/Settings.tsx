@@ -29,6 +29,7 @@ import {
   type Plugin,
   type Skill,
   type SkillScope,
+  type ActiveBehaviorModelsConfig,
   MODEL_GROUP_COLORS,
   MODEL_GROUP_NAME_MAX,
   MODEL_GROUP_MAX,
@@ -286,6 +287,7 @@ const SETTING_SEARCH_INDEX: SettingSearchItem[] = [
   { id: 'sec-diary-privacy', key: 'settings.diaryPrivacyTitle', kw: ['日记', '隐私', '加密', '自动总结', '密钥', 'diary', 'privacy', 'encrypt', 'encryption', 'auto summarize', 'key'] },
   { id: 'sec-diary-comment-schedule', key: 'diary.commentSchedule', kw: ['日记留言', '定时留言', 'NHPP', '时段', '固定时间', 'diary comment schedule', 'nhpp', 'window', 'fixed'] },
   { id: 'sec-proactive-engine', key: 'settings.proactiveEngine', kw: ['主动消息', '机制', '引擎', '触发方式', 'proactive', 'engine', '机制选择'] },
+  { id: 'sec-active-behaviors', key: 'settings.activeBehaviorsTitle', kw: ['主动行为', '场景生图', '朋友圈', '随机事件', '主动程度', '生活节奏', 'active behavior', 'scene image', 'moment', 'random event', 'activity'] },
   { id: 'sec-inputappearance', key: 'settings.inputAppearance', kw: ['输入框', 'input', '输入栏', '外观'] },
   { id: 'sec-cursor', key: 'settings.cursor', kw: ['光标', 'cursor', '鼠标指针', '自定义光标', '自定义图片', '上传', 'upload', '图片', '粒子', '拖尾', '特效', '点击位置', '热点', 'hotspot'] },
   // v2.3.122：原「毛玻璃（glass）」主题删除，其色调/不透明度/模糊度三条静态索引条目
@@ -3616,6 +3618,86 @@ export const Settings: React.FC<{
               </div>
             </div>
           )}
+
+          {/* ===== v3.0.31 多行为主动调度：场景生图 / 朋友圈 / 随机事件 独立开关 + 主动程度 ===== */}
+          <div id="sec-active-behaviors" className="section-title" style={{ marginTop: 16 }}>
+            {t('settings.activeBehaviorsTitle')}<Hint text={t('settings.activeBehaviorsDesc')} />
+          </div>
+          {([
+            { key: 'sceneImage' as const, label: t('settings.abSceneImage'), enabled: draft.sceneImageEnabled !== false, activity: draft.sceneImageActivity ?? 0.4 },
+            { key: 'moment' as const, label: t('settings.abMoment'), enabled: draft.momentEnabled !== false, activity: draft.momentActivity ?? 0.4 },
+            { key: 'randomEvent' as const, label: t('settings.abRandomEvent'), enabled: draft.randomEventEnabled !== false, activity: draft.randomEventActivity ?? 0.4 },
+          ]).map((b) => (
+            <div key={b.key} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '6px 0' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', minWidth: 160 }}>
+                <input
+                  type="checkbox"
+                  checked={b.enabled}
+                  onChange={(e) => {
+                    patch({ [`${b.key}Enabled`]: e.target.checked } as any);
+                    api.saveSettings({ [`${b.key}Enabled`]: e.target.checked });
+                  }}
+                />
+                <span>{b.label}</span>
+              </label>
+              <span style={{ fontSize: 12, color: 'var(--color-text-secondary)', minWidth: 72 }}>{t('settings.abActivity')}</span>
+              <input
+                type="range" min={0} max={100} step={5}
+                value={Math.round(b.activity * 100)}
+                disabled={!b.enabled}
+                aria-label={`${b.label} ${t('settings.abActivity')}`}
+                onChange={(e) => {
+                  const v = Number(e.target.value) / 100;
+                  patch({ [`${b.key}Activity`]: v } as any);
+                  api.saveSettings({ [`${b.key}Activity`]: v });
+                }}
+              />
+              <span style={{ fontSize: 12, color: 'var(--color-text-secondary)', minWidth: 34 }}>{Math.round(b.activity * 100)}%</span>
+            </div>
+          ))}
+          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', lineHeight: 1.6 }}>
+            {t('settings.abActivityHint')}
+          </div>
+          {/* v3.0.32：各行为默认模型（跟随默认 / 指定模型）。角色可在人物编辑里单独覆盖。 */}
+          <div className="section-title" style={{ marginTop: 12 }}>{t('settings.abModelsTitle')}</div>
+          {([
+            { key: 'sceneImage' as const, label: t('settings.abSceneImage') },
+            { key: 'moment' as const, label: t('settings.abMoment') },
+            { key: 'randomEvent' as const, label: t('settings.abRandomEvent') },
+          ]).map((b) => {
+            const sel = draft.activeBehaviorModels?.[b.key] || { mode: 'systemDefault' as const };
+            return (
+              <div key={b.key} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '4px 0' }}>
+                <span style={{ fontSize: 13, minWidth: 160 }}>{b.label}</span>
+                <select
+                  value={sel.mode === 'custom' ? `custom:${sel.modelId || ''}` : sel.mode}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    const next = v.startsWith('custom:')
+                      ? { mode: 'custom' as const, modelId: v.slice(7) }
+                      : { mode: v as 'systemDefault' };
+                    const updated = {
+                      sceneImage: { mode: 'systemDefault' as const },
+                      moment: { mode: 'systemDefault' as const },
+                      randomEvent: { mode: 'systemDefault' as const },
+                      ...(draft.activeBehaviorModels || {}),
+                      [b.key]: next,
+                    } as ActiveBehaviorModelsConfig;
+                    patch({ activeBehaviorModels: updated });
+                    api.saveSettings({ activeBehaviorModels: updated });
+                  }}
+                >
+                  <option value="systemDefault">{t('settings.abModelSystemDefault')}</option>
+                  {(draft.models || []).filter((m) => m.enabled).map((m) => (
+                    <option key={m.id} value={`custom:${m.id}`}>{m.name}（{m.model}）</option>
+                  ))}
+                </select>
+              </div>
+            );
+          })}
+          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', lineHeight: 1.6 }}>
+            {t('settings.abModelsHint')}
+          </div>
 
           </div>{/* end cat-proactive */}
         <div id="cat-social" ref={(el) => { catRefs.current['cat-social'] = el; }} className="settings-category">
