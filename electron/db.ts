@@ -442,14 +442,22 @@ class DataManager {
   }
 
   // ===== 错误日志：持久化到 dataDir/errors.json，按时间倒序，上限 1000 条 =====
-  logError(category: 'functional' | 'model' | 'other', message: string, detail?: string): void {
+  logError(
+    category: 'functional' | 'model' | 'other',
+    message: string,
+    detail?: string,
+    diagnosis?: {
+      kind?: import('../src/types').ProviderErrorKind;
+      source?: import('../src/types').ProviderDiagnosisSource;
+    }
+  ): void {
     try {
       let list: import('../src/types').ErrorLogEntry[] = [];
       if (fs.existsSync(this.errorLogPath)) {
         list = JSON.parse(readText(this.errorLogPath)) as import('../src/types').ErrorLogEntry[];
       }
       this.errorSeq += 1;
-      list.push({ id: this.errorSeq, time: new Date().toISOString(), category, message: String(message).slice(0, 2000), detail: detail ? String(detail).slice(0, 8000) : undefined });
+      list.push({ id: this.errorSeq, time: new Date().toISOString(), category, message: String(message).slice(0, 2000), detail: detail ? String(detail).slice(0, 8000) : undefined, diagnosisKind: diagnosis?.kind, diagnosisSource: diagnosis?.source });
       if (list.length > 1000) list = list.slice(-1000);
       writeText(this.errorLogPath, JSON.stringify(list, null, 2));
     } catch {

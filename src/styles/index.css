@@ -1915,6 +1915,64 @@ html[data-anim-off~="panel"] .skill-call-spinner {
   color: var(--color-text-secondary);
   font-size: calc(11.5 * var(--font-scale));
 }
+/* v3.0.28：错误诊断与故障排查指南 */
+.error-log-desc {
+  color: var(--color-text-secondary);
+  font-size: calc(12px * var(--font-scale));
+  line-height: 1.6;
+  margin-bottom: 8px;
+}
+.error-diagnosis-guide-wrap,
+.error-diagnosis-stats {
+  margin-bottom: 18px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--color-border);
+}
+.error-diagnosis-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.error-diagnosis-card {
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: var(--color-panel-alt);
+}
+.error-diagnosis-title {
+  font-weight: 600;
+  color: var(--color-text);
+  margin-bottom: 6px;
+}
+.error-diagnosis-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 14px;
+}
+.error-diagnosis-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.error-diagnosis-grid b {
+  color: var(--color-text-secondary);
+  font-size: calc(12px * var(--font-scale));
+}
+.error-diagnosis-grid span {
+  color: var(--color-text);
+  line-height: 1.55;
+}
+.error-diagnosis-note {
+  color: var(--color-text-secondary);
+  font-size: calc(12px * var(--font-scale));
+  line-height: 1.6;
+}
+.error-diagnosis-stats-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 .modal-card .modal-title {
   font-size: calc(16px * var(--font-scale));
   font-weight: 600;

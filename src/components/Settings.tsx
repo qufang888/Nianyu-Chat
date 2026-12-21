@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../ipc';
+import ErrorDiagnosisGuide from './ErrorDiagnosisGuide';
+import { DIAGNOSIS_CATALOG } from '../utils/errorDiagnosis';
 import { backupBus } from '../utils/backupBus';
 import { useTheme } from '../theme/ThemeContext';
 import { useI18n } from '../i18n/I18nContext';
@@ -1750,6 +1752,12 @@ export const Settings: React.FC<{
   };
   const errorCategoryLabel = (c: 'functional' | 'model' | 'other'): string =>
     c === 'functional' ? t('settings.errorFunctional') : c === 'model' ? t('settings.errorModel') : t('settings.errorOther');
+
+  // v3.0.28：按诊断分类统计错误日志（只统计有诊断类别的记录）。
+  const diagnosisStats = errorLog.reduce<Record<string, number>>((acc, e) => {
+    if (e.diagnosisKind) acc[e.diagnosisKind] = (acc[e.diagnosisKind] || 0) + 1;
+    return acc;
+  }, {});
 
   return (
     <div className="main-pane">
@@ -5947,6 +5955,23 @@ export const Settings: React.FC<{
               </div>
             </div>
             <div className="modal-body error-log-body">
+              <div className="error-diagnosis-guide-wrap">
+                <div className="section-title">{t('settings.errorGuideTitle')}</div>
+                <div className="error-log-desc">{t('settings.errorGuideDesc')}</div>
+                <ErrorDiagnosisGuide lang={localeOf(lang as Lang) === 'en' ? 'en' : 'zh'} />
+              </div>
+              <div className="error-diagnosis-stats">
+                <div className="section-title">{t('settings.errorStatsTitle')}</div>
+                <div className="error-log-desc">{t('settings.errorStatsDesc')}</div>
+                <div className="error-diagnosis-stats-row">
+                  {DIAGNOSIS_CATALOG.filter((item) => diagnosisStats[item.kind]).map((item) => (
+                    <span className="error-log-badge" key={item.kind}>
+                      {item.title[localeOf(lang as Lang) === 'en' ? 'en' : 'zh']} × {diagnosisStats[item.kind]}
+                    </span>
+                  ))}
+                  {Object.keys(diagnosisStats).length === 0 && <span className="error-log-desc">{t('settings.errorStatsEmpty')}</span>}
+                </div>
+              </div>
               {errorLog.length === 0 ? (
                 <div className="error-log-empty">
                   {t('settings.errorLogEmpty')}

@@ -1711,12 +1711,29 @@ export interface RoleStat {
 // ===== 错误日志 =====
 // 错误类别：功能错误（界面/交互/本地逻辑异常）、模型错误（AI/生图/ASR/TTS 调用失败）、其他错误（兜底）
 export type ErrorCategory = 'functional' | 'model' | 'other';
+/** 模型/服务商错误的诊断分类。既可由 HTTP 状态码得出，也可由服务商 detail 覆盖。 */
+export type ProviderErrorKind =
+  | 'badRequest'
+  | 'auth'
+  | 'forbidden'
+  | 'rateLimit'
+  | 'quota'
+  | 'serverError'
+  | 'network'
+  | 'timeout'
+  | 'notFound'
+  | 'modelNotFound'
+  | 'contextLength'
+  | 'unknown';
+export type ProviderDiagnosisSource = 'detail' | 'status' | 'fallback';
 export interface ErrorLogEntry {
   id: number;
   time: string; // ISO 时间戳
   category: ErrorCategory;
   message: string; // 简短错误信息
   detail?: string; // 详细堆栈/上下文
+  diagnosisKind?: ProviderErrorKind; // v3.0.28：结构化诊断分类，便于按类型统计
+  diagnosisSource?: ProviderDiagnosisSource; // v3.0.28：分类来自 detail / status / fallback
 }
 
 // ===== 请求队列（v2.3.46）：主界面贴边排队面板数据结构 =====

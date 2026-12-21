@@ -13,6 +13,16 @@ interface ModelErrorItem {
   lang: string;
   roleName?: string;
   expanded: boolean;
+  diagnosis?: {
+    kind: string;
+    source: string;
+    status?: number;
+    signals?: string[];
+    what?: string;
+    why?: string;
+    action?: string;
+    recovery?: string;
+  };
 }
 
 // 模型回复错误气泡：全局唯一实例，主窗/小窗都挂载。
@@ -41,6 +51,7 @@ const ErrorBubble: React.FC = () => {
           lang: data.lang || 'zh',
           roleName: data.roleName,
           expanded: false,
+          diagnosis: data.diagnosis,
         },
       ]);
       // 15 秒自动消失
@@ -132,16 +143,37 @@ const ErrorBubble: React.FC = () => {
           <div className="error-bubble-msg">{it.message}</div>
           {it.expanded && (
             <div className="error-bubble-detail" onClick={(e) => e.stopPropagation()}>
-              {it.cause && (
+              {it.diagnosis?.what && (
                 <div className="error-bubble-row">
-                  <b>{t('errorBubble.cause')}</b>
-                  <p>{it.cause}</p>
+                  <b>{t('errorBubble.what')}</b>
+                  <p>{it.diagnosis.what}</p>
                 </div>
               )}
-              {it.solution && (
+              <div className="error-bubble-row">
+                <b>{t('errorBubble.why')}</b>
+                <p>{it.diagnosis?.why || it.cause}</p>
+              </div>
+              <div className="error-bubble-row">
+                <b>{t('errorBubble.action')}</b>
+                <p>{it.diagnosis?.action || it.solution}</p>
+              </div>
+              {it.diagnosis?.recovery && (
                 <div className="error-bubble-row">
-                  <b>{t('errorBubble.solution')}</b>
-                  <p>{it.solution}</p>
+                  <b>{t('errorBubble.recovery')}</b>
+                  <p>{it.diagnosis.recovery}</p>
+                </div>
+              )}
+              {it.diagnosis?.source && (
+                <div className="error-bubble-row">
+                  <b>{t('errorBubble.source')}</b>
+                  <p>
+                    {it.diagnosis.source === 'detail'
+                      ? t('errorBubble.sourceDetail')
+                      : it.diagnosis.source === 'status'
+                        ? t('errorBubble.sourceStatus')
+                        : t('errorBubble.sourceFallback')}
+                    {it.diagnosis.signals?.length ? ` · ${it.diagnosis.signals.join(', ')}` : ''}
+                  </p>
                 </div>
               )}
               <div className="error-bubble-code">

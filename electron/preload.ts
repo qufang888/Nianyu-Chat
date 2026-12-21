@@ -673,7 +673,7 @@ export interface NianyuAPI {
   onAppError: (cb: (data: { message: string; cause: string; solution: string; lang: string }) => void) => () => void;
   offAppError: (cb: (data: any) => void) => void;
   // 模型回复错误（非致命）：推送一个非模态气泡，由 ErrorBubble 组件接收
-  onModelError: (cb: (data: { code: string; message: string; detail?: string; cause: string; solution: string; lang: string; roleName?: string }) => void) => () => void;
+  onModelError: (cb: (data: { code: string; message: string; detail?: string; status?: number; diagnosis?: { kind: string; source: string; status?: number; signals?: string[]; what?: string; why?: string; action?: string; recovery?: string }; cause: string; solution: string; lang: string; roleName?: string }) => void) => () => void;
   offModelError: (cb: (data: any) => void) => void;
 
   // ===== 打开外部网页（点击联网搜索结果编号） =====
@@ -1420,7 +1420,7 @@ const api: NianyuAPI = {
   offAppError: (cb: (data: any) => void) => {
     ipcRenderer.off('app:error', cb);
   },
-  onModelError: (cb: (data: { code: string; message: string; detail?: string; cause: string; solution: string; lang: string; roleName?: string }) => void) => {
+  onModelError: (cb: (data: { code: string; message: string; detail?: string; status?: number; diagnosis?: { kind: string; source: string; status?: number; signals?: string[]; what?: string; why?: string; action?: string; recovery?: string }; cause: string; solution: string; lang: string; roleName?: string }) => void) => {
     const listener = (_e: any, data: any) => cb(data);
     ipcRenderer.on('app:modelError', listener);
     return () => ipcRenderer.removeListener('app:modelError', listener);

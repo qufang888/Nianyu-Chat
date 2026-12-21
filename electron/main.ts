@@ -87,7 +87,7 @@ import {
   setDataDirProvider,
 } from './dialogBridge';
 import { parseCharacterCard, parseCharacterCardText } from '../src/utils/characterCard';
-import { diagnoseError } from '../src/utils/errorDiagnosis';
+import { diagnoseError, diagnoseProviderError } from '../src/utils/errorDiagnosis';
 // v2.3.88：复用渲染端 i18n 字典给朋友圈配图/配视频的提醒卡片取文案。
 // 此前该卡片文案在主进程另建了一套 zh/en 两语言表，其余 8 种语言会回退成中文；
 // 改用同一份字典后 10 语言齐全，且与站内 Toast 逐字一致、不会漂移。
@@ -5510,16 +5510,36 @@ initQueueInfoProvider((key: string) => {
 // 模型回复错误：记录到错误日志 + 自动诊断原因/解决方案 + 广播给前端非模态气泡。
 // 错误信息不进入聊天框、不写入记忆；用软件当前设置的语言告诉用户「发生了什么、该怎么办」。
 function notifyModelError(err: ModelErrorInfo, roleName?: string): void {
-  dm.logError('model', `[${err.code}] ${err.message}`, err.detail);
-  const diag = diagnoseError(err.message || err.code);
+  // v3.0.28：状态码 + 服务商 detail 联合诊断；detail 优先于状态码。
+  const diag = diagnoseProviderError({
+    status: err.status,
+    code: err.code,
+    message: err.message,
+    detail: err.detail,
+  });
+  dm.logError('model', `[${err.code}] ${err.message}`, err.detail, {
+    kind: diag.kind,
+    source: diag.source,
+  });
   const settings = dm.getSettings();
   const lang: 'zh' | 'en' = settings.lang === 'en' ? 'en' : 'zh';
   broadcast('app:modelError', {
     code: err.code,
     message: err.message,
     detail: err.detail,
+    status: diag.status,
     cause: diag.cause[lang],
     solution: diag.solution[lang],
+    diagnosis: {
+      kind: diag.kind,
+      source: diag.source,
+      status: diag.status,
+      signals: diag.signals,
+      what: diag.what[lang],
+      why: diag.why[lang],
+      action: diag.action[lang],
+      recovery: diag.recovery[lang],
+    },
     lang,
     roleName,
   });

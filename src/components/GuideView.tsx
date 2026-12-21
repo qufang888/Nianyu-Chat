@@ -6,6 +6,7 @@
 // v2.3.112 F7：搜索改走全局唯一真源 fuzzySearch（rankCandidates 排序 +
 // highlightParts 高亮），删除本文件自建的 100/80/50/70/40 分档打分与 renderHL。
 import React, { useMemo, useState } from 'react';
+import ErrorDiagnosisGuide from './ErrorDiagnosisGuide';
 import { flashElement } from '../utils/flash';
 import { MAX_SUGGESTIONS, highlightParts, rankCandidates } from '../utils/fuzzySearch';
 
@@ -69,6 +70,21 @@ const GUIDE: GuideSection[] = [
           <li><b>识图模型</b>：在「模型管理」中从已添加模型里选择（可模糊搜索、列表可滚动）。设置后，聊天中发送的图片均交给该模型识别与回复（调用同样受 QPS 限速、回复走正常消息管线）；未设置时图片由各角色模型按自身「支持图片输入」能力处理。被设为识图模型的卡片会带「识图」徽标。</li>
           <li>「↺ 恢复到全局设置」一键清空模型独立参数。支持 DeepSeek/OpenAI/Anthropic/本地/自定义/OpenAI 兼容六种提供方。</li>
         </ul>
+      </>
+    ),
+  },
+  {
+    id: 'guide-error-diagnosis',
+    title: '错误诊断与故障排查指南',
+    kw: ['错误', '报错', '诊断', '排查', '400', '401', '403', '429', '500', '503', '网络', 'detail', '状态码', 'error', 'diagnosis'],
+    body: (
+      <>
+        <p>模型报错时，念语会结合服务商返回的 <b>detail</b> 与 HTTP 状态码做结构化诊断，并尽量回答四个问题：发生了什么、为什么会发生、应该怎么办、什么时候可能恢复。</p>
+        <ul>
+          <li><b>detail 优先于状态码</b>：例如 403 同时返回「余额不足」时，会归为额度问题而不是权限问题。</li>
+          <li>错误气泡展开后直接显示四个问题的答案；设置 → 错误日志里也能按诊断类型统计与查看完整指南。</li>
+        </ul>
+        <ErrorDiagnosisGuide lang="zh" />
       </>
     ),
   },
