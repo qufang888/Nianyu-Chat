@@ -1,5 +1,9 @@
 # 念语 · AI 数字人聊天客户端
 
+> [⬇️ **下载最新版（Windows 安装包）**](https://github.com/qufang888/Nianyu-Chat/releases/latest)
+>
+> [查看全部版本](https://github.com/qufang888/Nianyu-Chat/releases)
+
 基于文档规格实现的 Windows 桌面客户端：**Electron + TypeScript + React**，所有数据本地存储。
 
 ## 实机截图
