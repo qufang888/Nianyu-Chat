@@ -2,6 +2,26 @@
 
 基于文档规格实现的 Windows 桌面客户端：**Electron + TypeScript + React**，所有数据本地存储。
 
+## 实机截图
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/01-main-empty.png" width="360" alt="主界面空状态"><br><b>主界面空状态</b></td>
+    <td align="center"><img src="docs/screenshots/02-moments.png" width="360" alt="朋友圈"><br><b>朋友圈</b></td>
+    <td align="center"><img src="docs/screenshots/03-chat-list.png" width="360" alt="聊天列表"><br><b>聊天列表</b></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/04-stats.png" width="360" alt="聊天统计"><br><b>聊天统计</b></td>
+    <td align="center"><img src="docs/screenshots/05-about.png" width="360" alt="关于弹窗"><br><b>关于弹窗</b></td>
+    <td align="center"><img src="docs/screenshots/06-desktop-characters.png" width="360" alt="桌面角色管理"><br><b>桌面角色管理</b></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/07-chat-search.png" width="360" alt="聊天搜索结果"><br><b>聊天搜索结果</b></td>
+    <td align="center"><img src="docs/screenshots/08-mini-chat.png" width="360" alt="快捷小窗"><br><b>快捷小窗</b></td>
+    <td align="center"><img src="docs/screenshots/09-random-event.png" width="360" alt="随机事件对话"><br><b>随机事件对话</b></td>
+  </tr>
+</table>
+
 ## v3.0.27 修复
 
 - **生图后端核查**：后端链路真实存在（`electron/ai.ts` → `/images/generations` → IPC → 落盘 → 聊天图片消息）；默认未配置 Base URL / Key 导致「点了没反应」。修复图生图把 `image` 发到 generations 的 400 问题，有参考图改走 `/images/edits`，无参考图不带 `image` 键；新增可复跑 mock 自查 `npm run verify:imagegen-v3027`（无 Key 时 A5 明确 SKIP）。
