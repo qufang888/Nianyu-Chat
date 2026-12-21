@@ -25,7 +25,7 @@
 | 4 | NHPP 角色级配置+独立模型路由+能力联动 | ✅ 完成 | U1 修复；active-role-config 29/0、behavior-model-router 17/0；路由散点收敛；角色生命周期联动 |
 | 5 | 集成/迁移/UI/i18n/文档 | ✅ 完成 | 角色级配置 UI + 全局模型选择 + 占位提示修复；31+新 i18n 键×10 处；7 份文档同步 |
 | 6 | 完整回归+build+typecheck+异常场景 | ✅ 完成 | 全量 56 verify 0 失败；typecheck/build 绿；红线文件 diff=0；5 个 BREAK 自证全变红 |
-| 7 | Git diff/安全检查/上传 GitHub | ⏳ 进行中 | 提交前检查完成后上传 |
+| 7 | Git diff/安全检查/上传 GitHub | ✅ 完成 | 无token泄露/diff-check干净；本地commit 6f4055b；远端main 622906d512(tree b7b81a710e)；tag v3.0.29 未移动 |
 
 ## 团队与工作流
 - 标准 SOP：PM(#1) → 架构师(#2) → 工程师(#3) → QA(#5) → 交付上传(#6)；基线(#4) 本文件。
