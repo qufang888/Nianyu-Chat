@@ -2817,7 +2817,7 @@ export const MiniChat: React.FC = () => {
         </button>
         <button
           className={`mini-btn${sceneImageOn ? ' active' : ''}`}
-          title={t('chat.sceneImageToggle')}
+          title={t('chat.sceneImageTip', { state: sceneImageOn ? t('common.on') : t('common.off') })}
           onClick={() => toggleSceneImage(!sceneImageOn)}
         >
           🖼️
@@ -2829,7 +2829,7 @@ export const MiniChat: React.FC = () => {
               ? t('chat.searching')
               : searchStatus === 'failed'
               ? t('chat.searchFailed')
-              : t('chat.webSearchToggle')
+              : t('chat.webSearchTip', { state: webSearchOn ? t('common.on') : t('common.off') })
           }
           onClick={() => toggleWebSearch(!webSearchOn)}
         >

@@ -6544,7 +6544,7 @@ export const ChatWindow: React.FC<{
 
             className={`tool-btn${sceneImageOn ? ' active' : ''}`}
 
-            title={t('chat.sceneImageToggle')}
+            title={t('chat.sceneImageTip', { state: sceneImageOn ? t('common.on') : t('common.off') })}
 
             onClick={() => toggleSceneImage(!sceneImageOn)}
 
@@ -6568,7 +6568,7 @@ export const ChatWindow: React.FC<{
 
                 ? t('chat.searchFailed')
 
-                : t('chat.webSearchToggle')
+                : t('chat.webSearchTip', { state: webSearchOn ? t('common.on') : t('common.off') })
 
             }
 

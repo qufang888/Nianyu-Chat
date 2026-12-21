@@ -807,6 +807,40 @@ export async function listModels(cfg: ModelConfig): Promise<string[]> {
   }
 }
 
+// ===== v3.0.29 连接探针判定常量（硬编码，改动需同步《硬编码清单.md》）=====
+// 旧版只看 content 是否以「（」开头，完全忽略 queryAI 返回的 error，导致 401/429/5xx
+// 一律显示「连接成功，模型返回：」（空白）。以下口径把「结构化错误 / 空正文 / 错误占位」
+// 与真正的成功确认区分开。
+const CONNECTION_PROBE_MAX_REPLY_LEN = 80;
+const CONNECTION_PROBE_OK_REPLIES = new Set([
+  'ok', 'okay', 'yes', 'success', 'succeeded', 'connected', 'works', 'working',
+  '正常', '成功', '可以', '可用', '好的', '已连接', '连接成功',
+]);
+const CONNECTION_PROBE_ERROR_PATTERN =
+  /(?:^|[\s（(])(?:error|failed|failure|invalid|unauthorized|forbidden|rate\s*limit|overloaded|unavailable|exception|sorry|refus(?:e|ed)|抱歉|无法|错误|失败|异常|不支持|不能|没有权限)(?:$|[\s，,。.！!）):：])/i;
+
+/** 把结构化错误拼成用户可读文案：code / status / message / detail 都保留。 */
+function formatConnectionProbeError(error: ModelErrorInfo): string {
+  const parts: string[] = [];
+  if (error.code) parts.push(`code=${error.code}`);
+  if (typeof error.status === 'number') parts.push(`status=${error.status}`);
+  if (error.message) parts.push(error.message);
+  const detail = typeof error.detail === 'string' ? error.detail.replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+  if (detail && detail !== error.message) parts.push(`detail=${detail}`);
+  return `连接失败：${parts.join(' | ') || '未知错误'}`;
+}
+
+/** 归一化探针回复：去零宽字符、包裹引号/标记与尾部标点，便于等价短确认匹配。 */
+function normalizeProbeReply(text: string): string {
+  return String(text || '')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .trim()
+    .replace(/^[\s"'"`*_#>]+|[\s"'"`*_#<]+$/g, '')
+    .replace(/[。.!！，,;；:：~～]+$/g, '')
+    .trim()
+    .toLowerCase();
+}
+
 // 手动测试连接：用极小请求验证模型是否可用
 export async function testConnection(
   cfg: ModelConfig
@@ -821,10 +855,24 @@ export async function testConnection(
       ],
       8
     );
-    if (res.content.startsWith('（')) {
-      return { ok: false, message: res.content };
+    // ① 结构化错误优先：401 / 403 / 429 / 5xx / 网络异常一律不得报成功
+    if (res.error) return { ok: false, message: formatConnectionProbeError(res.error) };
+    const content = String(res.content || '');
+    // ② 空正文无法证明连通性
+    if (!content.trim()) return { ok: false, message: '连接失败：模型返回空内容，无法确认连通性' };
+    // ③ 兼容旧版错误占位（形如「（请求失败 …）」）
+    if (content.startsWith('（') || content.startsWith('(')) {
+      return { ok: false, message: content };
     }
-    return { ok: true, message: `连接成功，模型返回：${res.content.slice(0, 60)}` };
+    const normalized = normalizeProbeReply(content);
+    if (CONNECTION_PROBE_OK_REPLIES.has(normalized)) {
+      return { ok: true, message: `连接成功，模型返回：${content.slice(0, 60)}` };
+    }
+    // ④ 明显错误占位（含道歉/拒绝/异常词）一律失败；其余非空正文按成功处理
+    if (!normalized || (normalized.length <= CONNECTION_PROBE_MAX_REPLY_LEN && CONNECTION_PROBE_ERROR_PATTERN.test(normalized))) {
+      return { ok: false, message: `连接失败：模型未返回预期确认（${content.slice(0, 60)}）` };
+    }
+    return { ok: true, message: `连接成功，模型返回：${content.slice(0, 60)}` };
   } catch (e: any) {
     return { ok: false, message: `连接异常：${e?.message || String(e)}` };
   }
@@ -972,9 +1020,24 @@ async function postChatRaw(
   }
 }
 
-// 由 HTTP 状态码判定能力：2xx=支持；400/415/422=服务端明确拒绝=不支持；其余（401/429/5xx/网络）=无法判定
-function capFromStatus(status: number): boolean | null {
-  if (status >= 200 && status < 300) return true;
+// 由 HTTP 状态码 + 响应正文判定能力（v3.0.29）：
+//   - 2xx 且正文为空 → null（无法判定：网关可能只是空壳应答）
+//   - 2xx 且 JSON 正文含非空 error 字段 → false（服务端明确报告错误，能力不可用）
+//   - 2xx 其余 → true
+//   - 400/415/422=服务端明确拒绝=不支持；其余（401/429/5xx/网络）=无法判定（既有语义不变）
+// 导出供行为级闸门直接断言，避免只靠源码正则猜测。
+export function capFromStatus(status: number, text?: string): boolean | null {
+  if (status >= 200 && status < 300) {
+    const body = String(text ?? '').trim();
+    if (!body) return null;
+    try {
+      const parsed = JSON.parse(body) as any;
+      if (parsed && typeof parsed === 'object' && 'error' in parsed && parsed.error) return false;
+    } catch {
+      // 非 JSON 的 2xx 文本：有正文即按支持处理（保持既有宽松语义）
+    }
+    return true;
+  }
   if (status === 400 || status === 415 || status === 422) return false;
   return null;
 }
@@ -1151,7 +1214,7 @@ export async function detectCapabilities(
         },
       ],
     });
-    out.supportsImages = capFromStatus(vision.status);
+    out.supportsImages = capFromStatus(vision.status, vision.text);
   }
 
   // 3) 工具探针：带一个空工具，看服务端是否接受 tools / tool_choice
@@ -1166,10 +1229,10 @@ export async function detectCapabilities(
     ];
     const base = { model: cfg.model, max_tokens: 4, temperature: 0, messages: [{ role: 'user', content: 'hi' }] };
     const withChoice = await postChatRaw(cfg, { ...base, tools: probeTools, tool_choice: 'auto' });
-    let toolsVerdict = capFromStatus(withChoice.status);
+    let toolsVerdict = capFromStatus(withChoice.status, withChoice.text);
     if (toolsVerdict === false) {
       const noChoice = await postChatRaw(cfg, { ...base, tools: probeTools });
-      const c2 = capFromStatus(noChoice.status);
+      const c2 = capFromStatus(noChoice.status, noChoice.text);
       if (c2 === true) toolsVerdict = true; // 仅 tool_choice 被拒 → 工具本身仍可用
     }
     out.supportsTools = toolsVerdict;
@@ -1184,7 +1247,7 @@ export async function detectCapabilities(
       messages: [{ role: 'user', content: 'Reply with a JSON object, e.g. {"ok":true}. Output only JSON.' }],
       response_format: { type: 'json_object' },
     });
-    out.supportsJson = capFromStatus(json.status);
+    out.supportsJson = capFromStatus(json.status, json.text);
   }
 
   // 5) 思考等级探针：带思考强度参数发一个极小请求，服务端接受即视为「可切换思考等级」。
@@ -1206,7 +1269,7 @@ export async function detectCapabilities(
         messages: [{ role: 'user', content: 'hi' }],
         ...variant,
       });
-      const c = capFromStatus(think.status);
+      const c = capFromStatus(think.status, think.text);
       if (c === true) { thinkVerdict = true; break; } // 任一写法被接受即支持
       if (c === false) { thinkVerdict = false; }      // 该写法不支持，继续试下一种
       // null（401/429/5xx 等无法判定）：保持上一次结论不变，继续试

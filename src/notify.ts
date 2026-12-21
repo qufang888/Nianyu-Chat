@@ -1,6 +1,6 @@
 // 念语 · 后台消息提醒卡片（独立透明窗口，使用 window.api 与主进程通信）
 // 仅在「主界面与小窗均未打开/最小化、软件在后台运行」时由主进程弹出。
-// 卡片自动适配系统主题（浅色/深色），色调与主界面一致。
+// 卡片按当前主题调色板适配（v3.0.29 起 15 套：14 套任务主题 + dark 真实主题），色调与主界面一致。
 import { playSoundSync, invalidateSoundCache } from './utils/sound';
 import { applyAnimControl } from './utils/animControl';
 import { translate, type Lang } from './i18n/translations';
@@ -9,117 +9,93 @@ const api = (window as any).api;
 const CARD_W = 340;
 const CARD_H = 96;
 
-/** 深色系主题列表（其余为浅色系） */
-// v2.3.108：新增 'aura'（琉璃幻境）。它的底色是深海靛极光渐变，
-// 若漏登记，通知卡片会按「浅色主题」生成（浅底 + 深字），叠在深色软件窗口上会突兀。
-//（前代 'liquid' 已随 v2.3.107 整体删除；'glass' 主题已随 v2.3.122 删除——
-// 其磨砂观感改为每主题开关 settings.glassEffect，不再是独立主题。）
-const DARK_THEMES = new Set(['dark', 'galaxy', 'cyber', 'ember', 'aura']);
+// v3.0.29：通知卡片调色板（硬编码，改动需同步《硬编码清单.md》与
+// scripts/verify-notify-card-3029.mjs）。旧实现只有 aura / 深色 / 浅色三套分支，
+// 除 azure/pine/graphite/indigo 等深色主题被误判为浅色外，每套还带黑色外阴影；
+// 本轮改为「每主题一套调色板 + 仅用 border/背景分层」，彻底移除所有外阴影与内高光阴影。
+// 颜色取自 src/theme/variables.css 各主题面板/正文/副文/主色，浅色主题的 accent
+// 使用加深版本以满足 WCAG AA ≥4.5:1（例如 wechat #07c160 → #037a35）。
+export interface NotifyThemePalette {
+  bg: string; // 不透明底色，同时是对比度计算基准
+  fg: string; // 主文字
+  secondary: string; // 次要文字（内容两行）
+  accent: string; // 标签 / 头像底色
+  border: string; // 唯一的分层描边（取代阴影）
+  avatarFg: string; // 头像文字
+  dark: boolean; // 关闭按钮 hover 配色
+  gradient?: string; // 仅 aura：保留深海靛极光渐变
+}
+
+export const NOTIFY_THEME_PALETTES: Record<string, NotifyThemePalette> = {
+  wechat: { bg: '#ffffff', fg: '#1a1a1a', secondary: '#6b6b6b', accent: '#037a35', border: '#e3e3e3', avatarFg: '#ffffff', dark: false },
+  dark: { bg: '#1a1a1a', fg: '#e6e6e6', secondary: '#a8a8a8', accent: '#6fb0ff', border: '#3a3a3a', avatarFg: '#0b1420', dark: true },
+  minimal: { bg: '#f7f7f7', fg: '#222222', secondary: '#5f5f5f', accent: '#0b6e4f', border: '#dcdcdc', avatarFg: '#ffffff', dark: false },
+  vibrant: { bg: '#ffffff', fg: '#3a2b34', secondary: '#6e5a64', accent: '#b3245d', border: '#ffd9e8', avatarFg: '#ffffff', dark: false },
+  azure: { bg: '#242a38', fg: '#f0f2f7', secondary: '#a3adbf', accent: '#6db2f5', border: '#3a4459', avatarFg: '#0b1420', dark: true },
+  galaxy: { bg: '#2a273b', fg: '#eae6f0', secondary: '#a8a1bc', accent: '#b79cf5', border: '#423b58', avatarFg: '#0b1420', dark: true },
+  pine: { bg: '#232f2d', fg: '#e6edeb', secondary: '#9bb3af', accent: '#5fd0be', border: '#354441', avatarFg: '#0b1420', dark: true },
+  ember: { bg: '#2e2a27', fg: '#f3efeb', secondary: '#b4a99f', accent: '#ff9d5c', border: '#463d36', avatarFg: '#24150c', dark: true },
+  frost: { bg: '#ffffff', fg: '#1e293b', secondary: '#5d6b81', accent: '#1d5fa8', border: '#d1d9e3', avatarFg: '#ffffff', dark: false },
+  rose: { bg: '#34282d', fg: '#f3e9ec', secondary: '#bca4ab', accent: '#f0a4b8', border: '#4b3940', avatarFg: '#241015', dark: true },
+  cyber: { bg: '#1f2b25', fg: '#e4fff2', secondary: '#88b8a3', accent: '#39ff99', border: '#2c3c34', avatarFg: '#0b1420', dark: true },
+  graphite: { bg: '#27292d', fg: '#e5e7eb', secondary: '#9ca3af', accent: '#9fb0c8', border: '#3a3d43', avatarFg: '#0b1420', dark: true },
+  indigo: { bg: '#1d283a', fg: '#e6edf7', secondary: '#8fa3c2', accent: '#7faee8', border: '#31425d', avatarFg: '#0b1420', dark: true },
+  sand: { bg: '#fffcf7', fg: '#3e3228', secondary: '#6e5c48', accent: '#7a4a25', border: '#d9cfc0', avatarFg: '#ffffff', dark: false },
+  aura: {
+    bg: '#0a2634', fg: '#eef7fb', secondary: '#d5e9f0', accent: '#7df0dc', border: 'rgba(160,220,235,.36)',
+    avatarFg: '#06222a', dark: true,
+    gradient: 'linear-gradient(135deg,rgba(8,38,52,.94),rgba(20,36,84,.94))',
+  },
+};
+
+/** 任务书列出的 14 套主题；dark 是应用内真实主题名，minimal 为任务书别名，两者都保留独立调色板。 */
+export const NOTIFY_THEME_NAMES: string[] = Object.keys(NOTIFY_THEME_PALETTES);
 
 // v3.0.1-beta.4：本窗是独立 document（无 React 上下文 → 无 useI18n），
 // 故直接用 translate(lang, key) 取文案；lang 由 settings.lang 镜像而来。
 let curLang: Lang = 'zh';
 const tr = (key: string, vars?: Record<string, string | number>): string => translate(curLang, key, vars);
 
-/** 根据主题名判断是否深色 */
-function isDarkTheme(theme?: string): boolean {
-  return !!theme && DARK_THEMES.has(theme);
+/** 按主题名取调色板；未知/空主题回退微信浅色（与旧版默认一致）。 */
+export function notifyPalette(theme?: string): NotifyThemePalette {
+  return (theme && NOTIFY_THEME_PALETTES[theme]) || NOTIFY_THEME_PALETTES.wechat;
 }
 
-/** 生成主题适配的卡片 CSS（aura 走独立分支，其余按深/浅二值） */
-function cardCSS(theme?: string): string {
-  // 琉璃幻境（v2.3.108）：独立透明窗口不加载 variables.css，故此处硬编码与主界面一致的
-  // 深海靛磨砂卡（Apple Liquid Glass：顶部 1px 镜面高光 inset + saturate 增强）；
-  // 结构（尺寸/起手位移/过渡/子元素）与深/浅分支严格一致，仅换色，
-  // 保证通知卡观感与主界面（含小窗）统一。
-  if (theme === 'aura') {
-    return `
-    .ny-card{position:absolute;right:0;bottom:0;width:${CARD_W}px;height:${CARD_H}px;box-sizing:border-box;
-      background:linear-gradient(135deg,rgba(8,38,52,.94),rgba(20,36,84,.94));
-      backdrop-filter:blur(20px) saturate(1.6);-webkit-backdrop-filter:blur(20px) saturate(1.6);
-      border:1px solid rgba(160,220,235,.24);border-radius:14px;
-      box-shadow:inset 0 1px 0 rgba(220,246,255,.35),0 8px 32px rgba(2,12,28,.45),0 2px 8px rgba(2,12,28,.30);
-      color:#eef7fb;padding:12px 14px 12px 12px;
-      display:flex;flex-direction:row;align-items:center;gap:12px;cursor:pointer;
-      transform:translateX(380px);opacity:0;
-      transition:transform calc(.42s * var(--anim-speed, 1)) cubic-bezier(.22,.61,.36,1),opacity calc(.42s * var(--anim-speed, 1)) linear;}
-    .ny-card.show{transform:translateX(0);opacity:1;}
-    .ny-card.hide{transform:translateX(380px);opacity:0;}
-    .ny-avatar{flex:0 0 auto;width:46px;height:46px;border-radius:50%;
-      background:linear-gradient(135deg,#45e0c8,#3f7fd6);display:flex;align-items:center;justify-content:center;
-      font-size:20px;font-weight:700;color:#06222a;box-shadow:0 2px 8px rgba(2,12,28,.30);}
-    .ny-body{position:relative;flex:1 1 auto;min-width:0;display:flex;flex-direction:column;
-      justify-content:center;gap:3px;}
-    .ny-label{font-size:10px;letter-spacing:.8px;color:#7df0dc;text-transform:uppercase;}
-    .ny-name{font-size:14px;font-weight:600;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#eef7fb;}
-    .ny-content{font-size:12.5px;color:rgba(238,247,251,.82);line-height:1.35;overflow:hidden;
-      display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
-    .ny-close{position:absolute;top:10px;right:10px;width:22px;height:22px;border-radius:50%;
-      background:rgba(255,255,255,.10);color:rgba(238,247,251,.75);font-size:15px;line-height:22px;text-align:center;
-      z-index:3;cursor:pointer;transition:background calc(.15s * var(--anim-speed, 1));}
-    .ny-close::after{content:'';position:absolute;inset:-10px;}
-    .ny-close:hover{background:rgba(255,255,255,.22);}`;
-  }
-  const dark = isDarkTheme(theme);
-  if (dark) {
-    return `
-    .ny-card{position:absolute;right:0;bottom:0;width:${CARD_W}px;height:${CARD_H}px;box-sizing:border-box;
-      background:linear-gradient(135deg,rgba(32,34,42,.95),rgba(20,22,28,.95));
-      backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
-      border:1px solid rgba(255,255,255,.08);border-radius:14px;
-      box-shadow:0 8px 32px rgba(0,0,0,.35),0 2px 8px rgba(0,0,0,.18);
-      color:#eee;padding:12px 14px 12px 12px;
-      display:flex;flex-direction:row;align-items:center;gap:12px;cursor:pointer;
-      transform:translateX(380px);opacity:0;
-      transition:transform calc(.42s * var(--anim-speed, 1)) cubic-bezier(.22,.61,.36,1),opacity calc(.42s * var(--anim-speed, 1)) linear;}
-    .ny-card.show{transform:translateX(0);opacity:1;}
-    .ny-card.hide{transform:translateX(380px);opacity:0;}
-    .ny-avatar{flex:0 0 auto;width:46px;height:46px;border-radius:50%;
-      background:linear-gradient(135deg,#5ad1a8,#3a8fd0);display:flex;align-items:center;justify-content:center;
-      font-size:20px;font-weight:700;color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.25);}
-    .ny-body{position:relative;flex:1 1 auto;min-width:0;display:flex;flex-direction:column;
-      justify-content:center;gap:3px;}
-    .ny-label{font-size:10px;letter-spacing:.8px;color:#6fe3c0;text-transform:uppercase;opacity:.92;}
-    .ny-name{font-size:14px;font-weight:600;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff;}
-    .ny-content{font-size:12.5px;color:rgba(255,255,255,.78);line-height:1.35;overflow:hidden;
-      display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
-    .ny-close{position:absolute;top:10px;right:10px;width:22px;height:22px;border-radius:50%;
-      background:rgba(255,255,255,.10);color:rgba(255,255,255,.7);font-size:15px;line-height:22px;text-align:center;
-      z-index:3;cursor:pointer;transition:background calc(.15s * var(--anim-speed, 1));}
-    .ny-close::after{content:'';position:absolute;inset:-10px;}
-    .ny-close:hover{background:rgba(255,255,255,.22);}`;
-  }
-  // 浅色模式：白色基底 + 柔和灰影，与系统浅色风格协调
+/** 生成主题适配的卡片 CSS：仅靠 border + 背景分层，不使用任何阴影。 */
+export function cardCSS(theme?: string): string {
+  const p = notifyPalette(theme);
+  const surface = p.gradient || p.bg;
+  const blur = p.gradient
+    ? 'backdrop-filter:blur(20px) saturate(1.6);-webkit-backdrop-filter:blur(20px) saturate(1.6);'
+    : 'backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);';
+  const closeBg = p.dark ? 'rgba(255,255,255,.10)' : 'rgba(0,0,0,.06)';
+  const closeHover = p.dark ? 'rgba(255,255,255,.22)' : 'rgba(0,0,0,.14)';
   return `
     .ny-card{position:absolute;right:0;bottom:0;width:${CARD_W}px;height:${CARD_H}px;box-sizing:border-box;
-      background:linear-gradient(135deg,rgba(255,255,255,.97),rgba(248,250,252,.96));
-      backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
-      border:1px solid rgba(0,0,0,.07);border-radius:14px;
-      box-shadow:0 8px 32px rgba(0,0,0,.10),0 2px 8px rgba(0,0,0,.05);
-      color:#1a1a1a;padding:12px 14px 12px 12px;
+      --ny-bg:${p.bg};background:${surface};
+      ${blur}
+      border:1px solid ${p.border};border-radius:14px;
+      color:${p.fg};padding:12px 14px 12px 12px;
       display:flex;flex-direction:row;align-items:center;gap:12px;cursor:pointer;
       transform:translateX(380px);opacity:0;
       transition:transform calc(.42s * var(--anim-speed, 1)) cubic-bezier(.22,.61,.36,1),opacity calc(.42s * var(--anim-speed, 1)) linear;}
     .ny-card.show{transform:translateX(0);opacity:1;}
     .ny-card.hide{transform:translateX(380px);opacity:0;}
     .ny-avatar{flex:0 0 auto;width:46px;height:46px;border-radius:50%;
-      background:linear-gradient(135deg,#5ad1a8,#3a8fd0);display:flex;align-items:center;justify-content:center;
-      font-size:20px;font-weight:700;color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.12);}
+      background:${p.accent};border:1px solid ${p.border};display:flex;align-items:center;justify-content:center;
+      font-size:20px;font-weight:700;color:${p.avatarFg};}
     .ny-body{position:relative;flex:1 1 auto;min-width:0;display:flex;flex-direction:column;
       justify-content:center;gap:3px;}
-    /* v2.3.88 可访问性修正：#07c160 + opacity:.85 在白底上实测仅 2.04:1，远低于 WCAG AA 正文 4.5:1。
-       本轮「朋友圈配图/配视频」标签（朋友圈配图中 / 配图失败 等）就走这里，故一并修正：
-       改用 #037a35 且去掉 opacity 衰减（半透明小字是最常见的对比度陷阱），实测 5.24:1。
-       深色卡片的 #6fe3c0 实测 9.06:1，保持不变。 */
-    .ny-label{font-size:10px;letter-spacing:.8px;color:#037a35;text-transform:uppercase;}
-    .ny-name{font-size:14px;font-weight:600;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#1a1a1a;}
-    .ny-content{font-size:12.5px;color:rgba(0,0,0,.62);line-height:1.35;overflow:hidden;
+    /* v3.0.29：accent 使用各主题加深后的实色（无 opacity 衰减），对比度实测 ≥4.5:1。 */
+    .ny-label{font-size:10px;letter-spacing:.8px;color:${p.accent};text-transform:uppercase;}
+    .ny-name{font-size:14px;font-weight:600;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${p.fg};}
+    .ny-content{font-size:12.5px;color:${p.secondary};line-height:1.35;overflow:hidden;
       display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
     .ny-close{position:absolute;top:10px;right:10px;width:22px;height:22px;border-radius:50%;
-      background:rgba(0,0,0,.06);color:rgba(0,0,0,.45);font-size:15px;line-height:22px;text-align:center;
+      background:${closeBg};color:${p.secondary};font-size:15px;line-height:22px;text-align:center;
       z-index:3;cursor:pointer;transition:background calc(.15s * var(--anim-speed, 1));}
     .ny-close::after{content:'';position:absolute;inset:-10px;}
-    .ny-close:hover{background:rgba(0,0,0,.14);}`;
+    .ny-close:hover{background:${closeHover};}`;
 }
 
 function buildCard(): HTMLElement {

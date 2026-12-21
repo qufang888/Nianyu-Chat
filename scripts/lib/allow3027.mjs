@@ -9,7 +9,7 @@
  */
 import { ALLOWED_3026 } from './allow3026.mjs';
 
-const ALLOWED_3027 = new Set([
+export const ALLOWED_3027 = new Set([
   '+// v3.0.27：生视频参数控件（主窗弹窗 + 图生视频共用）',
   "+import VideoOptionsFields, { DEFAULT_VIDEO_OPTIONS, toVideoGenerateOptions, type VideoOptionsValue } from './VideoOptionsFields';",
   '+  // v3.0.27：本次生视频参数（名称/比例/时长），仅随请求透传，不写入聊天消息',

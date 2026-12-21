@@ -195,10 +195,10 @@ try {
 }
 // v3.0.27 显式继承升级：原「仅允许 v3.0.26 气泡闪动增量」断言升级为
 // 「v3.0.26 增量 + v3.0.27 视频参数 UI 增量」，旧白名单未删除，见 lib/allow3027.mjs。
-const { only3027Diff } = await import(new URL('./lib/allow3027.mjs', import.meta.url).href);
-const diffVerdict3027 = only3027Diff(diff);
-ok('冻结区 + App.tsx 相对新基线仅允许 v3.0.26 气泡闪动 + v3.0.27 视频参数增量（显式升级）', diffVerdict3027.ok,
-  diffVerdict3027.bad.slice(0, 3).join(' | ') || diff.slice(0, 200));
+const { only3029Diff } = await import(new URL('./lib/allow3029.mjs', import.meta.url).href);
+const diffVerdict3029 = only3029Diff(diff);
+ok('冻结区 + App.tsx 相对新基线仅允许 v3.0.26 气泡闪动 + v3.0.27 视频参数 + v3.0.29 工具栏开关态增量（显式升级）', diffVerdict3029.ok,
+  diffVerdict3029.bad.slice(0, 3).join(' | ') || diff.slice(0, 200));
 const app = read('src/App.tsx');
 ok('任务 #1 光标修复仍完整保留',
   /syncNativeCursorHidden/.test(app) && /NATIVE_HIDDEN_CLASS/.test(app) &&

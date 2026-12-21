@@ -30,6 +30,13 @@ export interface ProviderDiagnosisInput {
   detail?: string;
 }
 
+// v3.0.29：未知错误/兜底提示统一追加的求助语（用户可见，zh/en 逐字固定）。
+// 放在原有行动建议下方，避免改变已有 61 条诊断闸门对 what/why 的逐字断言。
+export const AI_HELP_HINT: { zh: string; en: string } = {
+  zh: '如果无法自行解决，建议复制错误详情，并前往 AI 助手（如 ChatGPT、DeepSeek）询问解决方法。',
+  en: 'If you cannot resolve it yourself, copy the error details and ask an AI assistant (such as ChatGPT or DeepSeek) for help.',
+};
+
 export interface ProviderDiagnosis extends DiagnosisResult {
   kind: ProviderErrorKind;
   source: ProviderDiagnosisSource;
@@ -150,8 +157,14 @@ export const DIAGNOSIS_CATALOG: DiagnosisCatalogItem[] = [
     title: { zh: '其他错误', en: 'Other error' },
     what: { zh: '发生了预期之外的错误', en: 'An unexpected error occurred' },
     why: { zh: '错误既不能由状态码归类，也没有匹配到服务商 detail 特征。', en: 'The error could not be classified by status or provider detail.' },
-    action: { zh: '复制完整错误信息，查看错误日志中的 detail；必要时重启应用或导出备份后重装。', en: 'Copy the full error, inspect detail in the error log; restart or export a backup and reinstall if needed.' },
-    recovery: { zh: '取决于具体原因；可先尝试重启与重试。', en: 'Depends on the cause; try restarting and retrying.' },
+    action: {
+      zh: `复制完整错误信息，查看错误日志中的 detail；必要时重启应用或导出备份后重装。\n${AI_HELP_HINT.zh}`,
+      en: `Copy the full error, inspect detail in the error log; restart or export a backup and reinstall if needed.\n${AI_HELP_HINT.en}`,
+    },
+    recovery: {
+      zh: `取决于具体原因；可先尝试重启与重试。\n${AI_HELP_HINT.zh}`,
+      en: `Depends on the cause; try restarting and retrying.\n${AI_HELP_HINT.en}`,
+    },
   },
 ];
 
@@ -182,7 +195,10 @@ const DIAGNOSES: DiagnosisRule[] = [
     solution: { zh: '登录服务商控制台充值或升级套餐。', en: 'Top up or upgrade in the provider dashboard.' } },
   { priority: 1, pattern: /./s,
     cause: { zh: '发生了预期之外的错误。', en: 'An unexpected error occurred.' },
-    solution: { zh: '尝试重启应用；如果问题持续，请导出备份后重新安装。', en: 'Try restarting the app; if it persists, export a backup and reinstall.' } },
+    solution: {
+      zh: `尝试重启应用；如果问题持续，请导出备份后重新安装。\n${AI_HELP_HINT.zh}`,
+      en: `Try restarting the app; if it persists, export a backup and reinstall.\n${AI_HELP_HINT.en}`,
+    } },
 ];
 
 interface DetailRule {

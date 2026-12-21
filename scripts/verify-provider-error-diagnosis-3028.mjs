@@ -17,7 +17,7 @@ const mod = new Module(tsPath);
 mod.filename = tsPath;
 mod.paths = Module._nodeModulePaths(path.dirname(tsPath));
 mod._compile(js, tsPath);
-const { diagnoseProviderError, DIAGNOSIS_CATALOG } = mod.exports;
+const { diagnoseProviderError, diagnoseError, DIAGNOSIS_CATALOG, AI_HELP_HINT } = mod.exports;
 
 let pass = 0;
 let fail = 0;
@@ -86,6 +86,18 @@ for (const name of ['de','es','fr','ja','ko','pt','ru','zh-Hant']) {
   const obj = JSON.parse(fs.readFileSync(path.join(root, `src/i18n/locales/${name}.json`), 'utf8'));
   ok(`${name} all diagnosis keys non-empty`, keys.every((k) => typeof obj[k] === 'string' && obj[k].length > 0));
 }
+
+// v3.0.29：未知错误 / 兜底提示追加 AI 助手求助语（zh/en 逐字）
+const unknownItem = byKind.get('unknown');
+ok('unknown action/recovery 追加求助语（zh）',
+  unknownItem.action.zh.includes(AI_HELP_HINT.zh) && unknownItem.recovery.zh.includes(AI_HELP_HINT.zh));
+ok('unknown action/recovery 追加求助语（en）',
+  unknownItem.action.en.includes(AI_HELP_HINT.en) && unknownItem.recovery.en.includes(AI_HELP_HINT.en));
+const fallback = diagnoseError('some unexpected local problem');
+ok('fallback solution 追加求助语（zh）', fallback.solution.zh.includes(AI_HELP_HINT.zh));
+ok('fallback solution 追加求助语（en）', fallback.solution.en.includes(AI_HELP_HINT.en));
+ok('求助语位于原提示下方', unknownItem.action.zh.indexOf('\n') > 0 &&
+  unknownItem.action.zh.indexOf(AI_HELP_HINT.zh) > unknownItem.action.zh.indexOf('\n'));
 
 // 可证伪开关：关闭 detail 优先时应失败。
 if (process.env.NY_QA_DIAG_BREAK === '1') {
