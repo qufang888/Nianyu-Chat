@@ -72,6 +72,7 @@
     "verify:chat-time": "node scripts/verify-chat-time.mjs",
     "verify:goutou-knowledge": "node scripts/verify-goutou-knowledge.mjs",
     "verify:goutou-workflow": "node scripts/verify-goutou-workflow.mjs",
+    "verify:token-format": "node scripts/verify-token-format.mjs",
     "verify:behavior-model-router": "node scripts/verify-behavior-model-router.mjs",
     "verify:model-field-hints": "node scripts/verify-model-field-hints.mjs"
   },

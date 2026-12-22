@@ -164,7 +164,8 @@ section('G. 冻结文件零改动（git diff 断言；v3.0.26 气泡闪动白名
 // 新白名单为其与视频参数 UI 增量的并集（不静默删旧断言）。
 // v3.0.31 显式继承升级：追加「自动随机事件信号订阅」白名单，旧白名单未删除，见 lib/allow3031.mjs。
 // v3.0.32 显式继承升级：追加「微信式聊天时间显示」精确 diff 行，旧白名单未删除，见 lib/allow3032.mjs。
-const { only3032Diff } = await import(new URL('./lib/allow3032.mjs', import.meta.url).href);
+// v3.0.33 显式继承升级：追加「tokens 三态循环 + 主界面主动消息提示调整」精确 diff 行，旧白名单未删除，见 lib/allow3033.mjs。
+const { only3033Diff } = await import(new URL('./lib/allow3033.mjs', import.meta.url).href);
 const frozen = [
   'src/components/MiniChat.tsx',
   'src/components/ChatWindow.tsx',
@@ -177,8 +178,8 @@ try {
 } catch (e) {
   frozenDiff = String(e?.stdout || e?.message || 'git diff failed');
 }
-const frozenVerdict = only3032Diff(frozenDiff);
-ok('cursor / MiniChat / ChatWindow 冻结文件仅允许 v3.0.26 气泡闪动 + v3.0.27 视频参数 + v3.0.29 工具栏开关态 + v3.0.31 自动随机事件订阅 + v3.0.32 聊天时间显示增量（显式升级）', frozenVerdict.ok,
+const frozenVerdict = only3033Diff(frozenDiff);
+ok('cursor / MiniChat / ChatWindow 冻结文件仅允许 v3.0.26 气泡闪动 + v3.0.27 视频参数 + v3.0.29 工具栏开关态 + v3.0.31 自动随机事件订阅 + v3.0.32 聊天时间显示 + v3.0.33 tokens 三态循环/主动消息提示增量（显式升级）', frozenVerdict.ok,
   frozenVerdict.bad.slice(0, 3).join(' | '));
 
 section('H. 文档口径同步（v2 口令 / v1 跨机仍需密钥）');

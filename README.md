@@ -285,3 +285,9 @@ Action 会自动将代码与标签同步到 Gitee。
 - **Plugins 工具调用链**：受控 HTTP 工具与 MCP tools 合并注入支持 function calling 的模型，复用既有 ≤3 轮 tool_calls 机制；权限、URL 白名单、参数校验、错误分类与执行记录统一收敛。JS 永远不执行。
 - **微信式时间显示**：主窗/小窗共用 `src/utils/chatTime.ts`，阈值可在设置页调整（默认 5 分钟），日期分隔线使用主题变量；时间标签位置与 44px 宽度契约不变。
 - **狗头军师完整插件**：内置 Skill 继续兼容，同时新增专属知识库（导入/索引/按需检索/来源追踪/scope 隔离）、4 个真实工具、多步骤工作流与设置页专属面板。知识库与档案分别落在独立加密文件 `goutou-knowledge.json`、`goutou-profiles.json`。
+
+## v3.0.30 UI 增强（tokens 三态循环 + 主动消息提示）
+
+- **tokens 三态循环**：主界面底部 token 胶囊可点击（或 Tab 聚焦后 Enter/空格）循环「精确数值 → K → M」，格式化纯函数集中在 `src/utils/tokenFormat.ts`；仅内存态，不写设置、不改统计口径。MiniChat 保持原样。
+- **主动消息提示收敛**：主界面移除「已开启 XXX 主动消息」小字，开关 hover 显示全局关 / 当前对话关 / NHPP 智能调度 / 经典定时四态；MiniChat 的开关与倒计时小字完全不变。
+- **闸门**：新增 `npm run verify:token-format`（31 断言 + BREAK 循环反转自证）；冻结区白名单升级至 `allow3033.mjs`，三条既有冻结闸门与 typecheck / build 全绿。

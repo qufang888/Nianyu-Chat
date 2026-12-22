@@ -14,6 +14,8 @@ import { useTheme } from '../theme/ThemeContext';
 import type { ChatListItem, ChatMessage, ChatType, Role, SelfRole, UpdateStatus, WorldBook } from '../types';
 // v3.0.30：微信式聊天时间显示统一纯函数（阈值集中、位置/视觉不变）
 import { chatTimeThresholdMs, computeDateSeparators, formatClock, formatDateSeparatorParts, shouldShowTime } from '../utils/chatTime';
+// v3.0.33：主界面 tokens 三态循环（纯函数；小窗保持现状不接入）
+import { formatTokenBar, nextTokenMode, type TokenDisplayMode } from '../utils/tokenFormat';
 // v3.0.27：生视频参数控件（主窗弹窗 + 图生视频共用）
 import VideoOptionsFields, { DEFAULT_VIDEO_OPTIONS, toVideoGenerateOptions, type VideoOptionsValue } from './VideoOptionsFields';
 
@@ -250,6 +252,9 @@ export const ChatWindow: React.FC<{
   const [bondOpen, setBondOpen] = useState(false);
 
   const [globalTokens, setGlobalTokens] = useState(0);
+
+  // v3.0.33：tokens 显示单位（点击 token-bar 循环：精确 → K → M；仅内存态，不持久化）
+  const [tokenDisplayMode, setTokenDisplayMode] = useState<TokenDisplayMode>('exact');
 
   // 请求限速（QPS）预排队：超限时输入框保留文本、显示倒计时、可取消，倒计时结束自动发送
 
@@ -635,7 +640,7 @@ export const ChatWindow: React.FC<{
 
   const [replyToMemory, setReplyToMemory] = useState(true);
 
-  const [idleCountdown, setIdleCountdown] = useState(0); // 主动消息触发倒计时（秒）
+  const [, setIdleCountdown] = useState(0); // v3.0.33：主界面不再展示倒计时小字，仅保留写入以维持既有心跳逻辑
 
   const [nhppActive, setNhppActive] = useState(false); // NHPP 引擎接管时，经典主动消息开关置灰不可拨动
 
@@ -4893,6 +4898,15 @@ export const ChatWindow: React.FC<{
 
   const totalTokens = messages.reduce((s, m) => s + (m.token_used || 0), 0);
 
+  // v3.0.33：主动消息开关 hover 提示——全局关 / 本对话关 / NHPP / 经典 四态（小窗保持原样）
+  const idleToggleTitle = appSettings?.idleEnabled === false
+    ? t('chat.idleReplyHoverGlobalOff')
+    : !idleReplyOn
+      ? t('chat.idleReplyHoverOff')
+      : nhppActive
+        ? t('chat.idleReplyHoverOnNhpp')
+        : t('chat.idleReplyHoverOnLegacy');
+
   // 是否处于「对方正在回复」状态：发送中，或仍有流式占位气泡在飞
 
   const replying = sending || Object.keys(streamingMsgs).length > 0;
@@ -5116,7 +5130,7 @@ export const ChatWindow: React.FC<{
 
             className={`idle-toggle${idleReplyOn ? ' on' : ''}`}
 
-            title={t('chat.idleReplyTip')}
+            title={idleToggleTitle}
 
             onClick={async () => {
 
@@ -5146,34 +5160,10 @@ export const ChatWindow: React.FC<{
 
           </button>
 
-          {/* v2.3.26：右侧小字显示当前开启的主动消息机制；经典机制下附带倒计时 */}
-
-          {idleReplyOn && (
-
-            <span
-
-              className="idle-countdown"
-
-              title={nhppActive ? t('chat.idleReplyNhpp') : t('chat.idleCountdownTip')}
-
-            >
-
-              {nhppActive
-
-                ? t('chat.idleReplyNhppShort')
-
-                : idleCountdown > 0
-
-                  ? `${t('chat.idleReplyLegacyShort')} · ${idleCountdown >= 60 ? `${Math.floor(idleCountdown / 60)}m${idleCountdown % 60}s` : `${idleCountdown}s`}`
-
-                  : t('chat.idleReplyLegacyShort')}
-
-            </span>
-
-          )}
+          {/* v3.0.33：主界面不再显示「已开启 XXX 主动消息」小字；开关态改由上方 hover title 呈现（小窗保留原样） */}
 
           {/* v2.3.93：等待回复提示 + 「我不回复」按钮。
-              位置紧邻倒计时小字（同一区域、同一视觉语言）；仅在主进程确认处于等待态时出现。
+              位置紧邻主动消息开关（同一区域、同一视觉语言）；仅在主进程确认处于等待态时出现。
               点「我不回复」= 按「已经回复过了」处理：解除等待，下一条主动消息重新计满一个间隔。 */}
 
           {awaitingReply && (
@@ -5845,10 +5835,20 @@ export const ChatWindow: React.FC<{
 
           )}
 
-          <div className="token-bar">
-
-            {t('chat.tokenBar', { total: totalTokens, global: globalTokens })}
-
+          <div
+            className="token-bar"
+            role="button"
+            tabIndex={0}
+            title={t('chat.tokenBarHoverTip')}
+            onClick={() => setTokenDisplayMode((m) => nextTokenMode(m))}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setTokenDisplayMode((m) => nextTokenMode(m));
+              }
+            }}
+          >
+            {formatTokenBar(totalTokens, globalTokens, tokenDisplayMode, t)}
           </div>
 
         </div>

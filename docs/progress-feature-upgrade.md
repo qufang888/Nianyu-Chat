@@ -46,3 +46,12 @@
 - 变更日志：2026-12-22 完成三任务实现与局部验证；待 QA 全量验收与提交。
 
 - 2026-12-22 00:56 三任务+狗头军师专项全部完成，QA 223/223 PASS，已推送 GitHub 并回读验证。
+
+## 追加 · 两个 UI 增强（v3.0.30 段内追加，版本号不变）
+> 用户 2026-12-22 追加。基线 commit `9503947`（v3.0.30 发版提交）。范围：主界面 tokens 显示三态循环 + 主动消息 hover 提示；小窗（MiniChat）零改动。
+
+- **功能 1 · tokens 三态循环**：新建零依赖纯函数 `src/utils/tokenFormat.ts`（`nextTokenMode` / `formatTokenCount` / `formatTokenBar`）；`ChatWindow.tsx` 的 `.token-bar` 改为可点击/键盘可达，本地 `useState<TokenDisplayMode>` 内存态循环，复用 `chat.tokenBar` 占位符不新增 token 文案键；CSS 仅加主题变量派生的 cursor/hover。
+- **功能 2 · 主动消息 hover 提示**：`ChatWindow.tsx` 删除 `.idle-countdown` 小字 span，开关 `title` 改为四态动态文案（全局关 / 本对话关 / NHPP / 经典），状态取自 `appSettings.idleEnabled`、`idleReplyOn`、`nhppActive`；5 个新 i18n 键同步 zh/en + 8 locale 共 10 处。
+- **闸门**：新增 `scripts/verify-token-format.mjs`（31/0，A–G 七组 + BREAK 循环反转 3 红）；冻结区白名单升级 `scripts/lib/allow3033.mjs`（旧五批并集 + 本版 64 条精确 diff 行），三闸门改引用；基线 47/0、46/0、43/0、11/0、37/0 不回归；i18n 22/0、2/0、55/0；typecheck 与 build 全绿。
+- **红线**：光标链路 / 时间逻辑 / fuzzySearch / flash 零改动；MiniChat 与 App diff=0；`git diff --check` 干净；不 push、不改版本号、不打 tag（由主理人执行）。
+- 状态：✅ 实现与自验完成，待 QA 独立验收。

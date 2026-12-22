@@ -654,6 +654,16 @@ input[type='range']::-moz-range-thumb {
   padding: 2px 10px;
   border: 1px solid var(--color-primary);
   border-radius: 20px;
+  /* v3.0.33：点击切换精确 / K / M；hover 反馈只由主题变量派生，保持 WCAG AA */
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 150ms ease, box-shadow 150ms ease;
+}
+.token-bar:hover,
+.token-bar:focus-visible {
+  background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 24%, transparent);
+  outline: none;
 }
 
 /* 消息区 */
