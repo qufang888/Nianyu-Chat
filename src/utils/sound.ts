@@ -118,16 +118,16 @@ async function getSettings(): Promise<SoundSettings> {
       volume: Math.max(0, Math.min(1, s.sound?.volume ?? 0.7)),
       custom: { ...defaultCustom(), ...(s.sound?.custom || {}) },
       silent: s.silent === true,
-      theme: isSoundTheme(s.sound?.theme) ? (s.sound?.theme as SoundTheme) : 'default',
+      theme: isSoundTheme(s.sound?.theme) ? (s.sound?.theme as SoundTheme) : 'user',
     };
   } catch {
-    cached = { enabled: true, volume: 0.7, custom: defaultCustom(), silent: false, theme: 'default' };
+    cached = { enabled: true, volume: 0.7, custom: defaultCustom(), silent: false, theme: 'user' };
   }
   cacheAt = now;
   return cached;
 }
 
-/** 主题 id 合法性校验（老 settings / 脏数据一律回退 'default'） */
+/** 主题 id 合法性校验（老 settings / 脏数据一律回退出厂主题 'user'） */
 function isSoundTheme(v: unknown): v is SoundTheme {
   return typeof v === 'string' && (SOUND_THEMES as string[]).includes(v);
 }

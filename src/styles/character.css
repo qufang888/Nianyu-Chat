@@ -293,23 +293,21 @@ body {
   }
 }
 
-/* 毛玻璃开启：浮层底色转深，文字同步转亮。
-   与主界面 index.css 的 [data-glass='on'] 可读性约定一致，避免浅色主题下深底深字。 */
+/* 毛玻璃开启：浮层底色跟随主题 panel 令牌（92% 不透明保证可读），文字与边框跟随主题文本令牌。
+   刻意不覆写 --color-primary —— aura 主题的 --aura-accent 链条依赖它。 */
 [data-glass='on'] .dc-bubble,
 [data-glass='on'] .dc-menu,
 [data-glass='on'] .dc-name {
-  background: rgba(18, 16, 38, 0.92);
-  border-color: rgba(255, 255, 255, 0.18);
-  color: #eef1f7;
-  --color-text: #eef1f7;
-  --color-text-secondary: #c2c9d6;
-  --color-hover: rgba(255, 255, 255, 0.08);
-  --color-border: rgba(255, 255, 255, 0.18);
-  --color-primary: #9fd0ff;
+  background: color-mix(in srgb, var(--color-panel) 92%, #121026);
+  color: var(--color-text);
+  border-color: color-mix(in srgb, var(--color-text) 18%, transparent);
+  --color-text-secondary: color-mix(in srgb, var(--color-text) 78%, transparent);
+  --color-hover: color-mix(in srgb, var(--color-text) 8%, transparent);
+  --color-border: color-mix(in srgb, var(--color-text) 18%, transparent);
 }
 [data-glass='on'] .dc-bubble-tail {
-  background: rgba(18, 16, 38, 0.92);
-  border-color: rgba(255, 255, 255, 0.18);
+  background: color-mix(in srgb, var(--color-panel) 92%, #121026);
+  border-color: color-mix(in srgb, var(--color-text) 18%, transparent);
 }
 
 /* 动效三档开关：角色窗不加载 index.css 的 .anim-off，这里用同一约定兜底。

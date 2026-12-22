@@ -358,6 +358,15 @@ export const CharacterCollection: React.FC<CharacterCollectionProps> = ({ stageR
     return t('characters.kindVrm');
   };
 
+  // v3.0.33：按入口扩展名标注真实能力（纯元数据，不引入任何新解析器 / 脚本执行）。
+  const capabilityNote = (c: DesktopCharacter): string => {
+    const rel = c.entry || c.files?.[0] || '';
+    const ext = rel.split(/[\\/]/).pop()?.split('.').pop()?.toLowerCase() || '';
+    if (ext === 'gif' || ext === 'apng') return t('characters.capAnimated');
+    if (ext === 'svg') return t('characters.capSvg');
+    return '';
+  };
+
   return (
     <div className="main-pane dc-coll">
       <div className="dc-coll-head">
@@ -425,6 +434,7 @@ export const CharacterCollection: React.FC<CharacterCollectionProps> = ({ stageR
             const displayMax = rateDisplay.max;
             // v3.0.8：幅度按角色持久化，缺省 1；占位/图片角色也显示（导入 3D 后行为一致）。
             const motionAmp = normalizeMotionAmplitude(c.motionAmplitude);
+            const capNote = capabilityNote(c);
             return (
               <div className={`dc-coll-card${isActive ? ' active' : ''}`} key={c.id}>
                 <div className="dc-coll-preview">
@@ -458,6 +468,7 @@ export const CharacterCollection: React.FC<CharacterCollectionProps> = ({ stageR
                     value={c.name}
                     onChange={(e) => void patchCharacter(c.id, { name: e.target.value })}
                   />
+                  {capNote && <div className="dc-coll-rate-hint">{capNote}</div>}
                   <div className="dc-coll-toggles">
                     <label>
                       <input

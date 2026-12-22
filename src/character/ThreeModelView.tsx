@@ -24,6 +24,8 @@ interface Props {
   eyeY?: number;
   /** v3.0.8：角色级待机动作幅度倍率 0~1，缺省 1 */
   motionAmplitude?: number;
+  /** GLB 待机动画裁剪名：精确命中 clip.name 时优先播放，否则走内置正则/最长兜底 */
+  idleClip?: string;
   /** v3.0.8：character 分组 && animCharacterIdle 的合取结果 */
   motionEnabled?: boolean;
   /** v3.0.8：character 分组 && animCharacterGaze 的合取结果 */
@@ -172,6 +174,7 @@ export const ThreeModelView: React.FC<Props> = ({
   eyeX = 0,
   eyeY = 0,
   motionAmplitude = 1,
+  idleClip,
   motionEnabled = true,
   gazeEnabled = true,
   gestureHold = false,
@@ -711,9 +714,11 @@ export const ThreeModelView: React.FC<Props> = ({
             const clips: any[] = gltf.animations;
             // 用单词边界避免 "standard" 误命中 "stand"；兼容日文模型常见命名。
             const prefers = /(?:^|[_/\s-])(idle|loop|breath|stand|taiki|待機|アイドル)(?:[_/\s-]|$)/i;
+            // v3.0.33：角色显式指定的 idleClip 精确命中时优先，命中失败静默沿用既有兜底。
+            const explicit = idleClip ? clips.find((c: any) => c?.name === idleClip) : null;
             const named = clips.find((c: any) => prefers.test(c?.name || ''));
             const longest = clips.reduce((a: any, b: any) => ((b?.duration || 0) > (a?.duration || 0) ? b : a), clips[0]);
-            const chosen = named || longest;
+            const chosen = explicit || named || longest;
             mixer = new THREE.AnimationMixer(root);
             mixer.clipAction(chosen).play();
           }
@@ -727,7 +732,7 @@ export const ThreeModelView: React.FC<Props> = ({
     return cleanup;
     // onError 每次渲染都是新函数，不放进依赖，避免重建 WebGL 场景
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url, kind]);
+  }, [url, kind, idleClip]);
 
   /**
    * v3.0.3/v3.0.6：舞台缩放或桌宠分辨率倍率变化时**不重建** WebGL 场景，只做两件事：

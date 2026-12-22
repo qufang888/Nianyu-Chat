@@ -120,7 +120,7 @@ section('B. sound.ts：解析优先级 = 角色自定义 > 用户自定义 > 主
   // 试听：主题包直播（绕过自定义）+ 普通试听支持主题参数
   check('previewThemeSound 存在（主题选择器试听，直播主题包文件）', /export async function previewThemeSound\(/.test(soundCode));
   check('previewSound 支持 theme 参数（第三参）', /export async function previewSound\(\s*type: SoundType,\s*characterSound\?: string \| null,\s*theme\?: SoundTheme\s*\)/.test(soundCode));
-  check('getSettings 读取并校验 theme（脏数据回退 default）', /theme: isSoundTheme\(s\.sound\?\.theme\)/.test(soundCode));
+  check('getSettings 读取并校验 theme（脏数据回退出厂主题 user）', /theme: isSoundTheme\(s\.sound\?\.theme\)/.test(soundCode));
 
   // F. nodeBanner 不进主题系统（既有约定）
   check('nodeBanner 仍走根目录内置文件（不进主题系统）', /const NODE_BANNER_SOUND = 'sounds\/nodeBanner\.wav';/.test(soundCode));
@@ -157,7 +157,7 @@ section('D. types.ts：sound.theme 字段与出厂值');
 {
   check('AppSettings.sound 增加 theme 字段（7 成员可选，V3 起含 user）',
     /theme\?: 'default' \| 'aurora' \| 'crystal' \| 'wood' \| 'bubble' \| 'chime' \| 'user';/.test(typesCode));
-  check('DEFAULT_SETTINGS.sound.theme 出厂为 default', /sound: \{\s*enabled: true,\s*volume: 0\.7,\s*theme: 'default',/.test(typesCode));
+  check('DEFAULT_SETTINGS.sound.theme 出厂为 user（轻吟）', /sound: \{\s*enabled: true,\s*volume: 0\.7,\s*theme: 'user',/.test(typesCode));
 }
 
 // ---------- E. i18n 9 键 10 处 ----------

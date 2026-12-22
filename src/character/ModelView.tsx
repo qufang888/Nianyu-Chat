@@ -106,6 +106,7 @@ export const ModelView: React.FC<Props> = ({
         eyeX={eyeX}
         eyeY={eyeY}
         motionAmplitude={motionAmplitude ?? character.motionAmplitude ?? 1}
+        idleClip={character.idleClip}
         motionEnabled={motionEnabled}
         gazeEnabled={gazeEnabled}
         gestureHold={gestureHold}

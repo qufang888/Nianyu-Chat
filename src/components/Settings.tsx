@@ -736,6 +736,15 @@ export const Settings: React.FC<{
   const [searchQ, setSearchQ] = useState('');
   const [showSuggest, setShowSuggest] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  // v3.0.33：onBlur 的 150ms 延迟关闭必须可取消 —— 历史上点击「最近搜索」项时，
+  // 面板切换期间的短暂失焦会让这条迟到的定时器把刚弹出的候选面板关掉（表现为「跳出来又缩回」）。
+  const searchBlurTimerRef = useRef<number | null>(null);
+  const cancelSearchBlur = () => {
+    if (searchBlurTimerRef.current !== null) {
+      window.clearTimeout(searchBlurTimerRef.current);
+      searchBlurTimerRef.current = null;
+    }
+  };
   // v3.0.31：搜索历史。聚焦且查询为空时显示最近 5 条 + 详情；有输入时切换为候选态。
   const [searchHistory, setSearchHistory] = useState<string[]>(() => loadHistory());
   const [historyDetail, setHistoryDetail] = useState(false);
@@ -1827,14 +1836,18 @@ export const Settings: React.FC<{
                   setShowSuggest(true);
                 }}
                 onFocus={() => {
+                  cancelSearchBlur();
                   setShowSuggest(true);
                   setHistoryDetail(false);
                   setSearchHistory(loadHistory());
                 }}
-                onBlur={() => window.setTimeout(() => {
-                  setShowSuggest(false);
-                  setHistoryDetail(false);
-                }, 150)}
+                onBlur={() => {
+                  searchBlurTimerRef.current = window.setTimeout(() => {
+                    searchBlurTimerRef.current = null;
+                    setShowSuggest(false);
+                    setHistoryDetail(false);
+                  }, 150);
+                }}
               />
               {/* v3.0.31：空查询聚焦 = 历史态（最近 5 条 + 详情）；有输入 = SearchSuggest 候选态 */}
               {showSuggest && !searchQ.trim() && (
@@ -1854,6 +1867,7 @@ export const Settings: React.FC<{
                       className="search-suggest-item"
                       onMouseDown={(e) => {
                         e.preventDefault();
+                        cancelSearchBlur();
                         setSearchQ(term);
                         setSearchHistory(pushHistory(term));
                         setHistoryDetail(false);
@@ -5577,7 +5591,7 @@ export const Settings: React.FC<{
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {SOUND_THEMES.map((th: SoundTheme) => {
-                const active = (sound.theme || 'default') === th;
+                const active = (sound.theme || 'user') === th;
                 return (
                   <span key={th} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                     <button
@@ -5622,7 +5636,7 @@ export const Settings: React.FC<{
                 <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 8 }}>
                   {/* v2.3.111：无自定义文件时显示当前主题名（而非笼统的「内置默认」），
                       让用户明确知道这行音效正跟随哪套主题 */}
-                  {t('settings.soundCurrent')}：{customVal ? customVal : t(SOUND_THEME_LABEL_KEYS[sound.theme || 'default'])}
+                  {t('settings.soundCurrent')}：{customVal ? customVal : t(SOUND_THEME_LABEL_KEYS[sound.theme || 'user'])}
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <button className="btn-ghost" onClick={() => pickSound(row.type)}>

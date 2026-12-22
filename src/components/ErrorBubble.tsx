@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../ipc';
 import { useI18n } from '../i18n/I18nContext';
+import { playSoundSync } from '../utils/sound';
 
 interface ModelErrorItem {
   id: string;
@@ -39,6 +40,7 @@ const ErrorBubble: React.FC = () => {
   useEffect(() => {
     const off = api.onModelError?.((data) => {
       const id = `err_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
+      playSoundSync('error');
       setItems((prev) => [
         ...prev,
         {

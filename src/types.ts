@@ -767,6 +767,11 @@ export interface DesktopCharacter {
   files: string[];
   /** 入口文件（相对 <数据目录>/characters/<id>/ 的路径）：Live2D 的 model3.json、3D 的模型文件、图片的 png */
   entry?: string;
+  /**
+   * GLB 待机动画裁剪名（可选）：精确命中 gltf.animations 中某个 clip.name 时优先播放它；
+   * 未设置或命中失败则沿用内置的 idle/loop 正则 + 最长裁剪兜底。
+   */
+  idleClip?: string;
   /** 预览图（相对路径 / dataURL；空则用原创占位绘制） */
   preview?: string;
   /** 绑定的对话；null/undefined = 未绑定（左键不跳转，右键菜单仍可用） */
@@ -1745,7 +1750,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sound: {
     enabled: true,
     volume: 0.7,
-    theme: 'default',
+    theme: 'user',
     custom: {
       error: null,
       click: null,
