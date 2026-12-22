@@ -7,7 +7,7 @@ import { THEMES } from './Settings';
 import { ModelEditor } from './ModelEditor';
 import { SelfRoleEditor } from './SelfRoleEditor';
 import { type ParsedCharacter } from '../utils/characterCard';
-import { compareVersions } from '../utils/versionCompare';
+import { backupBus } from '../utils/backupBus';
 import { useToast, ToastView } from './Toast';
 
 const TOTAL = 5;
@@ -47,7 +47,8 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
   const { settings, setTheme: applyTheme } = useTheme();
 
   const [step, setStep] = useState(1);
-  const [theme, setTheme] = useState<ThemeName>(settings?.theme || 'wechat');
+  const [theme, setTheme] = useState<ThemeName>(settings?.theme || 'galaxy');
+  const [convertedPath, setConvertedPath] = useState<string>('');
   const [models, setModels] = useState<ModelConfig[]>(settings?.models || []);
   const [worldBook, setWorldBook] = useState<string>(settings?.worldBook || '');
   const [selfRoles, setSelfRoles] = useState<SelfRole[]>(settings?.selfRoles || []);
@@ -122,29 +123,28 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
 
   // 从备份恢复：选择备份 zip 后由主进程还原数据并重启（还原后备份中的 firstRunDone 为真，自动跳过向导）
   // v2.3.48：恢复前读取备份包内版本清单，备份由更高版本创建时先弹窗确认
-  const restoreFromBackup = async () => {
-    const zip = await api.pickRestoreFile();
-    if (!zip) return;
+  const restoreFromBackup = async (): Promise<void> => {
+    const file = await api.pickRestoreFile();
+    if (!file) return;
+    // 统一交给挂在 main.tsx 顶层的 BackupRestoreHost：v2 弹口令、旧 ZIP 真解析转换、v1 走原通道。
+    backupBus.requestRestore({ path: file, source: 'settings' });
+  };
+
+  /** 旧 ZIP → 新版备份：独立新文件 + 一次性口令弹窗 + 迁移报告，原文件不动。 */
+  const convertLegacy = async (): Promise<void> => {
+    const file = await api.pickRestoreFile();
+    if (!file) return;
     try {
-      const bv = await api.peekBackupVersion(zip);
-      const cur = (await api.updateStatus()).currentVersion;
-      if (bv && cur && compareVersions(bv, cur) > 0) {
-        if (
-          !(await api.showConfirm!(
-            t('settings.backupVersionWarn', { backup: bv, current: cur }),
-            t('settings.backupVersionWarnTitle')
-          ))
-        ) {
-          return;
-        }
-      }
-    } catch {
-      // 版本探测失败不阻断恢复流程（旧备份无清单属正常情况）
-    }
-    try {
-      await api.restoreBackup(zip);
+      const result = await api.convertLegacyToV2(file);
+      setConvertedPath(result.path);
+      backupBus.showCreated(result);
+      const skipped = result.report.skipped.length;
+      showToast(
+        t('settings.legacyConvertDone', { path: result.path, n: skipped }),
+        { error: false }
+      );
     } catch (e: any) {
-      showToast(t('onboarding.restoreFailed', { err: e?.message || String(e) }), { error: true });
+      showToast(t('settings.legacyConvertFailed', { err: e?.message || String(e) }), { error: true });
     }
   };
 
@@ -245,7 +245,7 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
                       </button>
                       <button
                         className="btn-ghost"
-                        style={{ padding: '3px 10px', fontSize: 12, color: '#e06c75' }}
+                        style={{ padding: '3px 10px', fontSize: 12, color: 'var(--color-danger-solid)' }}
                         onClick={() => onModelDelete(m.id)}
                       >
                         {t('common.delete')}
@@ -254,7 +254,7 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
                   </div>
                 ))}
                 {models.length === 0 && (
-                  <div style={{ color: '#e06c75', fontSize: 13 }}>{t('onboarding.modelRequired')}</div>
+                  <div style={{ color: 'var(--color-danger-solid)', fontSize: 13 }}>{t('onboarding.modelRequired')}</div>
                 )}
               </div>
               <button
@@ -342,7 +342,7 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
                           style={{
                             fontSize: 10,
                             fontWeight: 600,
-                            color: '#fff',
+                            color: 'var(--color-primary-text)',
                             background: 'var(--color-primary)',
                             borderRadius: 8,
                             padding: '1px 7px',
@@ -385,8 +385,9 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
           )}
         </div>
 
-        {/* 底部操作栏 */}
+        {/* 底部操作栏（v3.0.31：挂 ob-modal-foot 让主题色过渡与弹窗其余部分同节奏） */}
         <div
+          className="ob-modal-foot"
           style={{
             display: 'flex',
             justifyContent: 'space-between',
@@ -396,10 +397,22 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
             flexShrink: 0,
           }}
         >
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-            <button className="btn-ghost" onClick={restoreFromBackup} title={t('onboarding.restoreBackupDesc')}>
-              📦 {t('onboarding.restoreBackup')}
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <button className="btn-ghost" onClick={restoreFromBackup} title={t('settings.backupFormatGuide')}>
+              📦 {t('settings.backupImportV2Btn')}
             </button>
+            <button className="btn-ghost" onClick={convertLegacy} title={t('settings.legacyConvertDesc')}>
+              🔁 {t('settings.legacyConvertBtn')}
+            </button>
+            {convertedPath && (
+              <button
+                className="btn-ghost"
+                onClick={() => backupBus.requestRestore({ path: convertedPath, source: 'settings' })}
+                title={t('settings.backupFormatGuide')}
+              >
+                ✅ {t('settings.backupConvertImport')}
+              </button>
+            )}
             {step > 1 && (
               <button className="btn-ghost" onClick={() => setStep((s) => Math.max(1, s - 1))}>
                 {t('onboarding.back')}

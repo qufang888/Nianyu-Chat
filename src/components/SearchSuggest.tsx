@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from 'react-dom';
 import { useRetract } from '../hooks/useRetract';
 import { useI18n } from '../i18n/I18nContext';
+import SuggestMore from './SuggestMore';
 import { MAX_SUGGESTIONS, highlightParts, rankCandidates, type Searchable } from '../utils/fuzzySearch';
 
 /**
@@ -26,8 +27,7 @@ import { MAX_SUGGESTIONS, highlightParts, rankCandidates, type Searchable } from
 const ITEM_HEIGHT = 34;
 /** 面板上下内边距合计（px），须与 index.css `.search-suggest` 的 padding 一致 */
 const PANEL_PADDING = 8;
-/** 实际渲染的候选上限 = max * 该倍数：既保证「可见 5 行」，又让滚动条能翻到更多 */
-const RENDER_FACTOR = 6;
+/** v3.0.31：默认渲染行数 = max（5）；超过部分由「展开全部候选项（还有 N 个）」显式展开。 */
 
 export interface SearchSuggestProps<T> {
   /** 是否展开（一般由「输入框有焦点 + 有查询词」驱动） */
@@ -72,6 +72,8 @@ export function SearchSuggest<T>({
 }: SearchSuggestProps<T>) {
   const { t } = useI18n();
   const [active, setActive] = useState(0);
+  /** v3.0.31：默认只显示 visible 行，用户点「展开全部候选项（还有 N 个）」后显示全部（滚动）。 */
+  const [expanded, setExpanded] = useState(false);
   const [rect, setRect] = useState<{ top: number; left: number; width: number; below: boolean }>({
     top: 0, left: 0, width: 0, below: true,
   });
@@ -95,10 +97,11 @@ export function SearchSuggest<T>({
     [query, items]
   );
   const total = ranked.length;
-  // 「最多展示 5 个」= 可见窗口 5 行；为了滚动条能翻到其余候选，实际渲染更多
+  // v3.0.31 统一规则：≤5 条按实际条数渲染（零空白占位）；>5 默认只渲染 5 条，
+  // 展开后渲染全部（容器 overflow-y:auto 可滚动）。排序仍完全由 rankCandidates 决定。
   const shown = useMemo(
-    () => ranked.slice(0, Math.max(max, 1) * RENDER_FACTOR).map((r) => r.item),
-    [ranked, max]
+    () => (expanded ? ranked.map((r) => r.item) : ranked.slice(0, Math.max(max, 1)).map((r) => r.item)),
+    [ranked, max, expanded]
   );
 
   // 关闭时先播缩入动画再卸载（与 SelectMenu / ComboBox 同一模式）
@@ -108,11 +111,13 @@ export function SearchSuggest<T>({
     const el = anchorRef?.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
-    const estH = Math.min(Math.max(shown.length, 1), max) * ITEM_HEIGHT + PANEL_PADDING;
+    const estH = expanded
+      ? Math.min(window.innerHeight * 0.7, Math.max(shown.length, 1) * ITEM_HEIGHT + PANEL_PADDING)
+      : Math.min(Math.max(shown.length, 1), max) * ITEM_HEIGHT + PANEL_PADDING;
     // 下方空间足够则向下展开，否则向上
     const below = r.bottom + estH <= window.innerHeight || r.top > window.innerHeight - r.bottom;
     setRect({ top: r.bottom, left: r.left, width: r.width, below });
-  }, [anchorRef, shown.length, max]);
+  }, [anchorRef, shown.length, max, expanded]);
 
   // 展开时定位；锚点失焦（如 Tab 走到别的输入框）也要收起，
 // 否则面板会「开着但看不见输入焦点在哪」，此时 Enter 仍会被本组件抢走
@@ -126,8 +131,8 @@ export function SearchSuggest<T>({
     return () => el.removeEventListener('blur', onBlur);
   }, [shouldShow, anchorRef, reposition]);
 
-  // 查询词变化 → 高亮回到首项
-  useEffect(() => { setActive(0); }, [query]);
+  // 查询词变化 → 高亮回到首项并收起展开态（避免上一次的 30 行残留）
+  useEffect(() => { setActive(0); setExpanded(false); }, [query]);
 
   // 点击面板外关闭 + 滚动/缩放重定位
   useEffect(() => {
@@ -224,8 +229,10 @@ export function SearchSuggest<T>({
       role="listbox"
       aria-label={t('search.title')}
       style={{
-        // 「最多展示 5 个」：面板高度锁定为 max 行，多余候选靠滚动条查看
-        maxHeight: Math.max(max, 1) * ITEM_HEIGHT + PANEL_PADDING,
+        // v3.0.31：默认高度 = 实际行数×行高（≤5，零空白）；展开后上限 70vh 并可滚动
+        maxHeight: expanded
+          ? '70vh'
+          : Math.min(Math.max(shown.length, 1), max) * ITEM_HEIGHT + PANEL_PADDING,
         ...(panelUi.shown
           ? panelUi.shown.below
             ? { top: panelUi.shown.top + 2, left: panelUi.shown.left, width: panelUi.shown.width }
@@ -235,11 +242,13 @@ export function SearchSuggest<T>({
     >
       {rows}
       {emptyNode}
-      {total > shown.length && (
-        <div className="search-suggest-foot" aria-hidden>
-          {t('search.moreItems', { n: total - shown.length })}
-        </div>
-      )}
+      {/* v3.0.31：候选 >5 才显示入口，文案明确剩余数量；展开后显示收起。 */}
+      <SuggestMore
+        total={total}
+        visible={Math.max(max, 1)}
+        expanded={expanded}
+        onToggle={() => setExpanded((v) => !v)}
+      />
     </div>,
     document.body
   );

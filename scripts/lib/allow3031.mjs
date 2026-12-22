@@ -18,6 +18,9 @@ export const ALLOWED_3031 = new Set([
   '+      if (eventStateRef.current || eventLoadingRef.current) return;',
   '+      void triggerEvent();',
   '+      offAutoEvent();',
+  // v3.0.31 T03：小窗默认主题兜底 'wechat' → 'galaxy'（唯一允许的小窗增量）
+  "-      document.documentElement.setAttribute('data-theme', settings.theme || 'wechat');",
+  "+      document.documentElement.setAttribute('data-theme', settings.theme || 'galaxy');",
 ]);
 
 /** 判断 diff 是否只含 v3.0.26 + v3.0.27 + v3.0.29 + v3.0.31 四批已评审增量。 */

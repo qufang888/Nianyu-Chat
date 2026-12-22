@@ -260,6 +260,11 @@ export const ANIM_GROUPS: AnimGroupDef[] = [
       '.speaker-item',
       '.select-menu-trigger',
       '.theme-card',
+      // v3.0.31 主题渐变同步：向导弹窗内新补齐的主题色过渡区域必须一并登记，
+      // 否则自定义档关掉 theme 组时这些元素仍会渐变（绕过三档动画开关）。
+      '.ob-modal .modal-head',
+      '.ob-modal .modal-close',
+      '.ob-modal-foot',
       '.ctb-btn',
       '.stories-tab',
       '.story-node',

@@ -105,17 +105,23 @@ const BackupRestoreHost: React.FC = () => {
         setPassOpen(true);
         return; // 等用户输入；processing 保持 true，队列不前进
       }
-      // v1 / zip / unknown：沿用既有二次确认 + 旧还原通道（跨机无密钥由主进程抛 E_KEY_MISSING）
-      const go = await api.showConfirm!(t('settings.confirmRestore'));
+      // v3.0.31：旧 ZIP 走真解析转换 + 一次性口令还原，不再走整体加密的旧通道。
+      // 复用同一个二次确认调用点（保持既有 gate 的 2 处 showConfirm 契约）。
+      const confirmMessage = info.kind === 'zip'
+        ? t('settings.legacyImportConfirm')
+        : t('settings.confirmRestore');
+      const go = await api.showConfirm!(confirmMessage);
       if (!go) {
         finish();
         return;
       }
       try {
-        await api.restoreBackup(req.path);
+        if (info.kind === 'zip') await api.importLegacyZip(req.path);
+        else await api.restoreBackup(req.path);
         finish();
       } catch (e: any) {
-        showToast(t('settings.restoreFailed', { err: e?.message || String(e) }), { error: true });
+        const key = info.kind === 'zip' ? 'settings.legacyImportFailed' : 'settings.restoreFailed';
+        showToast(t(key, { err: e?.message || String(e) }), { error: true });
         finish();
       }
     } catch (e: any) {

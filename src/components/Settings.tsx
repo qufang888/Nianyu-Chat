@@ -76,6 +76,10 @@ import SelectMenu from './SelectMenu';
 import ComboBox from './ComboBox';
 import SearchSuggest from './SearchSuggest';
 import { MAX_SUGGESTIONS } from '../utils/fuzzySearch';
+// v3.0.31：设置搜索历史（localStorage，最近 5 / 全部 20）
+import {
+  loadHistory, pushHistory, removeHistory, clearHistory,
+} from '../utils/settingsSearchHistory';
 import {
   INACTIVE_DAYS_DEFAULT,
   INACTIVE_DAYS_MAX,
@@ -270,7 +274,9 @@ const SETTING_SEARCH_INDEX: SettingSearchItem[] = [
   { id: 'sec-imgcfg', key: 'settings.mcfg.imageTitle', sub: 'models', kw: ['生图', '画图', 'image', '图像生成', '文生图', 'dalle', '尺寸', 'size', 'api 配置'] },
   { id: 'sec-vidcfg', key: 'settings.mcfg.videoTitle', sub: 'models', kw: ['生视频', '视频', 'video', '文生视频', '时长', 'duration', '尺寸', 'api 配置'] },
   // ===== 常规区 =====
-  { id: 'sec-font', key: 'settings.font', sub: 'font', kw: ['字体', 'font', '字号'] },
+  { id: 'sec-font', key: 'settings.font', sub: 'font', kw: ['字体', 'font', '字号', '导入', '拖入', '自定义字体', 'font import'] },
+  // v3.0.31：字体导入区（子页锚点 id="sec-font-import" 在 FontSettings.tsx 内，sub='font'）
+  { id: 'sec-font-import', key: 'settings.fontImportTitle', sub: 'font', kw: ['字体导入', '拖入字体', '导入字体', 'font import', 'ttf', 'otf', 'woff', 'woff2', 'ttc', 'custom font'] },
   { id: 'sec-self', key: 'self.title', sub: 'self', kw: ['自我', '身份', 'self', '角色'] },
   { id: 'sec-worldbook', key: 'worldbook.title', kw: ['世界书', 'worldbook', '背景设定'] },
   { id: 'sec-groupchat', key: 'settings.groupChat', kw: ['群聊', 'group', '多人', '群组', '互聊', '并行'] },
@@ -514,6 +520,7 @@ export const Settings: React.FC<{
   };
 
   const [busy, setBusy] = useState(false);
+  const [convertedPath, setConvertedPath] = useState<string>('');
   const [editorOpen, setEditorOpen] = useState(false);
   const [editorInitial, setEditorInitial] = useState<ModelConfig | undefined>(undefined);
   // 模型能力筛选：选中的能力键集合（视觉/工具/JSON/推理/NSFW），空集合=不过滤
@@ -729,6 +736,9 @@ export const Settings: React.FC<{
   const [searchQ, setSearchQ] = useState('');
   const [showSuggest, setShowSuggest] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  // v3.0.31：搜索历史。聚焦且查询为空时显示最近 5 条 + 详情；有输入时切换为候选态。
+  const [searchHistory, setSearchHistory] = useState<string[]>(() => loadHistory());
+  const [historyDetail, setHistoryDetail] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   // ===== 模型管理页（独立二级菜单）搜索：模糊搜索模型配置，点击结果跳转并高亮闪动 3 秒 =====
   const [modelSearchQ, setModelSearchQ] = useState('');
@@ -1107,25 +1117,32 @@ export const Settings: React.FC<{
       }
       return true;
     };
-    if (sub) {
-      // 目标在二级页（模型管理/字体/角色卡）：先切入，等渲染后再滚动高亮。
-      setSub(sub);
-    }
     // v2.3.97（缺口 D）：retry 两个分支共用。主页面锚点并非恒定存在（条件渲染区块会随状态挂载/卸载），
     // 一次不中就静默失败 = 「点了没反应」。
-    if (!jump()) {
-      let tries = 0;
-      const retry = () => {
-        if (jump()) return;
-        // 约 600ms（20ms/次）后放弃。
-        if (++tries >= 30) {
-          // 到点仍找不到：**必须给可见反馈**，不能静默收手（多为二级页锚点或重建索引的极短竞态）。
-          showToast(t('settings.searchTargetMissing'), { error: true });
-          return;
-        }
+    const startJump = () => {
+      if (!jump()) {
+        let tries = 0;
+        const retry = () => {
+          if (jump()) return;
+          // 约 600ms（20ms/次）后放弃。
+          if (++tries >= 30) {
+            // 到点仍找不到：**必须给可见反馈**，不能静默收手（多为二级页锚点或重建索引的极短竞态）。
+            showToast(t('settings.searchTargetMissing'), { error: true });
+            return;
+          }
+          window.setTimeout(retry, 20);
+        };
         window.setTimeout(retry, 20);
-      };
-      window.setTimeout(retry, 20);
+      }
+    };
+    if (sub) {
+      // v3.0.31：目标在二级页。先切页，**等子页挂载后**（双 rAF）再定位，
+      // 绝不同步 jump 即将卸载的主页 DOM（否则闪动丢失/落到旧页面，形成幽灵候选）。
+      // 双 rAF 与 retry 共用同一 startJump，避免双跳。
+      setSub(sub);
+      window.requestAnimationFrame(() => window.requestAnimationFrame(startJump));
+    } else {
+      startJump();
     }
     setShowSuggest(false);
     setSearchQ('');
@@ -1635,10 +1652,14 @@ export const Settings: React.FC<{
     }
   };
 
-  // v3.0.18：旧明文 ZIP → .NY（只读原包，同目录写 _converted.ny）
+  // v3.0.18 旧 v1 转换通道保持可达（既有兼容闸门与极端旧格式兜底）；默认入口走 v3.0.31 真解析 v2。
+  const convertLegacyV1Fallback = async (zip: string): Promise<string> => api.convertLegacyBackup(zip);
+  void convertLegacyV1Fallback;
+
+  // v3.0.31：旧 ZIP 真解析 → 独立 v2 新文件；原包字节 / mtime 不变，口令只展示一次。
   const convertLegacy = async () => {
     setBusy(true);
-    setStatus(t('settings.backupConvertDesc'));
+    setStatus(t('settings.legacyConvertDesc'));
     const zip = await api.pickRestoreFile();
     if (!zip) {
       setBusy(false);
@@ -1646,10 +1667,12 @@ export const Settings: React.FC<{
       return;
     }
     try {
-      const dest = await api.convertLegacyBackup(zip);
-      setStatus(t('settings.backupConvertDone', { path: dest }));
-    } catch (e) {
-      showToast(String(e), { error: true });
+      const result = await api.convertLegacyToV2(zip);
+      setConvertedPath(result.path);
+      backupBus.showCreated(result);
+      setStatus(t('settings.legacyConvertDone', { path: result.path, n: result.report.skipped.length }));
+    } catch (e: any) {
+      showToast(t('settings.legacyConvertFailed', { err: e?.message || String(e) }), { error: true });
       setStatus('');
     } finally {
       setBusy(false);
@@ -1800,13 +1823,86 @@ export const Settings: React.FC<{
                 aria-label={t('settings.searchPlaceholder')}
                 onChange={(e) => {
                   setSearchQ(e.target.value);
+                  setHistoryDetail(false);
                   setShowSuggest(true);
                 }}
-                onFocus={() => setShowSuggest(true)}
-                onBlur={() => window.setTimeout(() => setShowSuggest(false), 150)}
+                onFocus={() => {
+                  setShowSuggest(true);
+                  setHistoryDetail(false);
+                  setSearchHistory(loadHistory());
+                }}
+                onBlur={() => window.setTimeout(() => {
+                  setShowSuggest(false);
+                  setHistoryDetail(false);
+                }, 150)}
               />
+              {/* v3.0.31：空查询聚焦 = 历史态（最近 5 条 + 详情）；有输入 = SearchSuggest 候选态 */}
+              {showSuggest && !searchQ.trim() && (
+                <div
+                  className="settings-suggest settings-search-history"
+                  style={{ position: 'absolute', top: 'calc(100% + 2px)', left: 0, width: '100%', maxHeight: '70vh', overflowY: 'auto' }}
+                >
+                  <div className="search-suggest-more" style={{ cursor: 'default', color: 'var(--color-text-secondary)' }}>
+                    {t('settings.searchHistoryRecent')}
+                  </div>
+                  {searchHistory.length === 0 && (
+                    <div className="search-suggest-empty">{t('settings.searchHistoryEmpty')}</div>
+                  )}
+                  {(historyDetail ? searchHistory : searchHistory.slice(0, 5)).map((term) => (
+                    <div
+                      key={term}
+                      className="search-suggest-item"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setSearchQ(term);
+                        setSearchHistory(pushHistory(term));
+                        setHistoryDetail(false);
+                        setShowSuggest(true);
+                      }}
+                      title={t('settings.searchHistoryHint')}
+                    >
+                      {term}
+                      {historyDetail && (
+                        <button
+                          type="button"
+                          className="search-suggest-more"
+                          style={{ width: 'auto', border: 0, float: 'right' }}
+                          title={t('settings.searchHistoryRemove')}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSearchHistory(removeHistory(term));
+                          }}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  {searchHistory.length > 5 && (
+                    <button
+                      type="button"
+                      className="search-suggest-more"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => setHistoryDetail((v) => !v)}
+                    >
+                      {historyDetail ? t('settings.searchCollapseAll') : t('settings.searchHistoryDetail')}
+                    </button>
+                  )}
+                  {historyDetail && searchHistory.length > 0 && (
+                    <button
+                      type="button"
+                      className="search-suggest-more"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => setSearchHistory(clearHistory())}
+                    >
+                      {t('settings.searchHistoryClear')}
+                    </button>
+                  )}
+                </div>
+              )}
               <SearchSuggest
-                open={showSuggest}
+                open={showSuggest && !!searchQ.trim()}
                 query={searchQ}
                 items={searchIndex}
                 max={MAX_SUGGESTIONS}
@@ -1817,7 +1913,10 @@ export const Settings: React.FC<{
                 // 不传会让面板把每项算成 "[object Object]" → 0 命中（本次修复的根因）。
                 getText={(r) => ({ label: t(r.key), keywords: r.kw })}
                 renderItem={(r, ctx) => renderSearchHL(t(r.key), ctx.query)}
-                onPick={(r) => goToSetting(r.id, r.sub)}
+                onPick={(r) => {
+                  if (searchQ.trim()) setSearchHistory(pushHistory(searchQ));
+                  goToSetting(r.id, r.sub);
+                }}
                 onClose={() => setShowSuggest(false)}
               />
             </div>
@@ -1883,12 +1982,15 @@ export const Settings: React.FC<{
         )}
         <div className="panel" style={{ overflowY: 'auto' }} ref={panelRef} onScroll={onPanelScroll}>
         {sub === 'self' ? (
+          /* v3.0.31：搜索候选 sec-self 的锚点在子页内也保留一份，避免跳转落在即将卸载的主页 DOM */
+          <div id="sec-self">
           <div id="self-role-manage">
             <SelfRoleSettings
               selfRoles={draft.selfRoles || []}
               currentSelfRoleId={draft.currentSelfRoleId || ''}
               onPersist={persistSelf}
             />
+          </div>
           </div>
         ) : sub === 'font' ? (
           <FontSettings draft={draft} patch={patch} />
@@ -2131,6 +2233,8 @@ export const Settings: React.FC<{
         <div id="cat-appearance" ref={(el) => { catRefs.current['cat-appearance'] = el; }} className="settings-category">
         {/* ===== 字体（子页面入口） ===== */}
         <div id="sec-font" className="section-title" style={{ marginTop: 16 }}>{t('settings.font')}</div>
+        {/* v3.0.31：静态索引锚点占位（真实控件在字体子页 FontSettings 内；切页后本节点卸载，不会重复 id） */}
+        <span id="sec-font-import" style={{ display: 'none' }} />
         <div
           className="theme-card"
           style={{ cursor: 'pointer', maxWidth: 420 }}
@@ -5742,15 +5846,28 @@ export const Settings: React.FC<{
               {t('settings.exportBtn')}
             </button>
           )}
-          <button className="btn-ghost" onClick={restore} disabled={busy} style={{ color: 'var(--color-danger, #e06c75)' }}>
-            {t('settings.restoreBtn')}
+          <button className="btn-ghost" onClick={restore} disabled={busy} style={{ color: 'var(--color-danger, #e06c75)' }} title={t('settings.backupFormatGuide')}>
+            {t('settings.backupImportV2Btn')}
           </button>
-          <button className="btn-ghost" onClick={() => void convertLegacy()} disabled={busy} title={t('settings.backupConvertDesc')}>
-            {t('settings.backupConvertBtn')}
+          <button className="btn-ghost" onClick={restore} disabled={busy} title={t('settings.legacyConvertDesc')}>
+            {t('settings.backupImportZipBtn')}
           </button>
+          <button className="btn-ghost" onClick={() => void convertLegacy()} disabled={busy} title={t('settings.legacyConvertDesc')}>
+            {t('settings.legacyConvertBtn')}
+          </button>
+          {convertedPath && (
+            <button
+              className="btn-ghost"
+              disabled={busy}
+              onClick={() => backupBus.requestRestore({ path: convertedPath, source: 'settings' })}
+            >
+              {t('settings.backupConvertImport')}
+            </button>
+          )}
         </div>
         <div style={{ marginTop: 8, fontSize: 12, color: 'var(--color-text-secondary)' }}>
-          {t('settings.backupDesc')}
+          {t('settings.backupFormatGuide')}
+          {' '}{t('settings.backupDesc')}
           {' '}{t('settings.backupFormatNy')}
           {' '}{t('settings.backupPortableDesc')}
           {draft.lastBackupTime && (

@@ -9,6 +9,7 @@ import React, { useMemo, useState } from 'react';
 import ErrorDiagnosisGuide from './ErrorDiagnosisGuide';
 import { flashElement } from '../utils/flash';
 import { MAX_SUGGESTIONS, highlightParts, rankCandidates } from '../utils/fuzzySearch';
+import SuggestMore from './SuggestMore';
 
 type GuideSection = {
   id: string;
@@ -768,20 +769,40 @@ const GUIDE: GuideSection[] = [
       </>
     ),
   },
+  {
+    id: 'guide-v3031',
+    title: 'v3.0.31 更新器、主题、字体、备份与窗口拖动',
+    kw: ['更新器', '校验', 'sha256', '主题', '雾紫银河', '字体', '导入', '备份', '转换', 'zip', '拖动', '最大化', '搜索历史', '设置', '前方'],
+    body: (
+      <>
+        <ul>
+          <li>更新器修复 .sha256 获取失败误报：区分连接超时、读取空闲、HTTP 状态、校验文件缺失与哈希不匹配；仅对可恢复网络错误做有界退避重试。校验缺失或不匹配时一律不安装，SHA-256 校验从未被禁用。</li>
+          <li>主题切换改为 0.3 秒单层同步渐变，仍受三档动画开关控制；首次初始化默认主题为「雾紫银河」，已有主题偏好不会被覆盖。</li>
+          <li>设置 → 字体样式可切换字体；导入 TTF / OTF / WOFF / WOFF2 / TTC 字体文件后可收到提示「字体已成功添加，请去设置中更新字体设置以完成字体修改。」。导入本身不会立即改变当前字体，必须再到设置中手动选择新字体才生效；每个字体不超过 20MB，最多 30 个。</li>
+          <li>设置搜索会记住最近 5 条、最多 20 条历史；候选默认显示 5 条，超出时点击「展开全部候选项（还有 N 个）」查看全部，展开区最高 70vh。</li>
+          <li>备份与还原：新版 .ny 备份可直接导入；旧版 ZIP 可兼容导入（真解析后转换并还原），也可先「转换为新版备份」生成独立新文件与一次性口令。原 ZIP 不会被修改；报告会明确列出旧格式从未收录、无法迁移的数据（技能、主动消息排程、自定义音效、角色运行库、机器本地路径配置），不是解析丢失。口令只展示一次，请妥善保存。</li>
+          <li>最大化窗口按住标题栏拖动会自动还原为普通窗口并连续跟手；3px 阈值避免与单击/双击冲突，还原后 300ms 内抑制双击。普通拖动、窗口按钮与双击最大化/还原保持原样；多屏与不同 DPI 下按显示器工作区钳制，不手工乘缩放。</li>
+          <li>本版署名：前方。</li>
+        </ul>
+      </>
+    ),
+  },
 ];
 
 export function GuideView({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [q, setQ] = useState('');
   const [showSuggest, setShowSuggest] = useState(false);
 
-  const results = useMemo<GuideSection[]>(() => {
+  const [suggestExpanded, setSuggestExpanded] = useState(false);
+  const allResults = useMemo<GuideSection[]>(() => {
     // v2.3.112 F7：改走唯一真源 rankCandidates（模糊匹配 + 关联度排序）；
     // 空查询仍返回 []（保持既有行为：搜索框空着不弹候选）。
     if (!q.trim()) return [];
     return rankCandidates(q, GUIDE, (s) => ({ label: s.title, keywords: s.kw }))
-      .slice(0, MAX_SUGGESTIONS)
       .map((r) => r.item);
   }, [q]);
+  // v3.0.31 统一规则：默认 5 条，>5 显示展开入口；≤5 按实际条数渲染（零空白行）。
+  const results = suggestExpanded ? allResults : allResults.slice(0, MAX_SUGGESTIONS);
 
   const goTo = (id: string) => {
     const el = document.getElementById(id);
@@ -818,6 +839,7 @@ export function GuideView({ open, onClose }: { open: boolean; onClose: () => voi
             value={q}
             onChange={(e) => {
               setQ(e.target.value);
+              setSuggestExpanded(false);
               setShowSuggest(true);
             }}
             onFocus={() => setShowSuggest(true)}
@@ -828,7 +850,7 @@ export function GuideView({ open, onClose }: { open: boolean; onClose: () => voi
             }}
           />
           {showSuggest && results.length > 0 && (
-            <div className="settings-suggest" style={{ position: 'absolute', top: 'calc(100% - 6px)' }}>
+            <div className="settings-suggest" style={{ position: 'absolute', top: 'calc(100% - 6px)', maxHeight: suggestExpanded ? '70vh' : undefined, overflowY: 'auto' }}>
               {results.map((r) => (
                 <div
                   key={r.id}
@@ -848,6 +870,12 @@ export function GuideView({ open, onClose }: { open: boolean; onClose: () => voi
                   )}
                 </div>
               ))}
+              <SuggestMore
+                total={allResults.length}
+                visible={MAX_SUGGESTIONS}
+                expanded={suggestExpanded}
+                onToggle={() => setSuggestExpanded((v) => !v)}
+              />
             </div>
           )}
         </div>

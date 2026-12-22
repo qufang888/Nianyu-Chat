@@ -28,6 +28,9 @@ import type {
   EncryptionStatus,
   BackupPeekInfo,
   PortableCreateResult,
+  LegacyConvertResult,
+  LegacyConversionReport,
+  FontAsset,
   VideoGenerateOptions,
 } from '../src/types';
 import type { ImportCharacterResult } from '../src/utils/characterCard';
@@ -389,6 +392,10 @@ export interface NianyuAPI {
   // ===== 自定义音效 =====
   pickAudioFile: () => Promise<string | null>;
   setCustomSound: (p: { key: string; srcPath: string }) => Promise<string | null>;
+  // ===== v3.0.31 字体导入（只落盘，不修改 settings.fontFamily）=====
+  importFont: (srcPath: string) => Promise<FontAsset>;
+  listFonts: () => Promise<FontAsset[]>;
+  removeFont: (id: string) => Promise<boolean>;
   saveTextFile: (content: string, defaultName?: string) => Promise<string | null>;
   importCharacterCard: () => Promise<ImportCharacterResult | null>;
 
@@ -404,6 +411,9 @@ export interface NianyuAPI {
   exportPortable: () => Promise<PortableCreateResult>;
   restorePortableBackup: (path: string, passphrase: string) => Promise<void>;
   peekBackupInfo: (path: string) => Promise<BackupPeekInfo>;
+  // v3.0.31 旧 ZIP 真解析转换 / 兼容导入
+  convertLegacyToV2: (zipPath: string) => Promise<LegacyConvertResult>;
+  importLegacyZip: (zipPath: string) => Promise<{ report: LegacyConversionReport }>;
 
   // ===== 应用数据保存路径（实时数据，非备份）=====
   getDataPath: () => Promise<{ current: string; custom: string | null; def: string }>;
@@ -461,6 +471,12 @@ export interface NianyuAPI {
 
   windowControl: (action: 'minimize' | 'maximize' | 'unmaximize' | 'close') => void;
   windowDragTo: (x: number, y: number) => void;
+  beginMaxDragRestore: (req: { screenX: number; screenY: number; ratioX: number; ratioY: number }) => Promise<{
+    restored: boolean;
+    normalBounds?: { x: number; y: number; width: number; height: number };
+    workArea?: { x: number; y: number; width: number; height: number };
+    firstFrame?: { x: number; y: number };
+  }>;
   onWindowStateChange: (cb: (isMaximized: boolean) => void) => void;
   offWindowStateChange: (cb: (isMaximized: boolean) => void) => void;
   onShowAbout: (cb: () => void) => void;
@@ -1127,6 +1143,9 @@ const api: NianyuAPI = {
   pickTextFile: (filters) => ipcRenderer.invoke('file:pickText', filters),
   pickAudioFile: () => ipcRenderer.invoke('sound:pick'),
   setCustomSound: (p) => ipcRenderer.invoke('sound:setCustom', p),
+  importFont: (srcPath) => ipcRenderer.invoke('font:import', srcPath),
+  listFonts: () => ipcRenderer.invoke('font:list'),
+  removeFont: (id) => ipcRenderer.invoke('font:remove', id),
   saveTextFile: (content, defaultName) => ipcRenderer.invoke('file:saveText', content, defaultName),
   importCharacterCard: () => ipcRenderer.invoke('character:importCard'),
 
@@ -1142,6 +1161,8 @@ const api: NianyuAPI = {
   exportPortable: () => ipcRenderer.invoke('backup:exportPortable'),
   restorePortableBackup: (path, passphrase) => ipcRenderer.invoke('backup:restorePortable', path, passphrase),
   peekBackupInfo: (path) => ipcRenderer.invoke('backup:peekInfo', path),
+  convertLegacyToV2: (zipPath) => ipcRenderer.invoke('backup:convertLegacyToV2', zipPath),
+  importLegacyZip: (zipPath) => ipcRenderer.invoke('backup:importLegacyZip', zipPath),
 
   getDataPath: () => ipcRenderer.invoke('data:getPath'),
   setDataPath: (dir) => ipcRenderer.invoke('data:setPath', dir),
@@ -1178,6 +1199,7 @@ const api: NianyuAPI = {
 
   windowControl: (action) => ipcRenderer.send('window-control', action),
   windowDragTo: (x, y) => ipcRenderer.send('window-drag-to', x, y),
+  beginMaxDragRestore: (req) => ipcRenderer.invoke('window:beginMaxDragRestore', req),
   onWindowStateChange: (cb) => {
     const wrapper = (_e: unknown, isMax: boolean) => cb(isMax);
     windowStateListeners.set(cb, wrapper);

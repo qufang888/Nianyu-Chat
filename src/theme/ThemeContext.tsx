@@ -1,8 +1,9 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { api } from '../ipc';
-import { FONT_FAMILIES, type AppSettings, type ThemeName } from '../types';
+import { type AppSettings, type FontAsset, type ThemeName } from '../types';
 import { applyAnimControl } from '../utils/animControl';
 import { auraPrimaryText, isValidAuraAccent } from '../utils/auraAccent';
+import { ensureFontFaces, resolveFontStack } from '../utils/fontRegistry';
 
 interface ThemeCtx {
   theme: ThemeName;
@@ -12,7 +13,7 @@ interface ThemeCtx {
 }
 
 const Ctx = createContext<ThemeCtx>({
-  theme: 'wechat',
+  theme: 'galaxy',
   setTheme: () => {},
   settings: null,
   reloadSettings: async () => {},
@@ -32,22 +33,35 @@ export const ThemeProvider: React.FC<{
   children: React.ReactNode;
   animDocKind?: 'main' | 'character';
 }> = ({ children, animDocKind = 'main' }) => {
-  const [theme, setThemeState] = useState<ThemeName>('wechat');
+  const [theme, setThemeState] = useState<ThemeName>('galaxy');
   const [settings, setSettings] = useState<AppSettings | null>(null);
+  // v3.0.31：已导入字体（机器本地资产），字体切换通过 settings:changed 广播即时生效。
+  const [fontAssets, setFontAssets] = useState<FontAsset[]>([]);
 
   useEffect(() => {
     api.getSettings().then((s) => {
       setSettings(s);
-      setThemeState(s.theme || 'wechat');
+      setThemeState(s.theme || 'galaxy');
     });
+  }, []);
+
+  // v3.0.31：读取已导入字体并注册 FontFace。导入本身不改 settings.fontFamily，
+  // 因此这里只负责资产列表；真正切换由 settings:changed → settings.fontFamily 驱动。
+  useEffect(() => {
+    let alive = true;
+    void api.listFonts().then((list) => { if (alive) setFontAssets(list || []); }).catch(() => {});
+    return () => { alive = false; };
   }, []);
 
   // 监听设置变更广播（来自本窗口或其他窗口的 saveSettings）
   useEffect(() => {
     const off = api.onSettingsChanged((_e) => {
+      // v3.0.31：字体资产可能因其它窗口刚导入而变化，切换字体前先刷新列表，
+      // 否则 resolveFontStack 找不到新 id 会误回退系统字体。
+      void api.listFonts().then((list) => setFontAssets(list || [])).catch(() => {});
       api.getSettings().then((s) => {
         setSettings(s);
-        setThemeState(s.theme || 'wechat');
+        setThemeState(s.theme || 'galaxy');
       });
     });
     return off;
@@ -82,8 +96,9 @@ export const ThemeProvider: React.FC<{
       root.style.setProperty('--font-size', `${fs}px`);
       root.style.setProperty('--font-scale', String(fs / 14));
     }
-    // 字体样式（按 key 取 CSS 字体栈；缺省回退系统默认）
-    const ff = FONT_FAMILIES[settings.fontFamily] || FONT_FAMILIES.system;
+    // 字体样式（v3.0.31：内置 key 或 'custom:<id>'；自定义FontFace 由下方 effect 注册）
+    ensureFontFaces(document, fontAssets);
+    const ff = resolveFontStack(settings, fontAssets);
     if (ff) root.style.setProperty('--font-family', ff);
     // 输入框文字色 / 内部背景色（留空跟随主题；默认浅灰底 + 深字）
     if (settings.inputBgColor) root.style.setProperty('--input-bg', settings.inputBgColor);
@@ -120,7 +135,7 @@ export const ThemeProvider: React.FC<{
       root.style.removeProperty('--color-primary');
       root.style.removeProperty('--color-primary-text');
     }
-  }, [settings, theme, animDocKind]);
+  }, [settings, theme, animDocKind, fontAssets]);
 
   const setTheme = (t: ThemeName) => {
     setThemeState(t);
@@ -130,7 +145,7 @@ export const ThemeProvider: React.FC<{
   const reloadSettings = async () => {
     const s = await api.getSettings();
     setSettings(s);
-    setThemeState(s.theme || 'wechat');
+    setThemeState(s.theme || 'galaxy');
   };
 
   return (

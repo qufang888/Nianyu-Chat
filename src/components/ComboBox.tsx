@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 // v2.3.90：面板缩入（关闭）动画
 import { useRetract } from '../hooks/useRetract';
 // 需求 12：输入过滤改走 fuzzySearch（模糊匹配 + 相关度排序），与全局搜索规范一致
-import { rankCandidates } from '../utils/fuzzySearch';
+import { MAX_SUGGESTIONS, rankCandidates } from '../utils/fuzzySearch';
+import SuggestMore from './SuggestMore';
 
 // 可输入 + 可滚动建议列表的组合框（v2.3.39）
 //
@@ -60,7 +61,9 @@ export const ComboBox: React.FC<ComboBoxProps> = ({
   // 注意：必须先算出 shown，再在下面的 useRetract 里读 shown.length（TDZ：const 声明前读取会抛
   // ReferenceError，renderer 走 vite/esbuild 不做类型检查，build 也发现不了，必须靠 tsc --noEmit 兜底）。
   const q = value.trim();
-  const shown = useMemo(
+  // v3.0.31 统一规则：默认只渲染 5 条（零空白行），>5 提供「展开全部候选项（还有 N 个）」
+  const [expanded, setExpanded] = useState(false);
+  const allShown = useMemo(
     () =>
       q
         ? rankCandidates(q, options, (o) => ({ label: o }))
@@ -69,6 +72,8 @@ export const ComboBox: React.FC<ComboBoxProps> = ({
         : options,
     [q, options]
   );
+  const shown = expanded ? allShown : allShown.slice(0, MAX_SUGGESTIONS);
+  useEffect(() => { setExpanded(false); }, [q]);
 
   // v2.3.90：关闭时先播缩入动画再卸载（与 SelectMenu 同一模式）。
   // retract 值带上 shown.length 判定：过滤到 0 条时面板本就不可见，若只在 open 转 null 时才缩入，
@@ -191,6 +196,7 @@ export const ComboBox: React.FC<ComboBoxProps> = ({
               bottom: panelUi.shown.below ? undefined : window.innerHeight - panelUi.shown.top + 2,
               left: panelUi.shown.left,
               width: panelUi.shown.width,
+              maxHeight: expanded ? '70vh' : undefined,
             }}
           >
             {shown.map((m, i) => (
@@ -211,6 +217,12 @@ export const ComboBox: React.FC<ComboBoxProps> = ({
                 {m}
               </div>
             ))}
+            <SuggestMore
+              total={allShown.length}
+              visible={MAX_SUGGESTIONS}
+              expanded={expanded}
+              onToggle={() => setExpanded((v) => !v)}
+            />
           </div>,
           document.body
         )}

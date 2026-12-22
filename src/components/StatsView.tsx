@@ -28,6 +28,7 @@ import {
   type RankRow,
 } from '../utils/statsRank';
 import { highlightParts, MAX_SUGGESTIONS, rankCandidates } from '../utils/fuzzySearch';
+import SuggestMore from './SuggestMore';
 
 /** 饼图 SVG 视图框边长（viewBox 为 0 0 200 200，圆心 100,100） */
 const PIE_SIZE = 200;
@@ -1376,6 +1377,8 @@ const RolePicker: React.FC<{
   const { t } = useI18n();
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
+  // v3.0.31 统一规则：默认 5 行可见；>5 时提供「展开全部候选项（还有 N 个）」
+  const [expanded, setExpanded] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   /** CustomScrollArea 的滚动容器（键盘移动高亮时用它把该项滚入可视区） */
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -1392,10 +1395,13 @@ const RolePicker: React.FC<{
     [q, roles]
   );
   const total = ranked.length;
-  const shown = useMemo(() => ranked.map((r) => r.item), [ranked]);
+  const shown = useMemo(
+    () => (expanded ? ranked.map((r) => r.item) : ranked.slice(0, MAX_SUGGESTIONS).map((r) => r.item)),
+    [ranked, expanded]
+  );
 
-  // 查询词变化 → 高亮回到首项
-  useEffect(() => { setActive(0); }, [q]);
+  // 查询词变化 → 高亮回到首项并收起展开态
+  useEffect(() => { setActive(0); setExpanded(false); }, [q]);
 
   // 候选变少时（如搜索后）高亮索引越界 → 复位
   useEffect(() => {
@@ -1462,7 +1468,7 @@ const RolePicker: React.FC<{
         <div className="stats-role-pick-list">
           {/* 用 CustomScrollArea 承载滚动：它自带 JS 滑动条（拇指可拖、隐藏原生滚动条），
               且监听内容 scroll 事件驱动拇指位置 → 滚轮滚动与滑动条位置天然同步。 */}
-          <CustomScrollArea style={{ height: PICK_LIST_HEIGHT }} scrollRef={scrollRef}>
+          <CustomScrollArea style={{ height: expanded ? '60vh' : PICK_LIST_HEIGHT }} scrollRef={scrollRef}>
             <div className="stats-role-pick-scroll">
               {shown.length === 0 && <div className="stats-empty">{t('stats.favNoResult')}</div>}
               {shown.map((r, i) => (
@@ -1485,6 +1491,12 @@ const RolePicker: React.FC<{
               ))}
             </div>
           </CustomScrollArea>
+          <SuggestMore
+            total={total}
+            visible={MAX_SUGGESTIONS}
+            expanded={expanded}
+            onToggle={() => setExpanded((v) => !v)}
+          />
         </div>
         <div className="stats-role-pick-meta">
           {t('stats.favPickMeta', {

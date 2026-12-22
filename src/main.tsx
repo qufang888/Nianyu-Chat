@@ -13,6 +13,9 @@ import FilePickerHost from './components/FilePickerHost';
 // v3.0.19：可携带备份宿主（与 ConfirmHost / FilePickerHost 并列，两窗共享）
 import BackupRestoreHost from './components/BackupRestoreHost';
 import { backupBus, isPortableBackupFile } from './utils/backupBus';
+// v3.0.31：字体拖入导入 + 一次性提示宿主
+import FontImportToastHost from './components/FontImportToastHost';
+import { fontBus } from './utils/fontBus';
 import { registerGlobalErrorHandlers, showErrorDialog } from './utils/globalErrorHandler';
 import { api } from './ipc';
 import { installGlobalSoundListeners } from './utils/sound';
@@ -62,6 +65,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
           <ConfirmHost />
           <FilePickerHost />
           <BackupRestoreHost />
+          <FontImportToastHost />
         </ErrorBoundary>
       </ThemeProvider>
     </I18nProvider>
@@ -139,3 +143,51 @@ document.addEventListener(
   },
   true
 );
+
+/**
+ * v3.0.31 字体拖入导入：与 .ny 备份门控并列的捕获阶段监听。
+ * 只接管 ttf/otf/woff/woff2/ttc；其余文件（含角色卡 zip/.vrm）完全放行。
+ * 导入只落盘、不改当前字体，成功提示由 FontImportToastHost 统一显示。
+ */
+const FONT_EXTS = ['ttf', 'otf', 'woff', 'woff2', 'ttc'];
+function dragHasFontFile(dt: DataTransfer | null): boolean {
+  if (!dt) return false;
+  const isFont = (name: string) => FONT_EXTS.includes(String(name).split('.').pop()?.toLowerCase() || '');
+  if (Array.from(dt.files || []).some((f) => isFont(f.name))) return true;
+  return Array.from(dt.items || []).some((item) => {
+    if (item.kind !== 'file') return false;
+    try {
+      const f = item.getAsFile();
+      return !!f && isFont(f.name);
+    } catch {
+      return false;
+    }
+  });
+}
+document.addEventListener('dragenter', (e: DragEvent) => {
+  if (!dragHasFontFile(e.dataTransfer)) return;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
+document.addEventListener('dragover', (e: DragEvent) => {
+  if (!dragHasFontFile(e.dataTransfer)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+}, true);
+document.addEventListener('drop', (e: DragEvent) => {
+  if (!dragHasFontFile(e.dataTransfer)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  e.stopImmediatePropagation();
+  const file = Array.from(e.dataTransfer?.files || []).find((f) =>
+    FONT_EXTS.includes(String(f.name).split('.').pop()?.toLowerCase() || '')
+  );
+  if (!file) return;
+  const realPath = api.getPathForFile(file);
+  if (!realPath) return;
+  void api.importFont(realPath).then(
+    (asset) => fontBus.showImported(asset),
+    (err) => fontBus.showError(String(err?.message || err || ''))
+  );
+}, true);

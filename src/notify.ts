@@ -4,6 +4,8 @@
 import { playSoundSync, invalidateSoundCache } from './utils/sound';
 import { applyAnimControl } from './utils/animControl';
 import { translate, type Lang } from './i18n/translations';
+// v3.0.31：通知卡片窗字体随设置切换同步
+import { ensureFontFaces, resolveFontStack } from './utils/fontRegistry';
 const api = (window as any).api;
 
 const CARD_W = 340;
@@ -58,7 +60,7 @@ const tr = (key: string, vars?: Record<string, string | number>): string => tran
 
 /** 按主题名取调色板；未知/空主题回退微信浅色（与旧版默认一致）。 */
 export function notifyPalette(theme?: string): NotifyThemePalette {
-  return (theme && NOTIFY_THEME_PALETTES[theme]) || NOTIFY_THEME_PALETTES.wechat;
+  return (theme && NOTIFY_THEME_PALETTES[theme]) || NOTIFY_THEME_PALETTES.galaxy;
 }
 
 /** 生成主题适配的卡片 CSS：仅靠 border + 背景分层，不使用任何阴影。 */
@@ -234,7 +236,16 @@ function mount(): void {
 
   // 静默模式切换后，立即刷新音效缓存，使「关闭通知提示音」即时生效
   if (api && api.onSettingsChanged) {
-    api.onSettingsChanged(() => invalidateSoundCache());
+    api.onSettingsChanged(() => {
+      invalidateSoundCache();
+      // v3.0.31：字体切换后本窗立即跟随（导入动作本身不改字体）
+      if (api.getSettings && api.listFonts) {
+        void Promise.all([api.getSettings(), api.listFonts()]).then(([s, fonts]) => {
+          ensureFontFaces(document, fonts || []);
+          document.documentElement.style.setProperty('--font-family', resolveFontStack(s, fonts || []));
+        }).catch(() => {});
+      }
+    });
   }
 
   // 挂载时先落一次动效门控：show() 里的读取是异步的，首张卡片可能早于它返回，

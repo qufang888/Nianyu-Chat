@@ -21,6 +21,8 @@ import { applyCursorNeverBlankGuard, clearAllNativeSuppression } from './cursor/
 import { applyAnimControl, animMs, readAnimSpeed } from './utils/animControl';
 import { translate, type Lang } from './i18n/translations';
 import { installGlobalSoundListeners } from './utils/sound';
+// v3.0.31：字体切换在悬浮球三窗同步（ThemeProvider 只包了 DynamicCursor，需显式应用）
+import { ensureFontFaces, resolveFontStack } from './utils/fontRegistry';
 
 const api = (window as any).api;
 
@@ -274,7 +276,7 @@ function injectCSS(): HTMLElement {
 // ===== 主题同步（三窗各自刷新）=====
 function setupTheme(onChanged?: () => void): void {
   function applyTheme(theme?: string): void {
-    document.documentElement.setAttribute('data-theme', theme || 'wechat');
+    document.documentElement.setAttribute('data-theme', theme || 'galaxy');
   }
   // v2.3.122：毛玻璃效果开关全局同步（与主窗 ThemeContext 的 data-glass 一致）
   function applyGlass(settings: any): void {
@@ -295,6 +297,13 @@ function setupTheme(onChanged?: () => void): void {
           applyTheme(s?.theme);
           applyGlass(s);
           applyAnim(s);
+          // v3.0.31：字体切换即时同步（导入不改字体；选择后经 settings:changed 到达这里）
+          if (api?.listFonts) {
+            void api.listFonts().then((fonts: any[]) => {
+              ensureFontFaces(document, fonts || []);
+              document.documentElement.style.setProperty('--font-family', resolveFontStack(s, fonts || []));
+            }).catch(() => {});
+          }
           // v3.0.1-beta.4：本窗语言镜像（面板/菜单文案走 translate()，需与主界面一致）
           if (s?.lang) curLang = s.lang as Lang;
         })

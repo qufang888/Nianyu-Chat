@@ -50,8 +50,12 @@ import {
   ModelApiError,
 } from './ai';
 import { createBackup, restoreBackup, peekBackupVersion, convertLegacyBackup, BACKUP_EXTENSION, createPortableBackup, restorePortableBackup, peekBackupInfo } from './backup';
+// v3.0.31：旧版 ZIP 真解析转换（不再走仅整体加密的 convertLegacyBackup）。
+import { analyzeLegacyZip, convertLegacyZipToV2 } from './legacyZipConverter';
 // v3.0.18：对局归档 JSON 也纳入加密范围（dataDir/matches/*.json）。
-import { readBinary, writeBinary, writeText } from './secureStore';
+import { readBinary, writeBinary, writeText, loadKeyOrThrow, KEY_FILE_NAME } from './secureStore';
+// v3.0.31：用户导入字体（nyfont:// 协议 + font:* IPC；字体存 userData/fonts，不进备份）
+import { importFont, listFonts, removeFont, FONT_DIR_NAME, FONT_EXT_MAGIC } from './fontRegistry';
 // v3.0.30：受控 HTTP 插件工具统一执行桥（IPC 与 AI tool_calls 共用同一安全链路）
 import { callPluginToolIpc, callPluginToolByFullName, listPluginInvocations, clearPluginInvocations } from './pluginBridge';
 // v3.0.30：狗头军师完整插件（专属知识库 / 工具 / 多步骤工作流 / 内置 Plugin 种子）
@@ -104,6 +108,8 @@ import { classifyDiaryCommentTone } from './diaryTone';
 import { applyAlwaysOnTop, MINI_WINDOW_LEVEL } from './windowLevels';
 // v3.0.15+：坐标进入原生 setPosition 前的有限数护栏，杜绝 gin 参数转换失败炸主进程。
 import { safeSetPosition } from './safeWindowGeometry';
+// v3.0.31 T04：最大化拖动还原首帧坐标与工作区钳制，渲染层/主进程共用同一纯函数。
+import { computeFirstFrame } from '../src/utils/maxDragRestore';
 // v2.3.97：自绘弹窗桥。接管原先 2 处 dialog.showMessageBox + 9 处
 // dialog.showOpenDialog/showSaveDialog —— 全部改为「推给渲染层弹主题内弹窗 + 等回传」。
 import {
@@ -304,6 +310,8 @@ function pushMediaUnread(
 // 必须在 app ready 之前注册为特权协议，才能被 <audio> 正常加载。
 protocol.registerSchemesAsPrivileged([
   { scheme: 'nysound', privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: true } },
+  // v3.0.31：导入字体协议。standard+secure+fetch 才能被 FontFace / CSS @font-face 正常加载。
+  { scheme: 'nyfont', privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: true } },
   // V3：桌面角色素材（解压后的 Live2D/3D/图片）。standard+secure 才能被 GLTFLoader / fetch 正常读取，
   // corsEnabled 让 file:// 与 dev server 两个来源都能跨源取得素材。
   {
@@ -7581,6 +7589,12 @@ function registerIPC(): void {
   // `character:importCard` 与 `file:saveText` 已迁至 dialogBridge.ts（v2.3.97 自绘选择器）；
   // 前者的解析逻辑抽成本文件的 `importCharacterCardFrom`，由 dialogBridge 复用。
 
+  // ===== v3.0.31 字体导入（只落盘，不改 settings.fontFamily）=====
+  const fontUserData = app.getPath('userData');
+  ipcMain.handle('font:import', (_e, srcPath: string) => importFont(String(srcPath || ''), fontUserData));
+  ipcMain.handle('font:list', () => listFonts(fontUserData));
+  ipcMain.handle('font:remove', (_e, id: string) => removeFont(String(id || ''), fontUserData));
+
   ipcMain.handle('image:get', (_e, p) => {
     try {
       if (!p || !fs.existsSync(p)) return null;
@@ -7822,6 +7836,43 @@ function registerIPC(): void {
   ipcMain.handle('backup:convertLegacy', (_e, zipPath: string) =>
     convertLegacyBackup(String(zipPath || ''))
   );
+
+  // v3.0.31：旧 ZIP 真解析 → 独立 v2 新文件；原 ZIP 字节 / mtime 不变。
+  ipcMain.handle('backup:convertLegacyToV2', (_e, zipPath: string) => {
+    const src = String(zipPath || '');
+    const stem = path.basename(src, path.extname(src));
+    const dest = uniquifyBackupDest(path.join(path.dirname(src), `${stem}_v2${BACKUP_EXTENSION}`));
+    return convertLegacyZipToV2({
+      zipPath: src,
+      destPath: dest,
+      userData: app.getPath('userData'),
+      appVersion: app.getVersion(),
+    });
+  });
+  // v3.0.31：旧 ZIP 兼容导入 = 真解析转 v2 → 用一次性口令还原 → 清理临时容器 → 重启。
+  ipcMain.handle('backup:importLegacyZip', (_e, zipPath: string) => {
+    const src = String(zipPath || '');
+    const userData = app.getPath('userData');
+    const masterKey = loadKeyOrThrow(path.join(userData, KEY_FILE_NAME));
+    const report = analyzeLegacyZip(src, masterKey);
+    const dest = path.join(app.getPath('temp'), `nianyu-legacy-${Date.now()}.ny`);
+    const converted = convertLegacyZipToV2({
+      zipPath: src,
+      destPath: dest,
+      userData,
+      appVersion: app.getVersion(),
+      masterKey,
+    });
+    try {
+      restorePortableBackup(converted.path, dm.dataDirectory, converted.passphrase);
+    } finally {
+      try { if (fs.existsSync(converted.path)) fs.unlinkSync(converted.path); } catch { /* ignore */ }
+    }
+    dm.reloadAll();
+    app.relaunch();
+    app.exit(0);
+    return { report };
+  });
 
   // ===== v3.0.19 可携带备份（全部追加；上面既有 backup 通道一行未动）=====
   // 创建：防覆盖改名 → 生成一次性口令并封装主密钥 → 全量收集打包。口令仅随返回值回传一次。
@@ -9009,6 +9060,41 @@ function registerIPC(): void {
     }
   );
 
+  // v3.0.31 T04：最大化拖动还原的一次性状态交接。只做一次 unmaximize，
+  // 不轮询光标、不新增第二光标源；后续跟手仍走既有 rAF + window-drag-to 链。
+  ipcMain.handle(
+    'window:beginMaxDragRestore',
+    (
+      e,
+      req: { screenX: number; screenY: number; ratioX: number; ratioY: number }
+    ): { restored: boolean; normalBounds?: Electron.Rectangle; workArea?: Electron.Rectangle; firstFrame?: { x: number; y: number } } => {
+      const win = BrowserWindow.fromWebContents(e.sender);
+      if (!win || win.isDestroyed() || !win.isMaximized()) return { restored: false };
+      const sx = Number(req?.screenX);
+      const sy = Number(req?.screenY);
+      const rx = Number(req?.ratioX);
+      const ry = Number(req?.ratioY);
+      if (![sx, sy, rx, ry].every((v) => Number.isFinite(v))) return { restored: false };
+      const normal = win.getNormalBounds();
+      const display = screen.getDisplayMatching({
+        x: normal.x,
+        y: normal.y,
+        width: Math.max(1, normal.width),
+        height: Math.max(1, normal.height),
+      });
+      const wa = display.workArea;
+      const firstFrame = computeFirstFrame(sx, sy, rx, ry, normal, wa);
+      win.unmaximize();
+      safeSetPosition(win, firstFrame.x, firstFrame.y);
+      return {
+        restored: true,
+        normalBounds: { x: normal.x, y: normal.y, width: normal.width, height: normal.height },
+        workArea: { x: wa.x, y: wa.y, width: wa.width, height: wa.height },
+        firstFrame,
+      };
+    }
+  );
+
   // v3.0.15+ 原生框根治：本 handler 是「渲染层坐标 → 主进程原生 setPosition」的直接入口。
   // 旧实现 `Math.round(x)` / `Math.round(y)` 对 undefined / NaN / 非数字对象会得到 NaN，
   // 传给 Electron 32 的 setPosition(x, y) 时第二个参数为 NaN ⇒ gin 抛
@@ -9238,6 +9324,26 @@ app.whenReady().then(() => {
       const raw = request.url.replace(/^nysound:\/*/, '');
       const file = path.basename(decodeURIComponent(raw));
       callback({ path: path.join(customSoundsDir, file) });
+    } catch {
+      callback({ path: '' });
+    }
+  });
+  // v3.0.31：nyfont://<id>.<ext> -> userData/fonts/<id>.<ext>
+  // 同样用 basename + 扩展名白名单双重防线，杜绝路径穿越与任意文件读取。
+  const customFontsDir = path.join(app.getPath('userData'), FONT_DIR_NAME);
+  try {
+    fs.mkdirSync(customFontsDir, { recursive: true });
+  } catch { /* ignore */ }
+  protocol.registerFileProtocol('nyfont', (request, callback) => {
+    try {
+      const raw = request.url.replace(/^nyfont:\/*/, '');
+      const file = path.basename(decodeURIComponent(raw));
+      const ext = path.extname(file).replace(/^\./, '').toLowerCase();
+      if (!Object.prototype.hasOwnProperty.call(FONT_EXT_MAGIC, ext)) {
+        callback({ path: '' });
+        return;
+      }
+      callback({ path: path.join(customFontsDir, file) });
     } catch {
       callback({ path: '' });
     }

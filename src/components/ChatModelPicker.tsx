@@ -8,7 +8,8 @@ import { PROVIDER_DEFAULTS } from '../types';
 import { useRetract } from '../hooks/useRetract';
 import { flashElement } from '../utils/flash';
 // v2.3.112 F5：搜索改走全局唯一真源（模糊匹配 + 关联度排序），删除自建打分
-import { rankCandidates } from '../utils/fuzzySearch';
+import { MAX_SUGGESTIONS, rankCandidates } from '../utils/fuzzySearch';
+import SuggestMore from './SuggestMore';
 
 // 聊天模型切换（v2.3.41，仅单聊）：
 // 人物编辑中绑定的模型 = 该人物聊天的默认模型；其他操作菜单可勾选「跟随人物（或默认）模型」——
@@ -94,13 +95,16 @@ export const ChatModelPicker: React.FC<{ chatType: string; chatId: string }> = (
   // rankCandidates —— 与设置页 / 聊天列表 / 指南搜索同一套模糊匹配与关联度排序。
   // 模型 ID 与提供方名进 keywords：仍可被搜到，但权重低于名称命中（不喧宾夺主）。
   // 结果区不截断（列表小，全部渲染），可见行数由结果区 maxHeight 控制。
-  const results = (() => {
+  // v3.0.31 统一规则：默认只渲染 5 条，>5 由 SuggestMore 显示「展开全部候选项（还有 N 个）」
+  const [suggestExpanded, setSuggestExpanded] = useState(false);
+  const allResults = (() => {
     if (!q.trim()) return [];
     return rankCandidates(q, list, (m) => ({
       label: m.name,
       keywords: [m.model, providerLabel(m.provider)],
     })).map((r) => r.item);
   })();
+  const results = suggestExpanded ? allResults : allResults.slice(0, MAX_SUGGESTIONS);
 
   // 与设置内搜索一致：点击搜索结果 → 关闭搜索、列表滚动到对应模型并高亮闪动（需求 4：统一 1s×5=5s）
   const jumpTo = (id: string) => {
@@ -160,7 +164,7 @@ export const ChatModelPicker: React.FC<{ chatType: string; chatId: string }> = (
                 className="chat-model-picker-input"
                 autoFocus
                 value={q}
-                onChange={(e) => setQ(e.target.value)}
+                onChange={(e) => { setQ(e.target.value); setSuggestExpanded(false); }}
                 placeholder={t('chat.modelSearchPlaceholder')}
                 style={{
                   width: '100%', boxSizing: 'border-box', padding: '6px 8px', fontSize: 13, marginBottom: 6,
@@ -170,7 +174,7 @@ export const ChatModelPicker: React.FC<{ chatType: string; chatId: string }> = (
                 <>
                   <div
                     className="chat-model-picker-results"
-                    style={{ maxHeight: 150, overflowY: 'auto', marginBottom: 6 }}
+                    style={{ maxHeight: suggestExpanded ? '45vh' : 150, overflowY: 'auto', marginBottom: 6 }}
                   >
                     {results.map((m) => (
                       <div
@@ -193,14 +197,12 @@ export const ChatModelPicker: React.FC<{ chatType: string; chatId: string }> = (
                   </div>
                   {/* v2.3.113 ⑤：「还有 N 项」移出结果滚动区，常驻可见（之前需滚到
                       结果区底部才能看到）；口径与 MessageSearch 一致 */}
-                  {results.length > 5 && (
-                    <div
-                      className="chat-model-picker-more"
-                      style={{ fontSize: 12, padding: '6px 8px', marginBottom: 6, color: 'var(--color-text-muted)' }}
-                    >
-                      {t('search.moreItems', { n: results.length - 5 })}
-                    </div>
-                  )}
+                  <SuggestMore
+                    total={allResults.length}
+                    visible={MAX_SUGGESTIONS}
+                    expanded={suggestExpanded}
+                    onToggle={() => setSuggestExpanded((v) => !v)}
+                  />
                 </>
               )}
               <div style={{ overflowY: 'auto', maxHeight: 220 }}>

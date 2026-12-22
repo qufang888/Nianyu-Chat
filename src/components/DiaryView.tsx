@@ -13,7 +13,8 @@ import {
   resolveDiaryIdentity,
   type DiaryIdentity,
 } from '../utils/diaryIdentity';
-import { MAX_SUGGESTIONS, highlightParts, suggest } from '../utils/fuzzySearch';
+import { MAX_SUGGESTIONS, highlightParts, rankCandidates } from '../utils/fuzzySearch';
+import SuggestMore from './SuggestMore';
 import { flashElement } from '../utils/flash';
 import {
   buildSearchIndex, hasEffectiveCondition, resolveQuery, searchDiaries,
@@ -516,16 +517,20 @@ export const DiaryView: React.FC<{
     scope !== 'all' || logic !== 'AND' || sort !== 'relevance'
   );
 
-  const suggestions = useMemo(
-    () => suggest(searchText, entries, (e) => ({
+  // v3.0.31 统一规则：全部命中按关联度排序；默认只渲染 5 条，>5 提供「展开全部候选项（还有 N 个）」
+  const [suggestExpanded, setSuggestExpanded] = useState(false);
+  const allSuggestions = useMemo(
+    () => rankCandidates(searchText, entries, (e) => ({
       label: `${e.date} ${e.title || ''} ${e.content}`.trim(),
       keywords: [e.date, e.title || ''],
-    }), MAX_SUGGESTIONS),
+    })).map((r) => r.item),
     [searchText, entries]
   );
+  const suggestions = suggestExpanded ? allSuggestions : allSuggestions.slice(0, MAX_SUGGESTIONS);
 
   /** 防抖：280ms 后提交文本并重置页码；历史只在提交时写入，不逐字污染。 */
   useEffect(() => {
+    setSuggestExpanded(false);
     const timer = window.setTimeout(() => {
       setCommittedText(searchText);
       setPage(1);
@@ -837,6 +842,12 @@ export const DiaryView: React.FC<{
                         )}
                       </button>
                     ))}
+                    <SuggestMore
+                      total={allSuggestions.length}
+                      visible={MAX_SUGGESTIONS}
+                      expanded={suggestExpanded}
+                      onToggle={() => setSuggestExpanded((v) => !v)}
+                    />
                   </div>
                 )}
                 <div className="diary-hint diary-hint--tight">{t('diary.searchInlineHint')}</div>

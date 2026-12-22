@@ -5,6 +5,13 @@ import { useI18n } from '../i18n/I18nContext';
 import { useTheme } from '../theme/ThemeContext';
 import { AvatarImg } from './ChatList';
 import { isGroupEnabled } from '../utils/animControl';
+import {
+  DBLCLICK_SUPPRESS_MS,
+  computeDragOffset,
+  computeGrabRatio,
+  shouldBeginRestore,
+  isDblClickSuppressed,
+} from '../utils/maxDragRestore';
 
 interface CustomTitleBarProps {
   variant?: 'main' | 'mini';
@@ -102,15 +109,35 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
   const dragRef = useRef(false);
   const dragOffRef = useRef({ x: 0, y: 0 });
   const titleRef = useRef<HTMLDivElement>(null);
+  // 最大化拖动的「一次性状态交接」：只记录抓取参数，超过阈值才 invoke 主进程还原。
+  const maxDragRef = useRef<{
+    startX: number; startY: number; ratioX: number; ratioY: number; invoked: boolean;
+  } | null>(null);
+  const restoringRef = useRef(false);
+  const suppressDblClickUntilRef = useRef(0);
 
   const handleMouseDown = (e: React.MouseEvent) => {
     if (e.button !== 0) return;
     // 点到了按钮上 → 不拖动
     const t = e.target as HTMLElement;
     if (t.closest('.ctb-btn, .ctb-right, .mini-title-btns')) return;
-    // 在最大化窗口上拖动无效
-    if (!isMini && isMax) return;
     if (!api.windowDragTo) return;
+    if (!isMini && isMax) {
+      // v3.0.31：不再早退；先记录抓取比例，等移动超过阈值再一次性还原。
+      const ratio = computeGrabRatio(
+        e.screenX, e.screenY, window.screenX, window.screenY, window.outerWidth, window.outerHeight
+      );
+      maxDragRef.current = {
+        startX: e.screenX,
+        startY: e.screenY,
+        ratioX: ratio.ratioX,
+        ratioY: ratio.ratioY,
+        invoked: false,
+      };
+      dragRef.current = true;
+      return;
+    }
+    // 普通拖动（未最大化）行为逐字保持原样
     dragRef.current = true;
     dragOffRef.current = { x: e.screenX - window.screenX, y: e.screenY - window.screenY };
   };
@@ -131,8 +158,40 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
       hasPending = false;
       api.windowDragTo!(pendingX, pendingY);
     };
-    const onMouseMove = (e: MouseEvent) => {
+    const onMouseMove = async (e: MouseEvent): Promise<void> => {
       if (!dragRef.current) return;
+      if (restoringRef.current) return; // 一次性还原在途，等首帧坐标回来再继续跟手
+      const pendingRestore = maxDragRef.current;
+      if (pendingRestore && !pendingRestore.invoked) {
+        if (!shouldBeginRestore(pendingRestore.startX, pendingRestore.startY, e.screenX, e.screenY)) return; // 阈值内不还原，留给单击/双击
+        pendingRestore.invoked = true;
+        if (!api.beginMaxDragRestore) {
+          dragRef.current = false;
+          maxDragRef.current = null;
+          return;
+        }
+        restoringRef.current = true;
+        try {
+          const res = await api.beginMaxDragRestore({
+            screenX: pendingRestore.startX,
+            screenY: pendingRestore.startY,
+            ratioX: pendingRestore.ratioX,
+            ratioY: pendingRestore.ratioY,
+          });
+          if (!res.restored || !res.firstFrame) {
+            dragRef.current = false;
+            maxDragRef.current = null;
+            return;
+          }
+          // 抑制紧随的 dblclick；抓取点按主进程返回的首帧定位，后续 1:1 跟手。
+          suppressDblClickUntilRef.current = Date.now() + DBLCLICK_SUPPRESS_MS;
+          dragOffRef.current = computeDragOffset(e.screenX, e.screenY, res.firstFrame);
+          maxDragRef.current = null;
+        } finally {
+          restoringRef.current = false;
+        }
+      }
+      // 既有 rAF 合帧链：每帧只发最后一次坐标，不新增轮询、不改光标。
       pendingX = e.screenX - dragOffRef.current.x;
       pendingY = e.screenY - dragOffRef.current.y;
       hasPending = true;
@@ -140,6 +199,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
     };
     const onMouseUp = () => {
       dragRef.current = false;
+      maxDragRef.current = null;
       if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
       // 松手前把最后位置补发，避免末尾一帧被合帧丢弃
       if (hasPending) { hasPending = false; api.windowDragTo!(pendingX, pendingY); }
@@ -169,6 +229,8 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
   };
   // 双击标题栏空白区 → 最大化/还原（与原生行为一致）
   const onDoubleClick = () => {
+    // 拖动还原后 300ms 内的 dblclick 视为同一次手势，避免还原与双击最大化/还原叠加。
+    if (isDblClickSuppressed(Date.now(), suppressDblClickUntilRef.current)) return;
     if (!isMini) toggleMax();
   };
 

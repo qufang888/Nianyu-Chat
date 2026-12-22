@@ -1362,6 +1362,7 @@ export interface UpdateStatus {
   assetSize?: number;
   sumAssetUrl?: string; // .sha256 校验文件直链（release assets 透传，与安装包同源同通道下载）
   sumAssetSize?: number; // .sha256 校验文件字节数（下载后顺带校验，可选加固）
+  sumAssetName?: string; // 与安装包严格配对的 .sha256 资产名
   releaseUrl?: string;
   notes?: string;
   publishedAt?: string;
@@ -1370,6 +1371,8 @@ export interface UpdateStatus {
   percent?: number;
   filePath?: string; // 下载完成后的本地路径
   message?: string;
+  errorCode?: string; // 更新器错误分类码（E_CONNECT_TIMEOUT/E_READ_IDLE_TIMEOUT/E_HTTP_STATUS 等，不参与 i18n）
+  redirectChain?: string[]; // 最近一次下载的重定向链（诊断用）
   manual?: boolean; // 是否用户手动触发的检查
   checkedAt?: number;
 }
@@ -1519,7 +1522,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   visionModelId: '',
   models: [],
   modelGroups: [],
-  theme: 'wechat',
+  theme: 'galaxy',
   lang: 'zh',
   windowBounds: { x: 0, y: 0, width: 1200, height: 800 },
   lastBackupTime: null,
@@ -1828,6 +1831,22 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
 };
 
+/** v3.0.31：用户拖入导入的字体资产（机器本地，不进备份）。 */
+export interface FontAsset {
+  /** 随机 8 位 hex，文件名即 <id>.<ext>。 */
+  id: string;
+  /** 用户可读名（源文件名去扩展名，截断 40 字）。 */
+  name: string;
+  /** CSS FontFace family 名，固定 NianyuFont_<id>。 */
+  family: string;
+  format: 'truetype' | 'opentype' | 'woff' | 'woff2' | 'ttc';
+  ext: string;
+  /** 文件字节数。 */
+  size: number;
+  /** ISO 8601 导入时间。 */
+  importedAt: string;
+}
+
 // 字体样式选项：key -> CSS font-family 栈（含中英文回退，跨平台安全）
 // 关系类别枚举：AI 判定关系值时只能从中精确选一个 key，避免自由文本前后不一致导致标签乱跳。
 export const RELATION_TYPES = ['lover', 'friend', 'ambiguous', 'mentor', 'colleague', 'stranger', 'rival', 'secret_crush', 'family', 'classmate', 'partner', 'enemy', 'idol', 'benefactor', 'kindred'] as const;
@@ -2047,6 +2066,46 @@ export interface RestoreRequest {
   source: 'drag' | 'settings';
 }
 
+// ===== v3.0.31 旧版 ZIP 真解析转换（非改名，字段映射）=====
+export interface LegacyProgress {
+  done: number;
+  total: number;
+  current: string;
+}
+
+export interface LegacySkippedItem {
+  path: string;
+  reason: string;
+}
+
+export interface LegacyConversionReport {
+  /** 成功映射到 v2 容器的文件数。 */
+  migratedFiles: number;
+  /** 成功映射的文件字节数。 */
+  migratedBytes: number;
+  /** 有意不迁移 / 旧格式从未收录的数据，逐项列明，禁止静默丢弃。 */
+  skipped: LegacySkippedItem[];
+  /** 旧 _backup_meta.json 中的 appVersion；无清单为 null。 */
+  appVersion: string | null;
+}
+
+export interface LegacyConvertResult {
+  /** 独立新文件路径（不覆盖原 ZIP）。 */
+  path: string;
+  /** 一次性口令，仅返回一次，不落盘。 */
+  passphrase: string;
+  report: LegacyConversionReport;
+}
+
+export interface LegacyConvertOptions {
+  zipPath: string;
+  destPath: string;
+  userData: string;
+  appVersion: string;
+  masterKey?: Buffer;
+  onProgress?: (p: LegacyProgress) => void;
+}
+
 export interface BackupSource {
   key: BackupSourceKey;
   /** 解包临时目录中的源，或（master-key）解封出的 key Buffer 所在路径。 */
@@ -2056,4 +2115,22 @@ export interface BackupSource {
   /** 还原目标绝对路径。 */
   targetPath: string;
   isDirectory: boolean;
+}
+
+// ===== v3.0.31 最大化标题栏拖动还原（一次性状态交接，不新增轮询）=====
+export interface MaxDragRestoreRequest {
+  /** 抓取点的屏幕坐标（DIP），与 mousemove 的 screenX/screenY 同一坐标系。 */
+  screenX: number;
+  screenY: number;
+  /** 抓取点相对最大化窗口的比例（0~1），用于还原后保持抓取点不跳。 */
+  ratioX: number;
+  ratioY: number;
+}
+
+export interface MaxDragRestoreResult {
+  restored: boolean;
+  normalBounds?: { x: number; y: number; width: number; height: number };
+  workArea?: { x: number; y: number; width: number; height: number };
+  /** 还原后第一帧窗口左上角（DIP），已按显示器工作区钳制。 */
+  firstFrame?: { x: number; y: number };
 }

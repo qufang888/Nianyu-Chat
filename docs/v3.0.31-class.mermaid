@@ -1,0 +1,145 @@
+classDiagram
+    class LegacyZipConverter {
+        +string META_NAME
+        +string LEGACY_META_NAME
+        +number MAX_ENTRIES
+        +convertLegacyZipToV2(opts LegacyConvertOptions) LegacyConvertResult
+        +analyzeLegacyZip(zipPath string) LegacyConversionReport
+        +mapEntryName(rawName string, rootIsData boolean) string
+        +assertSafeEntry(entryName string, tmpDir string) void
+    }
+    class LegacyConvertOptions {
+        +string zipPath
+        +string destPath
+        +string userData
+        +string appVersion
+        +Buffer masterKey
+        +onProgress(p LegacyProgress) void
+    }
+    class LegacyConvertResult {
+        +string path
+        +string passphrase
+        +LegacyConversionReport report
+    }
+    class LegacyConversionReport {
+        +number migratedFiles
+        +number migratedBytes
+        +LegacySkippedItem[] skipped
+        +string appVersion
+    }
+    class LegacySkippedItem {
+        +string path
+        +string reason
+    }
+    class LegacyProgress {
+        +number done
+        +number total
+        +string current
+    }
+    class PortableBackupService {
+        +string dataDir
+        +string userData
+        +createPortableBackup(dest string, appVersion string) PortableCreateResult
+        +restorePortableBackup(backupPath string, passphrase string) void
+        +peekBackupInfo(backupPath string) BackupPeekInfo
+        +detectBackupKind(buf Buffer) BackupKind
+        +buildRestoreUnits(tmp string, dataDir string, userData string, masterKey Buffer, metaSources Object[]) RestoreUnit[]
+    }
+    class AtomicRestorer {
+        +RestoreUnit[] units
+        +string tmpDir
+        +plan() void
+        +backupOlds() void
+        +replaceAll() void
+        +rollback() void
+        +commit() void
+        +execute() void
+    }
+    class RestoreUnit {
+        +BackupSourceKey key
+        +string backupKey
+        +string srcPath
+        +string targetPath
+        +boolean isDirectory
+        +boolean isMasterKey
+        +Buffer masterKeyBuffer
+    }
+    class UpdaterService {
+        +string OWNER
+        +string REPO
+        +number DOWNLOAD_IDLE_TIMEOUT_MS
+        +number SHA256_RETRY_MAX
+        +number CONNECT_TIMEOUT_MS
+        +fetchLatestRelease() Promise~LatestInfo~
+        +netDownloadToBuffer(url string) Promise~Buffer~
+        +netDownloadToFile(url string, dest string) Promise~Object~
+        +fetchExpectedChecksum(url string, size number) Promise~string~
+        +downloadUpdate() Promise~UpdateStatus~
+        +runInstaller() boolean
+    }
+    class HashMismatchError {
+        +string name
+    }
+    class TitleBarDragController {
+        +boolean dragRef
+        +Object dragOffRef
+        +PendingMaxDrag pendingMaxRef
+        +boolean suppressNextDblClickRef
+        +handleMouseDown(e MouseEvent) void
+        +onMouseMove(e MouseEvent) void
+        +onMouseUp() void
+        +tryBeginMaxDragRestore(e MouseEvent) Promise~boolean~
+    }
+    class PendingMaxDrag {
+        +number startScreenX
+        +number startScreenY
+        +number ratioX
+        +number offsetY
+    }
+    class MainDragHandlers {
+        +handleBeginMaxDragRestore(win BrowserWindow) Object
+        +handleDragTo(win BrowserWindow, x number, y number) void
+    }
+    class SafeWindowGeometry {
+        +isFiniteCoord(value unknown) boolean
+        +safeSetPosition(win BrowserWindow, x number, y number) void
+        +clampToDisplayWorkArea(x number, y number, width number, height number) Object
+    }
+    class BackupRestoreHost {
+        +handleRequest(req RestoreRequest) Promise~void~
+        +submitPass(pass string) Promise~void~
+        +handleLegacyZip(path string) Promise~void~
+    }
+    class BackupBus {
+        +showCreated(result PortableCreateResult) void
+        +requestRestore(req RestoreRequest) void
+        +setDragActive(active boolean) void
+    }
+    class ThemeProvider {
+        +ThemeName theme
+        +AppSettings settings
+        +setTheme(t ThemeName) void
+        +reloadSettings() Promise~void~
+    }
+    class AppSettings {
+        +ThemeName theme
+        +boolean firstRunDone
+        +WindowBounds windowBounds
+    }
+
+    LegacyZipConverter ..> LegacyConvertOptions : uses
+    LegacyZipConverter ..> LegacyConvertResult : returns
+    LegacyConvertResult *-- LegacyConversionReport
+    LegacyConversionReport *-- LegacySkippedItem
+    LegacyConversionReport *-- LegacyProgress
+    LegacyZipConverter --> PortableBackupService : reuses wrap and header
+    PortableBackupService --> AtomicRestorer : execute
+    AtomicRestorer *-- RestoreUnit
+    BackupRestoreHost --> LegacyZipConverter : via IPC
+    BackupRestoreHost --> PortableBackupService : via IPC
+    BackupRestoreHost --> BackupBus : subscribes
+    TitleBarDragController *-- PendingMaxDrag
+    TitleBarDragController --> MainDragHandlers : window:beginMaxDragRestore / window-drag-to
+    MainDragHandlers --> SafeWindowGeometry : safeSetPosition
+    UpdaterService ..> HashMismatchError : throws
+    ThemeProvider --> AppSettings : reads and writes

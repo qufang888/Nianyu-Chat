@@ -465,10 +465,17 @@ function buildRestoreUnits(
   ): void => {
     const entry = metaSources.find((s) => s.key === key);
     const prefix = entry?.prefix || fallbackPrefix;
+    const srcPath = path.join(tmp, prefix);
+    // v3.0.31：旧 ZIP 转换产物只有 data/，userData 5 类源从未被旧格式收录。
+    // data 必填；其余源仅当解包目录中确实存在才建 unit，否则 AtomicRestorer.plan() 会误判格式错误。
+    if (key === 'data' && !fs.existsSync(srcPath)) {
+      throw makeError('E_BACKUP_FORMAT', '备份缺少 data/ 数据目录');
+    }
+    if (key !== 'data' && !fs.existsSync(srcPath)) return;
     units.push({
       key,
       backupKey: key,
-      srcPath: path.join(tmp, prefix),
+      srcPath,
       targetPath: target,
       isDirectory,
     });

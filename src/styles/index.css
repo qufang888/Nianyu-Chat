@@ -823,7 +823,7 @@ input[type='range']::-moz-range-thumb {
   user-select: none;
   flex: 0 0 auto;
   vertical-align: middle;
-  transition: border-color calc(0.15s * var(--anim-speed, 1)), color calc(0.15s * var(--anim-speed, 1));
+  transition: border-color var(--transition), color var(--transition);
 }
 .hint-icon:hover,
 .hint-icon:focus {
@@ -929,7 +929,7 @@ input[type='range']::-moz-range-thumb {
   border: none;
   cursor: pointer;
   border-radius: var(--radius-sm);
-  transition: background calc(0.15s * var(--anim-speed)) linear;
+  transition: background var(--transition);
 }
 /* 用 :not(:disabled) 限定，禁用态不响应 hover（否则「禁用中仍变色」看起来像可点） */
 .msg-resend-btn:not(:disabled):hover {
@@ -1438,7 +1438,7 @@ html[data-anim-off~="panel"] .skill-call-spinner {
   color: var(--color-text-secondary);
   cursor: pointer;
   flex-shrink: 0;
-  transition: color calc(0.15s * var(--anim-speed, 1)), border-color calc(0.15s * var(--anim-speed, 1)), background calc(0.15s * var(--anim-speed, 1));
+  transition: color var(--transition), border-color var(--transition), background var(--transition);
 }
 .idle-toggle .idle-toggle-knob {
   width: 26px;
@@ -1446,7 +1446,8 @@ html[data-anim-off~="panel"] .skill-call-spinner {
   border-radius: 999px;
   background: var(--color-border);
   position: relative;
-  transition: background calc(0.15s * var(--anim-speed, 1));
+  /* 兜底值：独立 QA 文档只加载 index.css 时不至于把过渡判成 0s */
+  transition: background var(--transition, calc(0.3s * var(--anim-speed, 1)) ease);
   flex-shrink: 0;
 }
 .idle-toggle .idle-toggle-knob::after {
@@ -1724,13 +1725,36 @@ html[data-anim-off~="panel"] .skill-call-spinner {
   flex-direction: column;
   animation: popupLinearIn calc(0.16s * var(--anim-speed, 1)) linear;
 }
-/* v2.3.121：初次配置向导（.ob-modal）换肤也要丝滑——与主窗口一样随 data-theme 翻转做
-   0.3s 渐变，不再突然变色。.modal 已在 animControl 的 theme 组登记，动效总开关关闭时
-   该过渡会被统一 kill，无需额外登记。 */
+/* v3.0.31 主题渐变同步（F2/F3）：向导/设置内**所有随主题变色的文字、背景、边框**
+   统一走同一条 var(--transition)（0.3s × --anim-speed）单层过渡。
+   不要再让 :root 的已注册颜色变量另行插值（见 theme/variables.css:70 注释），
+   否则会出现「变量 0.4s + 元素 0.3s」双缓动长尾。
+   作用域显式列出而非 `*`：避免覆盖 .btn-primary 自身的 opacity 过渡等局部规则。
+   新补 .modal-head / .modal-close / .ob-modal-foot —— 这三块此前完全没有过渡，
+   是「一部分文字瞬间变色」的来源之一。 */
 .ob-modal,
 .ob-modal .modal-body,
-.ob-modal .modal-body * {
+.ob-modal .modal-head,
+.ob-modal .modal-close,
+.ob-modal-foot,
+.ob-modal .modal-body .section-title,
+.ob-modal .modal-body .section-title *,
+.ob-modal .modal-body .theme-card,
+.ob-modal .modal-body .theme-card *,
+.ob-modal .modal-body .field,
+.ob-modal .modal-body .field *,
+.ob-modal .modal-body input,
+.ob-modal .modal-body textarea,
+.ob-modal .modal-body label,
+.ob-modal .modal-body label *,
+.ob-modal .modal-body .hint-icon {
   transition: background var(--transition), color var(--transition), border-color var(--transition);
+}
+/* 按钮保留原有 opacity 过渡（disabled 态），同时补齐主题色过渡 */
+.ob-modal .modal-body button,
+.ob-modal-foot button {
+  transition: background var(--transition), color var(--transition), border-color var(--transition),
+    opacity var(--transition);
 }
 .modal-head {
   padding: 16px 20px;
@@ -2116,7 +2140,7 @@ html[data-anim-off~="panel"] .skill-call-spinner {
   background: var(--color-input-bg);
   border: 1px solid var(--color-border);
   color: var(--color-text);
-  transition: background calc(0.15s * var(--anim-speed, 1)), border-color calc(0.15s * var(--anim-speed, 1));
+  transition: background var(--transition), border-color var(--transition);
 }
 .srb-item:hover {
   background: var(--color-hover);
@@ -2151,7 +2175,7 @@ html[data-anim-off~="panel"] .skill-call-spinner {
   cursor: pointer;
   padding: 0 1px;
   border-radius: 3px;
-  transition: background calc(0.15s * var(--anim-speed, 1)) ease;
+  transition: background var(--transition);
 }
 .cite-badge:hover {
   background: rgba(128, 128, 128, 0.18);
@@ -2984,7 +3008,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   color: var(--color-text);
   cursor: pointer;
   font-size: calc(13px * var(--font-scale));
-  transition: border-color calc(0.15s * var(--anim-speed, 1)) ease, background calc(0.15s * var(--anim-speed, 1)) ease, transform calc(0.05s * var(--anim-speed, 1)) ease;
+  transition: border-color var(--transition), background var(--transition), transform calc(0.05s * var(--anim-speed, 1)) ease;
   user-select: none;
 }
 .event-modal .event-option:hover {
@@ -3063,7 +3087,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   border: none;
   border-radius: 6px;
   cursor: pointer;
-  transition: background calc(0.15s * var(--anim-speed, 1)), color calc(0.15s * var(--anim-speed, 1));
+  transition: background var(--transition), color var(--transition);
 }
 .event-modal .event-close-top:hover {
   background: rgba(0,0,0,0.08);
@@ -4513,7 +4537,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   color: var(--color-text, #222);
   font-size: 13px;
   cursor: pointer;
-  transition: background calc(0.15s * var(--anim-speed, 1));
+  transition: background var(--transition);
 }
 .settings-nav-item:hover {
   background: var(--color-hover, rgba(127, 127, 127, 0.12));
@@ -4567,7 +4591,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   border: 1px solid var(--color-border, rgba(128, 128, 128, 0.25));
   border-radius: 10px;
   outline: none;
-  transition: border-color calc(0.15s * var(--anim-speed, 1)), box-shadow calc(0.15s * var(--anim-speed, 1));
+  transition: border-color var(--transition), box-shadow calc(0.15s * var(--anim-speed, 1));
 }
 .settings-search-input:focus {
   border-color: var(--color-primary, #3a8fd0);
@@ -4672,6 +4696,22 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   color: var(--color-text-secondary);
   border-top: 1px solid var(--color-border);
   margin-top: 3px;
+}
+/* v3.0.31：统一「展开全部候选项（还有 N 个）」入口。仅候选 >5 时由 SuggestMore 渲染。 */
+.search-suggest-more {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  font-size: 12px;
+  text-align: left;
+  color: var(--color-primary-ink);
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--color-border);
+  cursor: pointer;
+}
+.search-suggest-more:hover {
+  background: var(--color-hover);
 }
 
 /* ===== 需求 13：聊天列表顶部搜索框 ===== */
@@ -5999,7 +6039,7 @@ html[data-anim-off~='panel'] .msg-action-divider {
   border-radius: 6px;
   color: var(--color-text);
   opacity: 0.7;
-  transition: opacity calc(0.15s * var(--anim-speed, 1)) linear, background calc(0.15s * var(--anim-speed, 1)) linear;
+  transition: opacity calc(0.15s * var(--anim-speed, 1)) linear, background var(--transition);
 }
 .msg-ai-action-btn:hover:not(:disabled) {
   background: var(--color-hover);
@@ -7061,7 +7101,7 @@ html[data-anim-off~='panel'] .msg-action-divider {
   font-size: 15px;
   line-height: 1;
   cursor: pointer;
-  transition: color calc(0.15s * var(--anim-speed, 1)), background calc(0.15s * var(--anim-speed, 1)), border-color calc(0.15s * var(--anim-speed, 1));
+  transition: color var(--transition), background var(--transition), border-color var(--transition);
 }
 .tr-seg-del:hover:not(:disabled) {
   color: var(--color-danger);
@@ -7193,7 +7233,7 @@ html[data-anim-off~='panel'] .msg-action-divider {
   font-size: calc(13px * var(--font-scale));
   font-family: inherit;
   cursor: pointer;
-  transition: background-color calc(0.15s * var(--anim-speed, 1)) ease, border-color calc(0.15s * var(--anim-speed, 1)) ease, opacity calc(0.15s * var(--anim-speed, 1)) ease;
+  transition: background-color var(--transition), border-color var(--transition), opacity calc(0.15s * var(--anim-speed, 1)) ease;
 }
 .confirm-confirm-btn.is-normal {
   background: var(--color-primary);
@@ -7271,7 +7311,7 @@ html[data-anim-off~='panel'] .msg-action-divider {
   font-size: calc(12px * var(--font-scale));
   font-family: inherit;
   cursor: pointer;
-  transition: background-color calc(0.15s * var(--anim-speed, 1)) ease, color calc(0.15s * var(--anim-speed, 1)) ease;
+  transition: background-color var(--transition), color var(--transition);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -7309,7 +7349,7 @@ html[data-anim-off~='panel'] .msg-action-divider {
   color: var(--color-text);
   font-family: inherit;
   cursor: pointer;
-  transition: background-color calc(0.15s * var(--anim-speed, 1)) ease, opacity calc(0.15s * var(--anim-speed, 1)) ease;
+  transition: background-color var(--transition), opacity calc(0.15s * var(--anim-speed, 1)) ease;
 }
 .filepicker-up:hover:not(:disabled) {
   background: var(--color-hover);
@@ -7370,7 +7410,7 @@ html[data-anim-off~='panel'] .msg-action-divider {
   font-size: calc(12px * var(--font-scale));
   font-family: inherit;
   cursor: pointer;
-  transition: background-color calc(0.12s * var(--anim-speed, 1)) ease;
+  transition: background-color var(--transition);
 }
 .filepicker-row:hover {
   background: var(--color-hover);
@@ -7438,7 +7478,7 @@ html[data-anim-off~='panel'] .msg-action-divider {
   color: var(--color-text);
   font-size: calc(13px * var(--font-scale));
   font-family: inherit;
-  transition: border-color calc(0.15s * var(--anim-speed, 1)) ease;
+  transition: border-color var(--transition);
 }
 .filepicker-namefield input:focus {
   border-color: var(--color-primary);
@@ -7513,7 +7553,7 @@ html[data-anim-off~='panel'] .msg-action-divider {
   color: var(--color-text);
   font-family: inherit;
   cursor: pointer;
-  transition: background-color calc(0.15s * var(--anim-speed, 1)) ease, opacity calc(0.15s * var(--anim-speed, 1)) ease;
+  transition: background-color var(--transition), opacity calc(0.15s * var(--anim-speed, 1)) ease;
 }
 .filepicker-newdir:hover:not(:disabled) {
   background: var(--color-hover);
@@ -7542,7 +7582,7 @@ html[data-anim-off~='panel'] .msg-action-divider {
   color: var(--color-text);
   font-size: calc(12px * var(--font-scale));
   font-family: inherit;
-  transition: border-color calc(0.15s * var(--anim-speed, 1)) ease;
+  transition: border-color var(--transition);
 }
 .filepicker-mkdir input:focus {
   border-color: var(--color-primary);

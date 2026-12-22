@@ -68,13 +68,13 @@
   --line-height: 1.6;
   /* v2.3.97：跟随全局动画速度倍率（--anim-speed 由 animControl.applyAnimControl 写入各 document） */
   --transition: calc(0.3s * var(--anim-speed, 1)) ease;
-  /* 主色/主色文字平滑过渡（配合上方 @property）；--anim-speed 缩放已内含；
-     挂在 :root 即被「主题」动画组总控覆盖（.anim-off / 门禁会关掉）。
-     v2.3.122：追加三个模糊令牌——毛玻璃开关切换 / 磨砂态下切主题时模糊半径平滑渐变。 */
-  transition: --color-primary calc(0.4s * var(--anim-speed, 1)) ease,
-    --color-primary-text calc(0.4s * var(--anim-speed, 1)) ease,
-    --color-primary-ink calc(0.4s * var(--anim-speed, 1)) ease,
-    --blur calc(0.4s * var(--anim-speed, 1)) ease,
+  /* v3.0.31 主题渐变同步：上方三个 @property 颜色注册**保留**（getComputedStyle 求值 /
+     自动对比度依赖它们），但 :root 不再对它们做二次动画。
+     旧实现同时让「变量在 :root 上 0.4s 插值」与「元素 color 在 0.3s 内追随移动目标」→
+     两次 ease 串联形成 ≈0.7s 长尾，与未注册变量（瞬时跳变 + 单次 0.3s）的文字不同步。
+     现在主题色变化只由元素层 color/background/border-color 的 var(--transition) 单层承担。
+     v2.3.122：三个模糊令牌没有后代二次过渡，保留 0.4s 平滑渐变。 */
+  transition: --blur calc(0.4s * var(--anim-speed, 1)) ease,
     --window-bg-blur calc(0.4s * var(--anim-speed, 1)) ease,
     --titlebar-blur calc(0.4s * var(--anim-speed, 1)) ease;
   /* v2.3.101：文字用主色默认 = 主色本身（未染色时渲染与旧版逐像素一致）。

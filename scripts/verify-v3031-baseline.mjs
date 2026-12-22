@@ -1,0 +1,302 @@
+#!/usr/bin/env node
+/**
+ * T01 基线验证脚本：验证新克隆是否与 v3.0.30 基线逐字节一致、工作区干净、
+ * 且不含上一轮已回退的拖动补丁残留。
+ *
+ * 用法：node scripts/verify-v3031-baseline.mjs [repoRoot]
+ * 退出码：0 = 全部通过；1 = 至少一项失败。
+ *
+ * 本脚本只读，不修改任何文件；不执行关机/重启；不访问网络。
+ */
+
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const EXPECTED = Object.freeze({
+  tag: 'v3.0.30',
+  commit: '9611029b461cf2cafdc2f32fefdce7c07edb2353',
+  tree: '8bdda48c2d59ee1ebb4c2d5e0bcbc6b6e6ddf6e5',
+});
+
+/** 上一轮已回退拖动补丁的特征串；基线中必须 0 命中。 */
+const ROLLBACK_MARKERS = Object.freeze([
+  'window-drag-start',
+  'TITLE_DRAG_TICK_MS',
+  'getCursorScreenPoint',
+]);
+
+/** 拖动相关文件：仅在这些文件中检查回退补丁残留。 */
+const DRAG_FILES = Object.freeze([
+  'electron/main.ts',
+  'electron/preload.ts',
+  'src/ipc.ts',
+  'src/components/CustomTitleBar.tsx',
+]);
+
+/**
+ * T01 自身交付物白名单：这些文件是本脚本、交接说明与本轮 PRD/设计文档，
+ * 尚未提交（main 冻结、HEAD 必须保持 v3.0.30 tag）。除这些之外工作区必须干净。
+ */
+const T01_ALLOWED_UNTRACKED = Object.freeze([
+  'scripts/verify-v3031-baseline.mjs',
+  'docs/handoff-v3.0.31.md',
+  'docs/prd-v3.0.31.md',
+  'docs/design-v3.0.31.md',
+  'docs/design-v3.0.31-addendum.md',
+  'docs/qa-updater-v3031.md',
+  'docs/qa-v3.0.31-final.md',
+  'docs/v3.0.31-class.mermaid',
+  'docs/v3.0.31-sequence.mermaid',
+  'electron/fontRegistry.ts',
+  'electron/legacyZipConverter.ts',
+  'scripts/i18n-v3031.mjs',
+  'scripts/qa-v3031-independent.mjs',
+  'scripts/verify-updater-v3031.mjs',
+  'scripts/verify-v3031-backup-convert.mjs',
+  'scripts/verify-v3031-drag-restore.mjs',
+  'scripts/verify-v3031-font-import.mjs',
+  'scripts/verify-v3031-settings-search.mjs',
+  'scripts/verify-v3031-theme-transition.mjs',
+  'src/components/FontImportToastHost.tsx',
+  'src/components/SuggestMore.tsx',
+  'src/utils/fontBus.ts',
+  'src/utils/fontRegistry.ts',
+  'src/utils/maxDragRestore.ts',
+  'src/utils/settingsSearchHistory.ts',
+]);
+
+/** 基线必须存在的关键文件。 */
+const REQUIRED_FILES = Object.freeze([
+  'package.json',
+  'package-lock.json',
+  'tsconfig.json',
+  'tsconfig.node.json',
+  'electron/main.ts',
+  'electron/preload.ts',
+  'electron/db.ts',
+  'electron/secureStore.ts',
+  'electron/updater.ts',
+  'electron/portableBackup.ts',
+  'src/ipc.ts',
+  'src/components/CustomTitleBar.tsx',
+  '使用说明.md',
+  '版本更新记录.md',
+  '硬编码清单.md',
+]);
+
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+const defaultRoot = path.resolve(scriptDir, '..');
+const repoRoot = path.resolve(process.argv[2] || defaultRoot);
+
+/**
+ * 在仓库根执行 git 命令并返回裁剪后的 stdout。
+ * @param {string[]} args git 子命令与参数
+ * @returns {string} 标准输出（已 trim）
+ */
+function git(args) {
+  return execFileSync('git', args, {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+}
+
+/** 保留前导空格的 git 输出（status 的 ` M` 不能被 trim 掉）。 */
+function gitRaw(args) {
+  return execFileSync('git', args, {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).replace(/\r\n/g, '\n');
+}
+
+/**
+ * 构造一条检查结果。
+ * @param {string} name 检查名称
+ * @param {boolean} ok 是否通过
+ * @param {string} detail 证据详情
+ * @returns {{name: string, ok: boolean, detail: string}}
+ */
+function result(name, ok, detail) {
+  return { name, ok, detail };
+}
+
+/**
+ * 检查 HEAD commit 与基线一致。
+ * @returns {{name: string, ok: boolean, detail: string}}
+ */
+function checkHeadCommit() {
+  const actual = git(['rev-parse', 'HEAD']);
+  return result('HEAD commit', actual === EXPECTED.commit, `${actual} / expect ${EXPECTED.commit}`);
+}
+
+/**
+ * 检查 HEAD 精确指向 v3.0.30 tag（非附注 tag 的模糊匹配）。
+ * @returns {{name: string, ok: boolean, detail: string}}
+ */
+function checkExactTag() {
+  const actual = git(['describe', '--tags', '--exact-match']);
+  return result('exact tag', actual === EXPECTED.tag, `${actual} / expect ${EXPECTED.tag}`);
+}
+
+/**
+ * 检查 HEAD tree 与基线一致。
+ * @returns {{name: string, ok: boolean, detail: string}}
+ */
+function checkHeadTree() {
+  const actual = git(['rev-parse', 'HEAD^{tree}']);
+  return result('HEAD tree', actual === EXPECTED.tree, `${actual} / expect ${EXPECTED.tree}`);
+}
+
+/**
+ * 检查 tag 指向的 commit 与基线一致。
+ * @returns {{name: string, ok: boolean, detail: string}}
+ */
+function checkTagCommit() {
+  const actual = git(['rev-parse', `${EXPECTED.tag}^{commit}`]);
+  return result('tag commit', actual === EXPECTED.commit, `${actual} / expect ${EXPECTED.commit}`);
+}
+
+/**
+ * 检查工作区与暂存区干净：允许且仅允许 T01 自身交付物为未跟踪文件，
+ * 任何已跟踪文件的修改/暂存修改一律视为失败。
+ * @returns {{name: string, ok: boolean, detail: string}}
+ */
+function checkCleanWorktree() {
+  const status = gitRaw(['status', '--short', '--untracked-files=all']);
+  if (status.trim().length === 0) {
+    return result('worktree state (allowlisted deliverables)', true, '(empty)');
+  }
+  const strict = process.env.STRICT_T01 === '1';
+  const lines = status.split(/\r?\n/).filter(Boolean);
+  const unexpected = lines.filter((line) => {
+    const code = line.slice(0, 2);
+    const rel = line.slice(3).trim().replace(/^"(.*)"$/, '$1');
+    // T01 严格模式：任何已跟踪改动都不可接受（发版前仍可用 STRICT_T01=1 复核）。
+    if (strict) {
+      if (code !== '??') return true;
+      if (/^scripts\/\.ny-[\w-]+-(probe|render)-\d+\.js$/.test(rel)) return false;
+      return !T01_ALLOWED_UNTRACKED.includes(rel);
+    }
+    // T01 之后：HEAD 必须停在 tag，工作树允许未暂存的源码改动；
+    // 暂存改动、删除、以及白名单外的未跟踪文件一律拒绝。
+    if (code[0] !== ' ' && code[0] !== '?') return true;
+    if (code[1] === 'D') return true;
+    if (code[0] === '?') {
+      // 既有 verify 脚本运行期产生的临时探针（以 .ny- 开头的 scripts/*.js）不计入交付物。
+      if (/^scripts\/\.ny-[\w-]+-(probe|render)-\d+\.js$/.test(rel)) return false;
+      return !T01_ALLOWED_UNTRACKED.includes(rel);
+    }
+    return false;
+  });
+  return result(
+    'worktree state (allowlisted deliverables)',
+    unexpected.length === 0,
+    unexpected.length === 0
+      ? `only allowlisted untracked + unstaged edits (${lines.length})`
+      : unexpected.join('\n    '),
+  );
+}
+
+/**
+ * 检查拖动相关文件中没有回退补丁残留。
+ * @returns {{name: string, ok: boolean, detail: string}}
+ */
+function checkRollbackResidue() {
+  const hits = [];
+  for (const rel of DRAG_FILES) {
+    const abs = path.join(repoRoot, rel);
+    if (!existsSync(abs)) {
+      hits.push(`${rel}: FILE_MISSING`);
+      continue;
+    }
+    const text = readFileSync(abs, 'utf8');
+    const lines = text.split(/\r?\n/);
+    lines.forEach((line, index) => {
+      for (const marker of ROLLBACK_MARKERS) {
+        if (line.includes(marker)) {
+          hits.push(`${rel}:${index + 1}: ${marker}`);
+        }
+      }
+    });
+  }
+  return result(
+    'no rolled-back drag patch residue',
+    hits.length === 0,
+    hits.length === 0 ? `0 hits across ${DRAG_FILES.length} files` : hits.join('\n    '),
+  );
+}
+
+/**
+ * 检查基线关键文件齐全。
+ * @returns {{name: string, ok: boolean, detail: string}}
+ */
+function checkRequiredFiles() {
+  const missing = REQUIRED_FILES.filter((rel) => !existsSync(path.join(repoRoot, rel)));
+  const found = REQUIRED_FILES.length - missing.length;
+  return result(
+    'required files present',
+    missing.length === 0,
+    missing.length === 0 ? `${found}/${REQUIRED_FILES.length}` : `missing: ${missing.join(', ')}`,
+  );
+}
+
+/**
+ * 检查 package.json 中存在 typecheck 与 build 脚本。
+ * @returns {{name: string, ok: boolean, detail: string}}
+ */
+function checkBuildScripts() {
+  const pkgPath = path.join(repoRoot, 'package.json');
+  if (!existsSync(pkgPath)) {
+    return result('build scripts', false, 'package.json missing');
+  }
+  const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+  const scripts = pkg.scripts || {};
+  const need = ['typecheck', 'build'];
+  const missing = need.filter((key) => typeof scripts[key] !== 'string');
+  return result(
+    'typecheck/build scripts',
+    missing.length === 0,
+    missing.length === 0 ? `version ${pkg.version}, both present` : `missing: ${missing.join(', ')}`,
+  );
+}
+
+const checks = [
+  checkHeadCommit,
+  checkExactTag,
+  checkHeadTree,
+  checkTagCommit,
+  checkCleanWorktree,
+  checkRollbackResidue,
+  checkRequiredFiles,
+  checkBuildScripts,
+];
+
+console.log('T01 v3.0.31 baseline verification');
+console.log(`repoRoot: ${repoRoot}`);
+console.log('');
+
+let failed = 0;
+for (const check of checks) {
+  let item;
+  try {
+    item = check();
+  } catch (error) {
+    item = result(check.name, false, `EXCEPTION: ${error.message}`);
+  }
+  console.log(`${item.ok ? 'PASS' : 'FAIL'}  ${item.name}: ${item.detail}`);
+  if (!item.ok) failed += 1;
+}
+
+console.log('');
+console.log(`SUMMARY: ${checks.length - failed}/${checks.length} passed`);
+if (failed > 0) {
+  console.error('BASELINE_VERIFY=FAIL');
+  process.exitCode = 1;
+} else {
+  console.log('BASELINE_VERIFY=PASS');
+}

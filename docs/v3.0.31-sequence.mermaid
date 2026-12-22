@@ -1,0 +1,109 @@
+sequenceDiagram
+    actor U as 用户
+    participant OW as OnboardingWizard / Settings
+    participant BH as BackupRestoreHost
+    participant API as ipc.ts + preload.ts
+    participant MAIN as electron/main.ts
+    participant LZC as legacyZipConverter.ts
+    participant PB as portableBackup.ts
+    participant SS as secureStore.ts
+    participant CTB as CustomTitleBar.tsx
+    participant SAFE as safeWindowGeometry.ts
+    participant UPD as electron/updater.ts
+    participant NET as electron.net
+
+    rect rgb(240,245,255)
+    Note over U,SS: 流程 A：备份导入与旧 ZIP 真解析转换
+    U->>OW: 选择备份文件（.zip / .ny）
+    OW->>API: backupBus.requestRestore({path, source})
+    API->>BH: onRequestRestore
+    BH->>API: peekBackupInfo(path)
+    API->>MAIN: backup:peekInfo
+    MAIN->>PB: peekBackupInfo(path)
+    PB-->>BH: {kind, appVersion, format, size}
+    alt kind == v2
+        BH->>API: updateStatus + showConfirm(高版本告警)
+        BH->>BH: 弹 PassphraseDialog(input)
+        U->>BH: 输入一次性口令
+        BH->>API: restorePortableBackup(path, pass)
+        API->>MAIN: backup:restorePortable
+        MAIN->>PB: restorePortableBackup(...)
+        PB->>SS: unwrapMasterKey + decryptBackup
+        PB->>PB: AtomicRestorer.execute() 6+1 目标
+        PB->>SS: resetKeyCache()
+        MAIN->>MAIN: dm.reloadAll(); app.relaunch(); app.exit(0)
+    else kind == zip 旧明文 ZIP
+        BH->>API: showConfirm(导入迁移说明)
+        BH->>API: importLegacyZip(path)
+        API->>MAIN: backup:importLegacyZip
+        MAIN->>LZC: analyzeLegacyZip + convertLegacyZipToV2(tempDest, userData)
+        LZC->>LZC: 逐条目解析 + 路径穿越校验 + 排除项过滤
+        LZC->>SS: loadKeyOrThrow(userData/nianyu-master.key)
+        LZC->>PB: generatePassphrase + wrapMasterKey + buildHeader
+        LZC->>LZC: 重建 data/ + 升级 _backup_meta.json(format:2)
+        LZC->>SS: encryptBackup(zipBuf, masterKey)
+        LZC->>LZC: writeAtomic(.nyenc.tmp + renameSync)
+        LZC-->>MAIN: {path: tempV2, passphrase, report}
+        MAIN->>PB: restorePortableBackup(tempV2, passphrase)
+        PB->>SS: unwrap + decrypt + AtomicRestorer.execute()
+        MAIN->>MAIN: 清理 tempV2（finally 必删）
+        MAIN->>MAIN: dm.reloadAll(); app.relaunch(); app.exit(0)
+    else kind == v1
+        BH->>API: showConfirm + restoreBackup(path)
+        API->>MAIN: backup:restore
+        MAIN->>MAIN: 既有 v1 原子四步 + relaunch
+    end
+    end
+
+    rect rgb(245,255,240)
+    Note over U,SAFE: 流程 B：最大化标题栏拖动还原
+    U->>CTB: mousedown（isMax === true）
+    CTB->>CTB: 记录 pendingMaxDrag{startX,startY,ratioX,offsetY}
+    U->>CTB: mousemove（位移 < 3px）
+    CTB->>CTB: 不动作，保留双击最大化/还原
+    U->>CTB: mousemove（位移 ≥ 3px）
+    CTB->>API: windowBeginMaxDragRestore()
+    API->>MAIN: invoke window:beginMaxDragRestore
+    MAIN->>MAIN: win.unmaximize() → unmaximize 事件
+    MAIN->>MAIN: pushWindowState(false) + scheduleSaveBounds()
+    MAIN-->>CTB: {restored:true, normalBounds, workArea}
+    CTB->>CTB: dragOff = {x: ratioX*normalBounds.width, y: offsetY}
+    CTB->>CTB: setIsMax(false); suppressNextDblClick(300ms)
+    CTB->>API: windowDragTo(e.screenX - dragOff.x, e.screenY - dragOff.y)
+    API->>MAIN: window-drag-to(x, y)
+    MAIN->>SAFE: clampToDisplayWorkArea + safeSetPosition(win, x, y)
+    loop 后续 mousemove（rAF 合帧，每帧末位一次）
+        U->>CTB: mousemove
+        CTB->>API: windowDragTo(e.screenX - dragOff.x, e.screenY - dragOff.y)
+        API->>MAIN: window-drag-to
+        MAIN->>SAFE: safeSetPosition（DIP）
+    end
+    U->>CTB: mouseup
+    CTB->>API: 补发末帧 windowDragTo（既有逻辑）
+    CTB->>CTB: dragRef=false; clear pendingMaxDrag
+    end
+
+    rect rgb(255,248,240)
+    Note over U,NET: 流程 C：更新器下载与 SHA-256 校验（条件性修改点标注）
+    U->>OW: 点击检查更新 / 下载更新
+    OW->>API: update:check / update:download
+    API->>UPD: checkForUpdate / downloadUpdate
+    UPD->>NET: fetch(API_LATEST) [Node fetch, 20s]
+    NET-->>UPD: assets[] (Setup.x.exe + Setup.x.exe.sha256)
+    UPD->>UPD: 严格配对 .sha256（仅实测归因 ③ 时禁止 sums[0] 兜底）
+    UPD->>NET: netDownloadToFile(assetUrl → *.part) [30s 读空闲]
+    NET-->>UPD: received, total
+    UPD->>UPD: sha256File(tmp) 流式计算
+    UPD->>NET: netDownloadToBuffer(sumAssetUrl) [仅归因 ③ 时区分连接/读空闲超时]
+    NET-->>UPD: .sha256 文本
+    UPD->>UPD: 解析 64hex + 大小校验（严格必选 ≥2.3.51）
+    alt 校验通过
+        UPD->>UPD: renameSync(tmp, target); emit downloaded
+        U->>OW: 点击安装
+        OW->>UPD: update:install
+        UPD->>UPD: size 复检 → shell.openPath → app.quit()
+    else 任一失败或缺失
+        UPD->>UPD: 删除 *.part；绝不安装
+        UPD-->>OW: emit error + 分类文案（连接/读空闲/HTTP/资源缺失/哈希不匹配）
+    end
+    end
