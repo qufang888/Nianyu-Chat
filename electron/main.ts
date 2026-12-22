@@ -870,6 +870,31 @@ function createWindow(opts?: { coldStart?: boolean }): void {
 }
 
 // ---------- 快捷聊天小窗 ----------
+/**
+ * v3.0.36：小窗边缘吸附（靠近工作区边缘 <12px 自动贴边）。
+ * 抽成纯函数：拖动期（window-drag-to 每帧）与静止期（moved）共用同一实现，
+ * 并由 scripts/verify-v3036-mini-snap.mjs 抽取实跑（改公式即变红）。
+ */
+const MINI_SNAP_PX = 12;
+/** 拖动期判定窗：window-drag-to 写位后此时长内 moved 处理器让路（不二次吸附/写位）。 */
+const MINI_DRAG_SNAP_IDLE_MS = 150;
+/** 最近一次 window-drag-to 写小窗位置的时刻（ms）。 */
+let miniDragAt = 0;
+/** 自吸附重入标志：本模块自己 setPosition 触发的 moved 不再吸附。 */
+let miniSnapping = false;
+function computeMiniSnap(
+  b: { x: number; y: number; width: number; height: number },
+  wa: { x: number; y: number; width: number; height: number },
+  snapPx: number = MINI_SNAP_PX,
+): { x: number; y: number } {
+  let { x, y } = b;
+  if (Math.abs(x - wa.x) < snapPx) x = wa.x;
+  if (Math.abs(x + b.width - (wa.x + wa.width)) < snapPx) x = wa.x + wa.width - b.width;
+  if (Math.abs(y - wa.y) < snapPx) y = wa.y;
+  if (Math.abs(y + b.height - (wa.y + wa.height)) < snapPx) y = wa.y + wa.height - b.height;
+  return { x, y };
+}
+
 function createMiniWindow(): void {
   const s = dm.getSettings();
   miniWindow = new BrowserWindow({
@@ -921,18 +946,24 @@ function createMiniWindow(): void {
   // 必须在窗口创建时即缓存 webContents.id,closed 处理中只用该缓存值。
   const miniWindowWcId = miniWindow.webContents.id;
 
-  // 边缘吸附：靠近屏幕边缘 12px 内自动贴边
+  // 边缘吸附：靠近屏幕边缘 12px 内自动贴边（v3.0.36 改用纯函数 computeMiniSnap）
   miniWindow.on('moved', () => {
     if (!miniWindow || miniWindow.isDestroyed()) return;
+    // v3.0.36：拖动期位置由 window-drag-to 统一吸附并写下（每帧只写一次），此处让路——
+    // 否则拖动每帧 setPosition 与 moved 的二次 setPosition 互相争抢，造成粘手/回弹。
+    if (miniSnapping) return;
+    if (Date.now() - miniDragAt < MINI_DRAG_SNAP_IDLE_MS) return;
     const b = miniWindow.getBounds();
     const wa = screen.getDisplayMatching(b).workArea;
-    const SNAP = 12;
-    let { x, y } = b;
-    if (Math.abs(x - wa.x) < SNAP) x = wa.x;
-    if (Math.abs(x + b.width - (wa.x + wa.width)) < SNAP) x = wa.x + wa.width - b.width;
-    if (Math.abs(y - wa.y) < SNAP) y = wa.y;
-    if (Math.abs(y + b.height - (wa.y + wa.height)) < SNAP) y = wa.y + wa.height - b.height;
-    if (x !== b.x || y !== b.y) safeSetPosition(miniWindow, x, y);
+    const snapped = computeMiniSnap(b, wa);
+    if (snapped.x !== b.x || snapped.y !== b.y) {
+      miniSnapping = true;
+      try {
+        safeSetPosition(miniWindow, snapped.x, snapped.y);
+      } finally {
+        miniSnapping = false;
+      }
+    }
   });
 
   // 小窗整体 UI 随窗口尺寸等比缩放（字体/间距/图标一并缩放），缩放因子基于窗口真实像素、无反馈回路
@@ -9105,6 +9136,25 @@ function registerIPC(): void {
     if (typeof x !== 'number' || typeof y !== 'number') return;
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     const win = BrowserWindow.fromWebContents(_e.sender);
+    if (!win || win.isDestroyed()) return;
+    // v3.0.36：小窗拖动期在**这里**统一做边缘吸附 + 每帧只写一次位置
+    // （moved 处理器在拖动期内让路，见 MINI_DRAG_SNAP_IDLE_MS），
+    // 消除「拖动每帧 setPosition」与「moved 二次 setPosition」互相覆盖造成的卡顿/回弹。
+    if (win === miniWindow) {
+      miniDragAt = Date.now();
+      const b = win.getBounds();
+      const nx = Math.round(x);
+      const ny = Math.round(y);
+      const wa = screen.getDisplayMatching({ x: nx, y: ny, width: b.width, height: b.height }).workArea;
+      const snapped = computeMiniSnap({ x: nx, y: ny, width: b.width, height: b.height }, wa);
+      miniSnapping = true;
+      try {
+        safeSetPosition(win, snapped.x, snapped.y);
+      } finally {
+        miniSnapping = false;
+      }
+      return;
+    }
     safeSetPosition(win, Math.round(x), Math.round(y));
   });
 

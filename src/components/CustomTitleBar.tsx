@@ -160,6 +160,9 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
     };
     const onMouseMove = async (e: MouseEvent): Promise<void> => {
       if (!dragRef.current) return;
+      // v3.0.36：按键已松开却丢了 mouseup（窗口外松手被系统吞 / 焦点被抢）→ 就地收尾；
+      // 否则 dragRef 恒 true，之后标题栏会「空拖」（无按键也跟着鼠标走）。
+      if (e.buttons === 0) { onMouseUp(); return; }
       if (restoringRef.current) return; // 一次性还原在途，等首帧坐标回来再继续跟手
       const pendingRestore = maxDragRef.current;
       if (pendingRestore && !pendingRestore.invoked) {
@@ -191,6 +194,9 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
           restoringRef.current = false;
         }
       }
+      // v3.0.36：await 期间可能已收尾（mouseup / blur / buttons===0 兜底），
+      // 重新确认拖动仍有效再写 pending 坐标，避免收尾后又把旧坐标发出去。
+      if (!dragRef.current) return;
       // 既有 rAF 合帧链：每帧只发最后一次坐标，不新增轮询、不改光标。
       pendingX = e.screenX - dragOffRef.current.x;
       pendingY = e.screenY - dragOffRef.current.y;
@@ -206,9 +212,14 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
     };
     window.addEventListener('mousemove', onMouseMove);
     window.addEventListener('mouseup', onMouseUp);
+    // v3.0.36：窗口失焦 / 指针捕获取消时同样收尾（onMouseUp 幂等：dragRef 已 false 时无副作用）
+    window.addEventListener('blur', onMouseUp);
+    window.addEventListener('pointercancel', onMouseUp);
     return () => {
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
+      window.removeEventListener('blur', onMouseUp);
+      window.removeEventListener('pointercancel', onMouseUp);
       if (rafId) cancelAnimationFrame(rafId);
     };
   }, [isMini, isMax]);

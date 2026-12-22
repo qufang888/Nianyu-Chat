@@ -8,6 +8,7 @@
 import React, { useEffect, useRef } from 'react';
 import { api } from '../ipc';
 import type { CharacterExpression } from './PlaceholderCharacter';
+import { animRoleOf, pickGroupIndex } from './animState';
 
 interface Props {
   url: string;
@@ -27,6 +28,14 @@ interface Props {
    */
   resolutionScale?: number;
   onError?: (message: string) => void;
+  /** v3.0.36：角色动画门禁（false = 冻结；不触发 motion，也停掉参数驱动的呼吸摆动） */
+  motionEnabled?: boolean;
+  /** v3.0.36：角色显式状态映射（状态名 → motion 组名/候选数组） */
+  states?: Record<string, string | string[]>;
+  /** v3.0.36：模型自带动画开关（'off' = 不调 motion，仅参数驱动） */
+  modelMotion?: 'auto' | 'on' | 'off';
+  /** v3.0.36：character 分组动画速度倍率（预留；Live2D motion 的播放速度由模型自身定义，本组件不消费） */
+  animSpeed?: number;
 }
 
 /** 表情名 → 依次尝试的 Live2D 表情文件/组名（不同模型命名不一，命中即用） */
@@ -47,6 +56,10 @@ const EXPRESSION_KEYS: Record<CharacterExpression, string[]> = {
 
 /** 已加载过的运行时脚本（同一页面只加载一次） */
 const loadedScripts = new Set<string>();
+/** v3.0.36：motion 触发冷却（毫秒）—— 防 expression 轮询/快速切换反复重播同一段动作 */
+const LIVE2D_MOTION_COOLDOWN_MS = 600;
+/** v3.0.36：motion 优先级 2 = NORMAL（低于 FORCE，高于 NONE=1 的默认空闲） */
+const LIVE2D_MOTION_PRIORITY = 2;
 
 function loadScript(src: string): Promise<void> {
   if (loadedScripts.has(src)) return Promise.resolve();
@@ -73,10 +86,17 @@ export const Live2DView: React.FC<Props> = ({
   zoom = 1,
   resolutionScale = 1,
   onError,
+  motionEnabled = true,
+  states,
+  modelMotion = 'auto',
+  animSpeed = 1,
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const stateRef = useRef({ expression, mouth, blink });
   stateRef.current = { expression, mouth, blink };
+  /** v3.0.36：动画门禁 / 状态映射 / 模型动作开关（走 ref，不重建 Live2D 场景） */
+  const gateRef = useRef({ motionEnabled, states, modelMotion, animSpeed });
+  gateRef.current = { motionEnabled, states, modelMotion, animSpeed };
   const errRef = useRef(onError);
   errRef.current = onError;
   // zoom 放进 ref：改缩放时**不重建** Live2D 场景，只更新渲染分辨率。
@@ -206,7 +226,18 @@ export const Live2DView: React.FC<Props> = ({
       ro2.observe(host);
       ro = ro2;
 
-      // ③ 参数驱动：口型 / 眨眼 / 轻微呼吸摆动（Cubism 2 与 4 的参数 API 不同，逐个 try）
+      // ③ v3.0.36：模型自带 motion 组名（definitions 的键；空数组 = 模型没有 motion 定义）
+      let motionGroups: string[] = [];
+      try {
+        const defs = model?.internalModel?.motionManager?.definitions;
+        if (defs && typeof defs === 'object') {
+          motionGroups = Object.keys(defs).filter((k) => Array.isArray((defs as any)[k]) && (defs as any)[k].length > 0);
+        }
+      } catch {
+        motionGroups = [];
+      }
+
+      // ④ 参数驱动：口型 / 眨眼 / 轻微呼吸摆动（Cubism 2 与 4 的参数 API 不同，逐个 try）
       const setParam = (id4: string, id2: string, v: number) => {
         const core = model?.internalModel?.coreModel;
         if (!core) return;
@@ -223,19 +254,42 @@ export const Live2DView: React.FC<Props> = ({
         if (disposed) return;
         raf = requestAnimationFrame(tick);
         const st = stateRef.current;
+        const g = gateRef.current;
         const t = (performance.now() - start) / 1000;
-        setParam('ParamMouthOpenY', 'PARAM_MOUTH_OPEN_Y', Math.min(1, st.mouth));
-        const eye = st.blink ? 0 : 1;
-        setParam('ParamEyeLOpen', 'PARAM_EYE_L_OPEN', eye);
-        setParam('ParamEyeROpen', 'PARAM_EYE_R_OPEN', eye);
-        // 呼吸：角度参数做低幅正弦，让静止时也有生命感（不依赖模型自带动作）
-        setParam('ParamAngleZ', 'PARAM_ANGLE_Z', Math.sin(t * 0.9) * 2.5);
-        setParam('ParamBodyAngleZ', 'PARAM_BODY_ANGLE_Z', Math.sin(t * 0.9 + 0.6) * 1.6);
-        setParam('ParamBreath', 'PARAM_BREATH', (Math.sin(t * 1.6) + 1) / 2);
+        // v3.0.36：有 motion 能力（defs 存在且未被 modelMotion='off' 禁用）且 motion 正在播
+        // （currentPriority>0）→ 让位给模型自带动作；否则回落既有 5 参数驱动。
+        let motionBusy = false;
+        if (motionGroups.length && g.modelMotion !== 'off') {
+          try {
+            motionBusy = Number(model?.internalModel?.motionManager?.state?.currentPriority || 0) > 0;
+          } catch {
+            motionBusy = false;
+          }
+        }
+        const paramIdle = g.motionEnabled && !motionBusy;
+        if (paramIdle) {
+          // 既有 5 参数驱动（缺 motion 定义 / motion 已播完 / 门禁关闭兜底）
+          setParam('ParamMouthOpenY', 'PARAM_MOUTH_OPEN_Y', Math.min(1, st.mouth));
+          const eye = st.blink ? 0 : 1;
+          setParam('ParamEyeLOpen', 'PARAM_EYE_L_OPEN', eye);
+          setParam('ParamEyeROpen', 'PARAM_EYE_R_OPEN', eye);
+          // 呼吸：角度参数做低幅正弦，让静止时也有生命感（不依赖模型自带动作）
+          setParam('ParamAngleZ', 'PARAM_ANGLE_Z', Math.sin(t * 0.9) * 2.5);
+          setParam('ParamBodyAngleZ', 'PARAM_BODY_ANGLE_Z', Math.sin(t * 0.9 + 0.6) * 1.6);
+          setParam('ParamBreath', 'PARAM_BREATH', (Math.sin(t * 1.6) + 1) / 2);
+        } else {
+          // motion 接管期（或门禁冻结期）：不再每帧写角度/呼吸参数；
+          // 口型仅在真正张口时补写，眨眼仅在闭合时补写 0。
+          if (st.mouth > 0.02) setParam('ParamMouthOpenY', 'PARAM_MOUTH_OPEN_Y', Math.min(1, st.mouth));
+          if (st.blink) {
+            setParam('ParamEyeLOpen', 'PARAM_EYE_L_OPEN', 0);
+            setParam('ParamEyeROpen', 'PARAM_EYE_R_OPEN', 0);
+          }
+        }
       };
       raf = requestAnimationFrame(tick);
 
-      // ④ 表情：模型自带的 expression 定义里按名字模糊匹配，找不到就跳过（不报错）
+      // ⑤ 表情：模型自带的 expression 定义里按名字模糊匹配，找不到就跳过（不报错）
       const defs: any[] = [];
       try {
         const em = model.internalModel?.motionManager?.expressionManager;
@@ -257,13 +311,49 @@ export const Live2DView: React.FC<Props> = ({
           }
         }
       };
+      /**
+       * v3.0.36：按当前状态主动播放模型自带 motion（NORMAL 优先级）。
+       * 无 motion 定义 / modelMotion='off' / 门禁关闭 / 调用异常 → 静默返回 false（保持参数驱动）。
+       */
+      let lastMotionAt = 0;
+      let lastMotionRole = '';
+      const tryMotion = (role: string, force = false): boolean => {
+        const g = gateRef.current;
+        if (!motionGroups.length) return false;
+        if (g.modelMotion === 'off') return false;
+        if (!g.motionEnabled) return false;
+        const idx = pickGroupIndex(
+          motionGroups,
+          role,
+          g.states,
+          EXPRESSION_KEYS[role as CharacterExpression] || []
+        );
+        if (idx < 0) return false;
+        const now = performance.now();
+        if (!force && (role === lastMotionRole || now - lastMotionAt < LIVE2D_MOTION_COOLDOWN_MS)) return false;
+        const group = motionGroups[idx];
+        try {
+          if (typeof model.motion === 'function') {
+            model.motion(group, undefined, LIVE2D_MOTION_PRIORITY);
+          } else {
+            model?.internalModel?.motionManager?.startMotion?.(group, undefined, LIVE2D_MOTION_PRIORITY);
+          }
+          lastMotionAt = now;
+          lastMotionRole = role;
+          return true;
+        } catch {
+          return false;
+        }
+      };
       applyExpression(stateRef.current.expression);
+      tryMotion(animRoleOf(stateRef.current.expression), true);
       let lastExpr = stateRef.current.expression;
       exprTimer = setInterval(() => {
         const cur = stateRef.current.expression;
         if (cur !== lastExpr) {
           lastExpr = cur;
           applyExpression(cur);
+          tryMotion(animRoleOf(cur));
         }
       }, 220);
     })().catch((e) => fail(String(e?.message || e)));

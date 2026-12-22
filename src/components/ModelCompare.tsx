@@ -289,7 +289,7 @@ export const ModelCompare: React.FC = () => {
                   </div>
                 ) : res ? (
                   res.error ? (
-                    <span style={{ color: 'var(--color-danger)' }}>{t('compare.failed', { msg: res.error })}</span>
+                    <span style={{ color: 'var(--color-danger-ink)' }}>{t('compare.failed', { msg: res.error })}</span>
                   ) : (
                     res.content || '( )'
                   )
@@ -309,7 +309,7 @@ export const ModelCompare: React.FC = () => {
                       <div style={{ fontWeight: 600, fontSize: 11, marginBottom: 4 }}>{t('compare.qualityTitle')}</div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                         <span style={{ fontSize: 14 }}>{judge.score >= 85 ? '🟢' : judge.score >= 60 ? '🟡' : '🔴'}</span>
-                        <span style={{ fontWeight: 600, color: judge.score >= 85 ? 'var(--color-success)' : judge.score >= 60 ? 'var(--color-warn)' : 'var(--color-danger)' }}>
+                        <span style={{ fontWeight: 600, color: judge.score >= 85 ? 'var(--color-success)' : judge.score >= 60 ? 'var(--color-warn)' : 'var(--color-danger-ink)' }}>
                           {judge.score}
                         </span>
                         <span>{judge.comment}</span>
@@ -327,7 +327,7 @@ export const ModelCompare: React.FC = () => {
       </div>
 
       {judgeError && (
-        <div style={{ padding: '8px 16px', borderTop: '1px solid color-mix(in srgb, var(--color-danger) 40%, transparent)', fontSize: 12, color: 'var(--color-danger)' }}>
+        <div style={{ padding: '8px 16px', borderTop: '1px solid color-mix(in srgb, var(--color-danger) 40%, transparent)', fontSize: 12, color: 'var(--color-danger-ink)' }}>
           ⚠️ {t('compare.judgeFailed', { msg: judgeError })}
         </div>
       )}

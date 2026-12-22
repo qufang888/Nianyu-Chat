@@ -364,7 +364,7 @@ export const MediaApiConfigEditor: React.FC<MediaApiConfigEditorProps> = ({
                 <button
                   type="button"
                   className="btn-ghost"
-                  style={{ padding: '2px 8px', fontSize: 12, flex: '0 0 auto', color: 'var(--color-danger)' }}
+                  style={{ padding: '2px 8px', fontSize: 12, flex: '0 0 auto', color: 'var(--color-danger-ink)' }}
                   onClick={() => handleDelete(c.id)}
                 >
                   {t('common.delete')}

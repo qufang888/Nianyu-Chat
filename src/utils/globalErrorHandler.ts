@@ -75,7 +75,7 @@ export function showErrorDialog(options: ShowErrorOptions) {
       </div>
       <div style="margin-bottom: 16px;">
         <div style="font-size: 13px; color: var(--color-text-muted, #666); margin-bottom: 4px;">${errorTitle}:</div>
-        <div style="font-size: 13px; color: var(--color-danger, #e74c3c); background: color-mix(in srgb, var(--color-danger, #e74c3c) 10%, transparent); padding: 8px 12px; border-radius: 6px; word-break: break-word; margin-bottom: 12px;">
+        <div style="font-size: 13px; color: var(--color-danger-ink, #e74c3c); background: color-mix(in srgb, var(--color-danger, #e74c3c) 10%, transparent); padding: 8px 12px; border-radius: 6px; word-break: break-word; margin-bottom: 12px;">
           ${escapeHtml(message)}
         </div>
         ${sourceText ? `<div style="font-size: 12px; color: var(--color-text-muted, #999); margin-bottom: 8px;">${sourceText}</div>` : ''}

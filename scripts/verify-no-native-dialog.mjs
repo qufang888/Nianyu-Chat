@@ -207,8 +207,14 @@ console.log('\n【断言 5】16 处既有 + 1 处 v3.0.18 日记新增调用点�
     calls >= EXPECTED_MIN,
     `实际 ${calls} 处（${perFile.join(', ')}）`
   );
-  // 调用点分布在 9 个文件里（原 7 个 + v3.0.18 DiaryView + v3.0.19 BackupRestoreHost）
-  check('调用点分布在预期的 9 个文件里', perFile.length === 9, `实际 ${perFile.length} 个文件：${perFile.join(', ')}`);
+  // 调用点分布在 10 个文件里（原 7 个 + v3.0.18 DiaryView + v3.0.19 BackupRestoreHost
+  // + v3.0.36 CharacterCollection 的第三方脚本授权确认）
+  check('调用点分布在预期的 10 个文件里', perFile.length === 10, `实际 ${perFile.length} 个文件：${perFile.join(', ')}`);
+  // v3.0.36：角色面板的脚本授权确认必须走自绘确认框（用户明确同意才允许运行第三方脚本）
+  const collSrc = read(path.join(SRC, 'components', 'CharacterCollection.tsx'));
+  check('CharacterCollection 脚本授权走自绘确认框（characters.scriptConfirm）',
+    /api\.showConfirm!\s*\(\s*t\('characters\.scriptConfirm'\)\s*\)/.test(collSrc) &&
+    !/window\s*\.\s*confirm\s*\(/.test(collSrc));
   const diarySrc = read(path.join(SRC, 'components', 'DiaryView.tsx'));
   check('DiaryView 删除日记走自绘确认框（无 window.confirm）',
     /api\.showConfirm!\s*\(\s*t\('diary\.confirmDelete'\)\s*\)/.test(diarySrc) &&

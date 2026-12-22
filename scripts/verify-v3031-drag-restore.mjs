@@ -121,6 +121,18 @@ ok('electron/cursorCoverState.ts 零 diff', gitDiff('electron/cursorCoverState.t
 for (const rel of ['src/App.tsx', 'src/components/ChatWindow.tsx', 'electron/floatingBall.ts', 'electron/preload.ts', 'src/ipc.ts', 'src/components/MiniChat.tsx']) {
   const d = gitDiff(rel);
   const cursorLines = d.split(/\r?\n/).filter((l) => /^[+-]/.test(l) && !/^\+\+\+|^---/.test(l) && /cursor|setCursor|lerp|缓动/i.test(l));
+  // v3.0.36 授权例外：`--color-danger` → `--color-danger-ink` 纯文字色令牌改名（非光标链路）。
+  // 仅当一对 +/- 行去掉 `-ink` 后逐字相同，才认定是纯改名；其它任何 cursor 行改动仍然红。
+  const allChangedLines = d.split(/\r?\n/).filter((l) => /^[+-]/.test(l) && !/^\+\+\+|^---/.test(l));
+  const isPureInkRename = (l) => {
+    const raw = l.slice(1);
+    const norm = raw.replace(/-ink/g, '');
+    const wantSign = l.startsWith('+') ? '-' : '+';
+    return allChangedLines.some((o) => {
+      const oRaw = o.slice(1);
+      return o.startsWith(wantSign) && oRaw !== raw && oRaw.replace(/-ink/g, '') === norm;
+    });
+  };
   // v3.0.34 授权例外：App.tsx 本地门控初始化点的双光标竞态加固；其余链路文件零容忍。
   const raceFix = [
     /^-\s*import \{ applyCursorNeverBlankGuard, clearAllNativeSuppression \} from '\.\/cursor\/nativeCursorGuard';$/,
@@ -134,7 +146,7 @@ for (const rel of ['src/App.tsx', 'src/components/ChatWindow.tsx', 'electron/flo
   ];
   const effectiveLines = rel === 'src/App.tsx'
     ? cursorLines.filter((l) => !raceFix.some((re) => re.test(l.trim())))
-    : cursorLines;
+    : cursorLines.filter((l) => !isPureInkRename(l));
   ok(`${rel} 无光标链路改动（App.tsx 仅授权竞态加固）`,
     effectiveLines.length === 0, effectiveLines.slice(0, 2).join(' | '));
 }

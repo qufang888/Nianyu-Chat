@@ -25,6 +25,10 @@ import iconv from 'iconv-lite';
 import { getDataManager } from './db';
 import { requestFilePick } from './dialogBridge';
 import type { CharacterImportResult, DesktopCharacter, DesktopCharacterKind } from '../src/types';
+// v3.0.36：序列帧（sprite）识别纯函数（显式 sprite.json / 自动连续数字序列）
+import { detectSprite, type SpriteSequence } from './spriteFrames';
+// v3.0.36：第三方脚本登记（只识别包根级 pet.js；执行另需用户逐角色授权，本层不执行任何脚本）
+import { detectPetScript } from '../src/character/scriptSandboxCore';
 
 /** 单个角色包解压后的体积上限（字节）——防止用户误拖巨大压缩包把数据盘塞满 */
 const MAX_PACKAGE_BYTES = 800 * 1024 * 1024;
@@ -33,8 +37,22 @@ const MAX_SCAN_DEPTH = 8;
 
 /** 图片扩展名：可直接作为「静态立绘」角色 */
 const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'apng', 'bmp', 'avif', 'svg']);
-/** 3D / Live2D 扩展名 */
-const MODEL_EXT = new Set(['vrm', 'glb', 'gltf', 'moc3', 'moc', 'model3.json', 'model.json']);
+/**
+ * 3D / Live2D 扩展名。
+ * v3.0.36：新增 fbx / obj / dae / usdz（three 0.170 自带 loader，按扩展名动态 import 加载，
+ * 归入 kind='glb' 复用 GLB 渲染路径；打分低于 glb/gltf，保证原生 glTF 优先）。
+ */
+const MODEL_EXT = new Set([
+  'vrm', 'glb', 'gltf', 'moc3', 'moc', 'model3.json', 'model.json',
+  'fbx', 'obj', 'dae', 'usdz',
+]);
+/**
+ * v3.0.36：明确「暂不支持」的 3D 格式（导入时给出专门错误 unsupported_format:<ext>，不再笼统 no_model）。
+ * blend 需要 Blender 场景求值器（无法在渲染进程直接加载）；stl/3ds/abc 亦无可靠 web loader。
+ */
+const UNSUPPORTED_MODEL_EXT = new Set(['blend', 'stl', '3ds', 'abc', 'ply']);
+/** v3.0.36：分配顺序：glb/gltf=800、fbx/obj/dae/usdz=780、Live2D 模型=700、图片=500、序列帧=520 */
+const EXTRA_MODEL_EXT = new Set(['fbx', 'obj', 'dae', 'usdz']);
 
 const dm = getDataManager();
 
@@ -78,10 +96,12 @@ function extOf(file: string): string {
 
 /**
  * 从一组相对路径里挑出入口文件。
- * 优先级：Cubism 4（.model3.json）> VRM > GLB/GLTF > Cubism 2（.model.json/.moc）> 静态图片。
+ * 优先级：Cubism 4（.model3.json）> VRM > GLB/GLTF > fbx/obj/dae/usdz > Cubism 2（.model.json/.moc）
+ *        > 序列帧（sprite）> 静态图片。
  * 同级里优先取层级更浅、文件名更短的那个（角色包常见的 xx/xx.model3.json 结构）。
+ * @param sprite v3.0.36：已识别出的序列帧（显式 sprite.json 或自动连续序列）；传入时作为候选参与打分
  */
-function pickEntry(files: string[]): ScanHit | null {
+function pickEntry(files: string[], sprite?: SpriteSequence | null): ScanHit | null {
   const candidates: { kind: DesktopCharacterKind; entry: string; score: number }[] = [];
   for (const rel of files) {
     const e = extOf(rel);
@@ -90,8 +110,15 @@ function pickEntry(files: string[]): ScanHit | null {
     if (e === 'model3.json') candidates.push({ kind: 'live2d', entry: rel, score: 1000 + base });
     else if (e === 'vrm') candidates.push({ kind: 'vrm', entry: rel, score: 900 + base });
     else if (e === 'glb' || e === 'gltf') candidates.push({ kind: 'glb', entry: rel, score: 800 + base });
+    else if (EXTRA_MODEL_EXT.has(e)) candidates.push({ kind: 'glb', entry: rel, score: 780 + base });
     else if (e === 'model.json' || e === 'moc' || e === 'moc3') candidates.push({ kind: 'live2d', entry: rel, score: 700 + base });
     else if (IMAGE_EXT.has(e)) candidates.push({ kind: 'image', entry: rel, score: 500 + base });
+  }
+  if (sprite && sprite.frames.length >= 3) {
+    const rel = sprite.entry;
+    const depth = rel.split('/').length;
+    const base = 100 - depth * 2 - Math.min(30, rel.length / 8);
+    candidates.push({ kind: 'sprite', entry: rel, score: 520 + base });
   }
   if (!candidates.length) return null;
   candidates.sort((a, b) => b.score - a.score);
@@ -275,21 +302,46 @@ async function importOne(srcPath: string): Promise<CharacterImportResult> {
   }
 
   const files = listFiles(destDir);
-  const hit = pickEntry(files);
+  // v3.0.36：序列帧识别（显式 sprite.json 优先，失败则自动探测连续数字序列）
+  const readJson = (rel: string): unknown => {
+    const buf = readBinary(path.join(destDir, ...rel.split('/')));
+    if (!buf) throw new Error('read_failed');
+    return JSON.parse(buf.toString('utf8'));
+  };
+  let sprite: SpriteSequence | null = null;
+  try {
+    sprite = detectSprite(files, readJson);
+  } catch {
+    sprite = null;
+  }
+  const hit = pickEntry(files, sprite);
   if (!hit) {
     try {
       fs.rmSync(destDir, { recursive: true, force: true });
     } catch {
       /* 忽略 */
     }
-    return { ok: false, name: rawName, error: 'no_model' };
+    // v3.0.36：明确不支持的 3D 格式给专门错误（带扩展名），不再笼统 no_model
+    const unsupported = files
+      .map((f) => ({ rel: f, ext: extOf(f) }))
+      .filter((x) => UNSUPPORTED_MODEL_EXT.has(x.ext))
+      .sort((a, b) => a.rel.split('/').length - b.rel.split('/').length || a.rel.length - b.rel.length)[0];
+    return {
+      ok: false,
+      name: rawName,
+      error: unsupported ? `unsupported_format:${unsupported.ext}` : 'no_model',
+    };
   }
 
+  // v3.0.36：包根级 pet.js 仅登记为附加字段（不影响 kind 选择与任何格式优先级）
+  const script = detectPetScript(files);
   const manifest = {
     id,
     name: rawName,
     kind: hit.kind,
     entry: hit.entry,
+    ...(hit.kind === 'sprite' && sprite ? { frames: sprite.frames, frameFps: sprite.fps } : {}),
+    ...(script ? { script } : {}),
     source: path.basename(srcPath),
     createdAt: new Date().toISOString(),
     files,
@@ -299,7 +351,15 @@ async function importOne(srcPath: string): Promise<CharacterImportResult> {
   } catch {
     /* 忽略：manifest 只是辅助信息，丢了也能靠扫描工作 */
   }
-  return { ok: true, id, name: rawName, kind: hit.kind, entry: hit.entry };
+  return {
+    ok: true,
+    id,
+    name: rawName,
+    kind: hit.kind,
+    entry: hit.entry,
+    ...(hit.kind === 'sprite' && sprite ? { frames: sprite.frames, frameFps: sprite.fps } : {}),
+    ...(script ? { script } : {}),
+  };
 }
 
 // ===================== 设置写入 =====================
@@ -315,6 +375,12 @@ function addToSettings(items: CharacterImportResult[]): DesktopCharacter[] {
       kind: it.kind,
       files: [it.entry],
       entry: it.entry,
+      // v3.0.36：序列帧随角色一起持久化（可选字段，旧数据零迁移）
+      ...(it.kind === 'sprite' && (it.frames?.length || 0) > 1
+        ? { frames: it.frames, frameFps: it.frameFps }
+        : {}),
+      // v3.0.36：脚本只登记不授权（scriptConsent 缺省 undefined → 不运行；需用户在角色卡片显式确认）
+      ...(it.script ? { script: it.script } : {}),
       boundChat: null,
       enabled: true,
       scale: 1,
@@ -402,13 +468,19 @@ export function registerCharacterProtocol(): void {
 
 // ===================== IPC =====================
 
+/** 是否含显式 `sprite.json` 清单（清单内容在 importOne 里校验；认领阶段只看文件名） */
+function hasSpriteManifest(files: string[]): boolean {
+  return files.some((f) => (String(f).split('/').pop() || '').toLowerCase() === 'sprite.json');
+}
+
 /** 解析拖拽进来的「角色包」路径；返回 handled=false 表示不归本模块管（交给快速导入流程） */
 function looksLikeCharacterPackage(p: string): boolean {
   try {
     const st = fs.statSync(p);
     if (st.isDirectory()) {
       const files = listFiles(p);
-      return !!pickEntry(files) && files.length > 0;
+      // v3.0.36：目录里只要有模型/图片/序列帧（含 sprite.json 清单）就接管
+      return (!!pickEntry(files, detectSprite(files)) || hasSpriteManifest(files)) && files.length > 0;
     }
     // v3.0.6：统一用 extOf()（能识别 .model3.json / .model.json 的复合后缀），
     // 此前 split('.').pop() 对它们得到 'json' ⇒ 拖 Live2D 单文件不被角色层接管。
@@ -419,13 +491,14 @@ function looksLikeCharacterPackage(p: string): boolean {
         const zip = new AdmZip(p);
         // 与 extractZip 一致地按 UTF-8 flag 解码 + 归一化分隔符
         const names = zip.getEntries().map((e) => decodeZipName(e).replace(/\\/g, '/'));
-        return !!pickEntry(names);
+        return !!pickEntry(names, detectSprite(names)) || hasSpriteManifest(names);
       } catch {
         return false;
       }
     }
     // v3.0.6：单张图片也要接管（与文件对话框导入行为一致）
-    return MODEL_EXT.has(ext) || IMAGE_EXT.has(ext);
+    // v3.0.36：暂不支持的 3D 格式（.blend 等）也接管 → 由 importOne 给出专门错误提示
+    return MODEL_EXT.has(ext) || IMAGE_EXT.has(ext) || UNSUPPORTED_MODEL_EXT.has(ext);
   } catch {
     return false;
   }
@@ -443,7 +516,7 @@ export function registerCharacterAssetIPC(onChanged: () => void): void {
         mode === 'file'
           ? [
               { name: '角色包', extensions: ['zip'] },
-              { name: '3D 模型', extensions: ['vrm', 'glb', 'gltf'] },
+              { name: '3D 模型', extensions: ['vrm', 'glb', 'gltf', 'fbx', 'obj', 'dae', 'usdz'] },
               { name: 'Live2D', extensions: ['json', 'moc3', 'moc'] },
               { name: '静态立绘', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'apng', 'avif', 'svg'] },
             ]

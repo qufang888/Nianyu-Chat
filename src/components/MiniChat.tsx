@@ -2729,7 +2729,7 @@ export const MiniChat: React.FC = () => {
                 alignItems: 'center',
                 gap: 8,
                 fontSize: 12,
-                color: 'var(--color-danger, #e06c75)',
+                color: 'var(--color-danger-ink, #e06c75)',
                 background: 'var(--color-panel)',
                 border: '1px solid var(--color-danger, #e06c75)',
                 borderRadius: 'var(--radius-sm)',

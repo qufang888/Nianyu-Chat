@@ -11,6 +11,7 @@ import type { DesktopCharacter } from '../types';
 import { PlaceholderCharacter, type CharacterExpression } from './PlaceholderCharacter';
 import { ThreeModelView } from './ThreeModelView';
 import { Live2DView } from './Live2DView';
+import { SpriteView } from './SpriteView';
 
 interface Props {
   character: DesktopCharacter;
@@ -45,6 +46,12 @@ interface Props {
   resolutionScale?: number;
   /** 渲染失败时回传原因（界面据此显示提示，而不是空白） */
   onError?: (message: string) => void;
+  /**
+   * v3.0.36：角色动画速度倍率（CharacterApp / CharacterStage 传
+   * `getGroupAnimSpeed(settings, 'character')`）。序列帧切帧与 3D clip 的 timeScale 共用；
+   * 缺省 1，全关档为 0（冻结）。
+   */
+  frameSpeed?: number;
 }
 
 /** 角色素材 URL：nychar://model/<id>/<相对路径> */
@@ -70,6 +77,7 @@ export const ModelView: React.FC<Props> = ({
   zoom = 1,
   resolutionScale = 1,
   onError,
+  frameSpeed = 1,
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
   const url = charAssetUrl(character);
@@ -78,6 +86,20 @@ export const ModelView: React.FC<Props> = ({
   if (character.kind === 'placeholder' || !url || imgFailed) {
     return (
       <PlaceholderCharacter expression={expression} blink={blink} eyeX={eyeX} eyeY={eyeY} dragging={dragging} />
+    );
+  }
+
+  // v3.0.36：序列帧（≥2 帧才切帧；1 帧 / 未识别到帧沿用下面的静态 <img>）
+  if (character.kind === 'sprite' && (character.frames?.length || 0) > 1) {
+    return (
+      <SpriteView
+        urls={(character.frames || []).map((f) => charAssetUrl(character, f))}
+        fps={character.frameFps ?? 12}
+        motionEnabled={motionEnabled}
+        speed={frameSpeed}
+        alt={character.name}
+        onError={onError}
+      />
     );
   }
 
@@ -91,6 +113,11 @@ export const ModelView: React.FC<Props> = ({
         zoom={zoom}
         resolutionScale={resolutionScale}
         onError={onError}
+        // v3.0.36：主动 motion 与门禁（无 motion 定义时组件自动回落参数驱动）
+        motionEnabled={motionEnabled}
+        states={character.states}
+        modelMotion={character.modelMotion}
+        animSpeed={frameSpeed}
       />
     );
   }
@@ -107,6 +134,9 @@ export const ModelView: React.FC<Props> = ({
         eyeY={eyeY}
         motionAmplitude={motionAmplitude ?? character.motionAmplitude ?? 1}
         idleClip={character.idleClip}
+        states={character.states}
+        modelMotion={character.modelMotion}
+        animSpeed={frameSpeed}
         motionEnabled={motionEnabled}
         gazeEnabled={gazeEnabled}
         gestureHold={gestureHold}

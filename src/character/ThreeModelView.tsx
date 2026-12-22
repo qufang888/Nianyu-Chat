@@ -11,6 +11,10 @@ import {
   capturePoseRig, detectNaturalBase, writeBone, mapEyeToAngles,
   applyGazeHead, smooth, clamp01, VRM_GAZE_DISTANCE, VRM_GAZE_HEAD_RATIO,
 } from './vrmPose';
+// v3.0.36：状态 → clip 挑选规则（纯函数，GLB / VRM 共用）
+import {
+  ANIM_CROSSFADE_SEC, ANIM_ROLE_IDLE, animRoleOf, buildClipMap,
+} from './animState';
 
 interface Props {
   url: string;
@@ -26,6 +30,12 @@ interface Props {
   motionAmplitude?: number;
   /** GLB 待机动画裁剪名：精确命中 clip.name 时优先播放，否则走内置正则/最长兜底 */
   idleClip?: string;
+  /** v3.0.36：角色显式状态 → clip 名映射（状态名 → 名字/候选数组） */
+  states?: Record<string, string | string[]>;
+  /** v3.0.36：模型自带动画开关（'off' = 只用程序化待机；auto/on 跟随动画门禁） */
+  modelMotion?: 'auto' | 'on' | 'off';
+  /** v3.0.36：character 分组动画速度倍率（mixer.timeScale；缺省 1） */
+  animSpeed?: number;
   /** v3.0.8：character 分组 && animCharacterIdle 的合取结果 */
   motionEnabled?: boolean;
   /** v3.0.8：character 分组 && animCharacterGaze 的合取结果 */
@@ -175,6 +185,9 @@ export const ThreeModelView: React.FC<Props> = ({
   eyeY = 0,
   motionAmplitude = 1,
   idleClip,
+  states,
+  modelMotion = 'auto',
+  animSpeed = 1,
   motionEnabled = true,
   gazeEnabled = true,
   gestureHold = false,
@@ -199,8 +212,13 @@ export const ThreeModelView: React.FC<Props> = ({
   eyeRef.current = { x: eyeX, y: eyeY };
   const ampRef = useRef(motionAmplitude);
   ampRef.current = motionAmplitude;
-  const gateRef = useRef({ motion: motionEnabled, gaze: gazeEnabled, hold: gestureHold });
-  gateRef.current = { motion: motionEnabled, gaze: gazeEnabled, hold: gestureHold };
+  const gateRef = useRef({ motion: motionEnabled, gaze: gazeEnabled, hold: gestureHold, modelMotion });
+  gateRef.current = { motion: motionEnabled, gaze: gazeEnabled, hold: gestureHold, modelMotion };
+  // v3.0.36：状态映射与动画倍率同样走 ref —— 改它们不重建 WebGL 场景（deps 仍 [url, kind, idleClip]）
+  const statesRef = useRef(states);
+  statesRef.current = states;
+  const animSpeedRef = useRef(animSpeed);
+  animSpeedRef.current = animSpeed;
   /** 渲染器/模型组的跨渲染引用：供 zoom 变化时在不重建场景的前提下更新分辨率与缩放。 */
   const rendererRef = useRef<any>(null);
   const modelGroupRef = useRef<any>(null);
@@ -238,6 +256,14 @@ export const ThreeModelView: React.FC<Props> = ({
     let camera: any = null;
     let root: any = null;
     let mixer: any = null;
+    /** v3.0.36：多 clip 状态机控制器（单 clip / 无 clip 时为 null，行为与旧版一致） */
+    let clipCtl: {
+      plan: { idle: number | null; map: Record<string, number> };
+      update(role: string): void;
+      dispose(): void;
+    } | null = null;
+    /** v3.0.36：VRM 自带 clip 在播（→ 跳过程序化骨骼待机块，保留 lookAt/眨眼/表情/口型） */
+    let vrmClipActive = false;
     let vrm: any = null;
     let ro: ResizeObserver | null = null;
     /** v3.0.8：三层姿态运行时（自然站姿探测结果 + 凝视平滑量） */
@@ -281,6 +307,13 @@ export const ThreeModelView: React.FC<Props> = ({
       } catch {
         /* 忽略 */
       }
+      try {
+        clipCtl?.dispose();
+      } catch {
+        /* 忽略 */
+      }
+      clipCtl = null;
+      vrmClipActive = false;
       try {
         root?.traverse?.((o: any) => {
           o.geometry?.dispose?.();
@@ -337,6 +370,101 @@ export const ThreeModelView: React.FC<Props> = ({
       scene.add(group);
     }
 
+    /**
+     * v3.0.36：多动画状态机（GLB / VRM / Collada / FBX 共用）。
+     *
+     * - 状态源：外部 `expression`（12 态）→ `animRoleOf` 映射到内部角色名；
+     * - 映射：`buildClipMap(clips, { idleClip, states })`（显式 states > 语义名正则 > 仅 idle 兜底最长）；
+     * - 切换：旧 action `crossFadeFrom` 新 action（ANIM_CROSSFADE_SEC）；idle 循环，其余 LoopOnce +
+     *   clampWhenFinished，播完（'finished'）自动淡回 idle；无匹配状态保持 idle 不报错；
+     * - 只有 1 个 clip / 无 clip：调用方保持既有逻辑（不建状态机），行为零变化。
+     */
+    function setupClipMachine(THREE: any, clips: any[], targetRoot: any): boolean {
+      if (!clips || !clips.length) return false;
+      if (clips.length === 1) {
+        mixer = new THREE.AnimationMixer(targetRoot);
+        mixer.clipAction(clips[0]).play();
+        return true;
+      }
+      const plan = buildClipMap(clips, { idleClip, states: statesRef.current });
+      const mixerInst = new THREE.AnimationMixer(targetRoot);
+      mixer = mixerInst;
+      const actions = new Map<number, any>();
+      let current: any = null;
+      let currentRole = ANIM_ROLE_IDLE;
+      /** 最近一次「请求的状态」：一次性动作播完自动回 idle 后，同一状态不得被重新点亮 */
+      let requestedRole = ANIM_ROLE_IDLE;
+      const getAction = (idx: number) => {
+        let act = actions.get(idx);
+        if (!act) {
+          act = mixerInst.clipAction(clips[idx]);
+          actions.set(idx, act);
+        }
+        return act;
+      };
+      const fadeTo = (idx: number | null, role: string, fade = true) => {
+        if (idx == null || idx < 0 || idx >= clips.length) return;
+        const next = getAction(idx);
+        if (next === current) {
+          currentRole = role;
+          return;
+        }
+        next.reset();
+        if (plan.idle != null && idx !== plan.idle) {
+          next.setLoop(THREE.LoopOnce, 1);
+          next.clampWhenFinished = true;
+        } else {
+          next.setLoop(THREE.LoopRepeat, Infinity);
+        }
+        next.enabled = true;
+        next.setEffectiveTimeScale(1);
+        next.setEffectiveWeight(1);
+        next.play();
+        if (fade && current) {
+          try {
+            next.crossFadeFrom(current, ANIM_CROSSFADE_SEC, false);
+          } catch {
+            /* 忽略：极端时序下交叉淡入失败仍可硬切 */
+          }
+        }
+        current = next;
+        currentRole = role;
+      };
+      const onFinished = (e: any) => {
+        if (!e || !e.action) return;
+        // 一次性动作播完 → 淡回 idle（idle 自身循环，不触发）
+        if (plan.idle != null && e.action !== actions.get(plan.idle)) {
+          fadeTo(plan.idle, ANIM_ROLE_IDLE);
+        }
+      };
+      mixerInst.addEventListener('finished', onFinished);
+      if (plan.idle != null) fadeTo(plan.idle, ANIM_ROLE_IDLE, false);
+      clipCtl = {
+        plan,
+        update(role: string) {
+          if (role === requestedRole) return;
+          requestedRole = role;
+          let idx: number | null = role === ANIM_ROLE_IDLE ? plan.idle : (plan.map[role] ?? null);
+          let nextRole = role;
+          if (idx == null) {
+            // 无匹配 clip：保持/回到 idle，不报错
+            if (currentRole === ANIM_ROLE_IDLE) return;
+            idx = plan.idle;
+            nextRole = ANIM_ROLE_IDLE;
+          }
+          fadeTo(idx, nextRole);
+        },
+        dispose() {
+          try {
+            mixerInst.removeEventListener('finished', onFinished);
+          } catch {
+            /* 忽略 */
+          }
+        },
+      };
+      return true;
+    }
+
     function startLoop() {
       let last = performance.now();
       // v3.0.6：自驱动眨眼调度（与外部的 blink prop 取并集，互不覆盖）
@@ -350,9 +478,16 @@ export const ThreeModelView: React.FC<Props> = ({
         const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
         last = now;
         try {
-          mixer?.update(dt);
           const st = stateRef.current;
           const g = gateRef.current;
+          // v3.0.36：模型自带动画（GLB/VRM clip）门控 + 状态机切换。
+          // timeScale = 门禁开 ? animSpeed : 0 → 关闭时冻结在最后一帧（不是继续播）。
+          if (mixer) {
+            const clipAllowed = g.motion && g.modelMotion !== 'off';
+            mixer.timeScale = clipAllowed ? Math.max(0, Number(animSpeedRef.current) || 0) : 0;
+            clipCtl?.update(animRoleOf(st.expression));
+          }
+          mixer?.update(dt);
           // 三档门禁的运行时兜底：CSS 的 applyAnimControl 管不到 WebGL 里的骨骼。
           const groupOn = !!(g.motion || g.gaze);
           // 拖拽 / 菜单：0.2s 平滑让位，避免动作瞬停瞬起。
@@ -389,6 +524,10 @@ export const ThreeModelView: React.FC<Props> = ({
 
           // 门禁全关时：本帧不再写任何骨骼（加载 / 门禁关闭瞬间已落一次自然站姿），只保留表情/口型链路。
           if (groupOn) {
+            // v3.0.36：VRM 自带 clip 在播时跳过整个程序化待机块（骨骼由 AnimationMixer 驱动，
+            // basePose 混合也一并冻结在 clip 起始帧），但 lookAt 视线 / 自动眨眼 / 表情口型
+            // （下方 ⑤⑥ 与 expressionManager）照常执行。
+            if (!vrmClipActive) {
             if (poseRig) poseRig.baseBlend = Math.min(1, poseRig.baseBlend + dt / VRM_BASE_BLEND_SEC);
 
             // ① 身体重心：hips/spine 轻微左右摇摆 + 前后微倾（周期互质，避免整齐划一）
@@ -438,6 +577,7 @@ export const ThreeModelView: React.FC<Props> = ({
             if (poseRig) {
               writeBone(poseRig, 'leftLowerArm', armSwing * 0.35, 0, -armWave * 0.15);
               writeBone(poseRig, 'rightLowerArm', -armSwing * 0.35, 0, armWave * 0.15);
+            }
             }
           }
 
@@ -685,11 +825,74 @@ export const ThreeModelView: React.FC<Props> = ({
                 }
               }
               mount(THREE, root);
+              // v3.0.36：VRM 自带 clip（有动画 + 门禁允许 + 未禁用模型动作）→ 建 mixer 播放；
+              // 播放期间 tick 跳过程序化骨骼待机块（vrmClipActive），lookAt/眨眼/表情/口型保留。
+              if (gltf.animations?.length && motionEnabled !== false && modelMotion !== 'off') {
+                const vrmClips: any[] = gltf.animations;
+                if (vrmClips.length === 1) {
+                  mixer = new THREE.AnimationMixer(root);
+                  mixer.clipAction(vrmClips[0]).play();
+                } else {
+                  setupClipMachine(THREE, vrmClips, root);
+                }
+                vrmClipActive = true;
+              }
               startLoop();
             },
             undefined,
             (err: any) => fail(String(err?.message || err || 'load failed'))
           );
+        } catch (e: any) {
+          fail(String(e?.message || e));
+        }
+        return;
+      }
+
+      // v3.0.36：非 glTF 的 3D 格式（FBX / OBJ / DAE / USDZ）按扩展名动态 import 对应 loader。
+      // 每个 loader 各自动态 import（拆 chunk，不进首屏）；解析失败回调 onError，不白屏。
+      // 复用同一套 mount / startLoop；这些格式一般无动画，obj/usdz 无 animations 则不建 mixer。
+      const urlPath = url.split('?')[0].toLowerCase();
+      const urlExt = urlPath.slice(urlPath.lastIndexOf('.') + 1);
+      if (urlExt === 'fbx' || urlExt === 'obj' || urlExt === 'dae' || urlExt === 'usdz') {
+        const onExtraParsed = (res: any) => {
+          if (disposed) return;
+          const obj = res?.scene || res?.scenes?.[0] || res;
+          if (!obj) {
+            fail('empty scene');
+            return;
+          }
+          root = obj;
+          mount(THREE, root);
+          const extraClips: any[] = Array.isArray(res?.animations) ? res.animations : [];
+          if (extraClips.length) {
+            if (extraClips.length === 1) {
+              mixer = new THREE.AnimationMixer(root);
+              mixer.clipAction(extraClips[0]).play();
+            } else {
+              setupClipMachine(THREE, extraClips, root);
+            }
+          }
+          startLoop();
+        };
+        const onExtraError = (err: any) => fail(String(err?.message || err || 'load failed'));
+        try {
+          if (urlExt === 'fbx') {
+            const { FBXLoader } = await import('three/examples/jsm/loaders/FBXLoader.js');
+            if (disposed) return;
+            new FBXLoader().load(url, (obj: any) => onExtraParsed(obj), undefined, onExtraError);
+          } else if (urlExt === 'obj') {
+            const { OBJLoader } = await import('three/examples/jsm/loaders/OBJLoader.js');
+            if (disposed) return;
+            new OBJLoader().load(url, (obj: any) => onExtraParsed(obj), undefined, onExtraError);
+          } else if (urlExt === 'dae') {
+            const { ColladaLoader } = await import('three/examples/jsm/loaders/ColladaLoader.js');
+            if (disposed) return;
+            new ColladaLoader().load(url, (res: any) => onExtraParsed(res), undefined, onExtraError);
+          } else {
+            const { USDZLoader } = await import('three/examples/jsm/loaders/USDZLoader.js');
+            if (disposed) return;
+            new USDZLoader().load(url, (res: any) => onExtraParsed(res), undefined, onExtraError);
+          }
         } catch (e: any) {
           fail(String(e?.message || e));
         }
@@ -719,8 +922,14 @@ export const ThreeModelView: React.FC<Props> = ({
             const named = clips.find((c: any) => prefers.test(c?.name || ''));
             const longest = clips.reduce((a: any, b: any) => ((b?.duration || 0) > (a?.duration || 0) ? b : a), clips[0]);
             const chosen = explicit || named || longest;
-            mixer = new THREE.AnimationMixer(root);
-            mixer.clipAction(chosen).play();
+            if (clips.length === 1) {
+              // 单 clip：与旧实现逐字等价（直接循环播，不建状态机）
+              mixer = new THREE.AnimationMixer(root);
+              mixer.clipAction(chosen).play();
+            } else {
+              // v3.0.36：多 clip → 状态机 + 交叉淡入（idle 优先级与上面 chosen 同源）
+              setupClipMachine(THREE, clips, root);
+            }
           }
           startLoop();
         },

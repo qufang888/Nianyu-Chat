@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /**
- * 基线验证脚本：验证 HEAD 是否精确指向当前发版 tag v3.0.33、工作区相对该 tag
- * 的增量是否在已评审白名单内、且不含上一轮已回退的拖动补丁残留。
+ * 基线验证脚本：验证 HEAD 是否精确指向**当前发版 tag**（由 package.json.version 动态推导）、
+ * 工作区相对该 tag 的增量是否在已评审白名单内、且不含上一轮已回退的拖动补丁残留。
  *
- * T01 原口径锁死 v3.0.30（9611029b…）；v3.0.33 已正式发版（commit/tree 从 tag 现算），
- * 故改为「相对当前发版 tag 的增量」口径，保留 tag/commit/tree/工作区/红线的全部强度。
+ * T01 原口径锁死 v3.0.30（9611029b…）；v3.0.33 起改为「相对当前发版 tag 的增量」口径，
+ * v3.0.36 起 tag 不再写死：`v` + package.json.version 即期望 tag（commit/tree 从 tag 现算），
+ * 保留 tag/commit/tree/工作区/红线的全部强度。
  *
  * 用法：node scripts/verify-v3031-baseline.mjs [repoRoot]
  * 退出码：0 = 全部通过；1 = 至少一项失败。
@@ -21,7 +22,7 @@ const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const defaultRoot = path.resolve(scriptDir, '..');
 const repoRoot = path.resolve(process.argv[2] || defaultRoot);
 
-/** 发版 tag 是唯一真源：commit/tree 从 tag 现算，发版后无需手改常量。 */
+/** 发版 tag 是唯一真源：tag 由 package.json.version 推导，commit/tree 从 tag 现算，发版后无需手改常量。 */
 function gitForExpected(args) {
   return execFileSync('git', args, {
     cwd: repoRoot,
@@ -30,14 +31,16 @@ function gitForExpected(args) {
     stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
 }
+/** 当前发版 tag：`v` + package.json 的 version（版本号变更后本脚本自动跟随，不再写死旧 tag）。 */
+const RELEASE_TAG = `v${JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8')).version}`;
 const EXPECTED = Object.freeze({
-  tag: 'v3.0.33',
-  commit: gitForExpected(['rev-parse', 'v3.0.33^{commit}']),
-  tree: gitForExpected(['rev-parse', 'v3.0.33^{tree}']),
+  tag: RELEASE_TAG,
+  commit: gitForExpected(['rev-parse', `${RELEASE_TAG}^{commit}`]),
+  tree: gitForExpected(['rev-parse', `${RELEASE_TAG}^{tree}`]),
 });
 
 /**
- * 相对发版 tag v3.0.33 的已评审增量：仅这些已跟踪文件允许有未暂存修改。
+ * 相对当前发版 tag 的已评审增量：仅这些已跟踪文件允许有未暂存修改。
  * 空集合同样通过（发版后工作区干净）。此白名单只放宽「相对当前 tag 的增量」，
  * 不放宽暂存区、未白名单未跟踪文件、tag/commit/tree 或安全红线。
  */
@@ -75,7 +78,7 @@ const EXPECTED_DIRTY_TRACKED = Object.freeze([
   'src/utils/animControl.ts',
 ]);
 
-/** 相对发版 tag v3.0.33 允许新增的未跟踪交付物。 */
+/** 相对当前发版 tag 允许新增的未跟踪交付物（v3.0.33 时代清单，发版打 tag 后工作区干净自然通过）。 */
 const EXPECTED_DIRTY_UNTRACKED = Object.freeze([
   'docs/qa-v3031-bugfix-final.md',
   'docs/design-v3.0.32-bugfix-spec.md',

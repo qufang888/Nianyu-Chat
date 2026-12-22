@@ -313,6 +313,23 @@ export const CharacterCollection: React.FC<CharacterCollectionProps> = ({ stageR
     [persist, snap.characters]
   );
 
+  /**
+   * v3.0.36：第三方角色脚本授权开关（每角色独立，无全局开关；默认不授权）。
+   * 开启前必须经既有确认弹窗明确同意；取消勾选直接撤回（落盘走整数组覆盖）。
+   */
+  const toggleScriptConsent = useCallback(
+    async (c: DesktopCharacter, on: boolean) => {
+      if (!on) {
+        await patchCharacter(c.id, { scriptConsent: false });
+        return;
+      }
+      const ok = await api.showConfirm!(t('characters.scriptConfirm'));
+      if (!ok) return;
+      await patchCharacter(c.id, { scriptConsent: true });
+    },
+    [patchCharacter, t]
+  );
+
   const removeCharacter = useCallback(
     async (id: string) => {
       // 主进程一并删掉磁盘上的素材目录，避免留孤儿文件
@@ -330,7 +347,13 @@ export const CharacterCollection: React.FC<CharacterCollectionProps> = ({ stageR
     const bad = res.results.filter((r) => !r.ok);
     if (ok.length) showToast(t('characters.importOk', { n: String(ok.length) }));
     if (bad.length) {
-      const reason = bad[0].error === 'no_model' ? t('characters.errNoModel') : t('characters.errImport');
+      // v3.0.36：明确不支持的 3D 格式（.blend 等）给专门文案（带扩展名），其余沿用既有错误
+      const err = bad[0].error || '';
+      const reason = err.startsWith('unsupported_format:')
+        ? t('characters.errUnsupportedFormat', { ext: err.slice('unsupported_format:'.length) })
+        : err === 'no_model'
+          ? t('characters.errNoModel')
+          : t('characters.errImport');
       showToast(`${bad[0].name}：${reason}`, { error: true, duration: 5000 });
     }
     await refresh();
@@ -353,13 +376,18 @@ export const CharacterCollection: React.FC<CharacterCollectionProps> = ({ stageR
 
   const kindLabel = (k: DesktopCharacter['kind']): string => {
     if (k === 'placeholder') return t('characters.kindPlaceholder');
-    if (k === 'image' || k === 'sprite') return t('characters.kindImage');
+    if (k === 'sprite') return t('characters.kindSprite');
+    if (k === 'image') return t('characters.kindImage');
     if (k === 'live2d') return t('characters.kindLive2d');
     return t('characters.kindVrm');
   };
 
   // v3.0.33：按入口扩展名标注真实能力（纯元数据，不引入任何新解析器 / 脚本执行）。
+  // v3.0.36：序列帧（kind='sprite'）标注帧率与门控说明。
   const capabilityNote = (c: DesktopCharacter): string => {
+    if (c.kind === 'sprite') {
+      return `${t('characters.capSprite')} · ${t('characters.frameFps')} ${c.frameFps ?? 12} fps`;
+    }
     const rel = c.entry || c.files?.[0] || '';
     const ext = rel.split(/[\\/]/).pop()?.split('.').pop()?.toLowerCase() || '';
     if (ext === 'gif' || ext === 'apng') return t('characters.capAnimated');
@@ -469,6 +497,22 @@ export const CharacterCollection: React.FC<CharacterCollectionProps> = ({ stageR
                     onChange={(e) => void patchCharacter(c.id, { name: e.target.value })}
                   />
                   {capNote && <div className="dc-coll-rate-hint">{capNote}</div>}
+                  {/* v3.0.36：第三方脚本（pet.js）仅登记不执行；此处逐角色显式授权，默认关闭 */}
+                  {c.script && (
+                    <div>
+                      {c.scriptConsent !== true && (
+                        <div className="dc-coll-rate-hint">{t('characters.scriptWarn')}</div>
+                      )}
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={c.scriptConsent === true}
+                          onChange={(e) => void toggleScriptConsent(c, e.target.checked)}
+                        />
+                        {t('characters.scriptConsentLabel')}
+                      </label>
+                    </div>
+                  )}
                   <div className="dc-coll-toggles">
                     <label>
                       <input

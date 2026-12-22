@@ -3687,7 +3687,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
 }
 .role-tts-note.error {
   border-left-color: var(--color-danger, #ff4d4f);
-  color: var(--color-danger, #ff4d4f);
+  color: var(--color-danger-ink, #ff4d4f);
 }
 .mem-list {
   display: flex;
@@ -4198,7 +4198,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   border-radius: 4px;
 }
 .story-del:hover {
-  background: var(--color-danger, #e5484d);
+  background: var(--color-danger-solid, #b3342f);
   color: #fff;
 }
 /* 节点改名内联输入框（v2.3.37） */
@@ -4477,7 +4477,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   font-size: 12px;
   font-weight: 600;
   flex: 1;
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
 }
 .error-bubble-close {
   border: none;
@@ -4506,7 +4506,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   cursor: default;
 }
 .error-bubble-row { margin-bottom: 6px; }
-.error-bubble-row b { color: var(--color-danger); }
+.error-bubble-row b { color: var(--color-danger-ink); }
 .error-bubble-row p { margin: 2px 0 0; }
 .error-bubble-code {
   margin-top: 4px;
@@ -5153,7 +5153,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   min-width: 16px;
   padding: 0 4px;
   border-radius: 8px;
-  background: var(--color-danger);
+  background: var(--color-danger-solid);
   color: #fff;
   font-size: 10px;
   line-height: 16px;
@@ -5723,7 +5723,7 @@ body.ny-drop-chat .quick-import-overlay {
   border: 1px solid var(--color-danger);
   border-radius: var(--radius);
   background: color-mix(in srgb, var(--color-danger) 12%, transparent);
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
   font-size: calc(12px * var(--font-scale));
 }
 /* 文件列表：整块自己滚动，头尾（标题/按钮）固定 */
@@ -5815,12 +5815,12 @@ body.ny-drop-chat .quick-import-overlay {
 .qip-badge-bad {
   border-color: var(--color-danger);
   background: color-mix(in srgb, var(--color-danger) 14%, transparent);
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
 }
 .qip-reason {
   margin-top: 5px;
   font-size: calc(11px * var(--font-scale));
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
 }
 .qip-detail {
   margin-top: 5px;
@@ -7025,7 +7025,7 @@ html[data-anim-off~='panel'] .msg-action-divider {
 }
 .role-tts-note.ok { border-left-color: var(--color-success); color: var(--color-text); }
 .role-tts-note.warn { border-left-color: var(--color-warn); color: var(--color-text); }
-.role-tts-note.error { border-left-color: var(--color-danger); color: var(--color-danger); }
+.role-tts-note.error { border-left-color: var(--color-danger); color: var(--color-danger-ink); }
 
 /* ============================================================================
    翻译弹窗 + 朗读（v2.3.94 需求 10）
@@ -7114,7 +7114,7 @@ html[data-anim-off~='panel'] .msg-action-divider {
   transition: background var(--transition), border-color var(--transition);
 }
 .tr-seg-del:hover:not(:disabled) {
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
   border-color: var(--color-danger);
   background: var(--color-panel);
 }
@@ -7148,7 +7148,7 @@ html[data-anim-off~='panel'] .msg-action-divider {
   border-radius: var(--radius, 8px);
   background: var(--color-panel);
   border-left: 3px solid var(--color-danger);
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
   font-size: calc(13px * var(--font-scale, 1));
   word-break: break-word;
 }
@@ -7386,7 +7386,7 @@ html[data-anim-off~='panel'] .msg-action-divider {
   border-radius: var(--radius);
   border-left: 3px solid var(--color-danger);
   background: var(--color-panel-alt);
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
   font-size: calc(12px * var(--font-scale));
 }
 .filepicker-list {

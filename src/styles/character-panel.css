@@ -260,7 +260,7 @@
   font-size: calc(12px * var(--font-scale));
 }
 .dc-coll-del {
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
   border-color: color-mix(in srgb, var(--color-danger) 40%, transparent);
 }
 /* 运行库状态条：比主状态条更紧凑，仅一行提示 */

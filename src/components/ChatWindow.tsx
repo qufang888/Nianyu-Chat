@@ -6322,7 +6322,7 @@ export const ChatWindow: React.FC<{
 
                 fontSize: 12,
 
-                color: 'var(--color-danger, #e06c75)',
+                color: 'var(--color-danger-ink, #e06c75)',
 
                 background: 'var(--color-panel)',
 
@@ -8129,7 +8129,7 @@ const MessageRow: React.FC<{
 
             {failed && !hasText && imgs.length === 0 && (
 
-              <span style={{ color: 'var(--color-danger, #e74c3c)' }}>{t('msg.resendTip')}</span>
+              <span style={{ color: 'var(--color-danger-ink, #e74c3c)' }}>{t('msg.resendTip')}</span>
 
             )}
 
@@ -8161,7 +8161,7 @@ const MessageRow: React.FC<{
 
           {failed && (
 
-            <a onClick={handleEdit} style={{ cursor: 'pointer', color: 'var(--color-danger, #e74c3c)', marginLeft: 8 }}>
+            <a onClick={handleEdit} style={{ cursor: 'pointer', color: 'var(--color-danger-ink, #e74c3c)', marginLeft: 8 }}>
 
               {t('msg.resend')}
 

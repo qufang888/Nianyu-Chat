@@ -183,6 +183,14 @@ const MATRIX = [
   ['--color-nav-icon', '--color-nav-bg', AA_GRAPHIC, '侧栏导航图标（图形 3.0）'],
   ['--titlebar-text', '--titlebar-bg', AA_TEXT, '标题栏文字'],
   ['--titlebar-icon', '--titlebar-bg', AA_GRAPHIC, '标题栏图标（图形 3.0）'],
+  // v3.0.36：危险色文字专用令牌（错误文案 / 危险操作文字）压 5 个真实承载面；
+  // 描边/底纹/实心按钮底仍消费 --color-danger，其图形口径单独一行（3.0:1）。
+  ['--color-danger-ink', '--color-panel', AA_TEXT, '危险文字 压 面板'],
+  ['--color-danger-ink', '--color-panel-alt', AA_TEXT, '危险文字 压 次级面板'],
+  ['--color-danger-ink', '--color-input-bg', AA_TEXT, '危险文字 压 输入框'],
+  ['--color-danger-ink', '--color-chat-bg', AA_TEXT, '危险文字 压 聊天区底'],
+  ['--color-danger-ink', '--color-hover', AA_TEXT, '危险文字 压 悬停面'],
+  ['--color-danger', '--color-panel', AA_GRAPHIC, '危险描边/底纹（图形 3.0）'],
 ];
 
 function evaluateMatrix(vars, bgOverride) {
@@ -291,7 +299,8 @@ const LIGHT_BG = '#f2f3f5';
     // 反而达标，仅「用户气泡文字」仍是已知上界。本棘轮锁实测值，任何令牌回退都会变红。
     // v3.0.32 D：aura 承载面从不透明深色 token 重建，重新实测。所有格子仍 ≥ WCAG AA
     // （user 气泡为既定披露上界 2.60 不变）；棘轮按新实测最小值锁定，防止后续回退。
-    aura: { text: 12.36, secondary: 8.38, muted: 9.75, system: 8.87, ai: 11.88, user: 2.6, nav: 15.65, titlebar: 14.06, ticon: 15.27 },
+    // v3.0.36：新增危险色行（--color-danger-ink / --color-danger）实测基线（aura 面板不透明 → 深浅工况同值）
+    aura: { text: 12.36, secondary: 8.38, muted: 9.75, system: 8.87, ai: 11.88, user: 2.6, nav: 15.65, titlebar: 14.06, ticon: 15.27, dangerInk: 6.1, danger: 4.11 },
   };
   const keyOf = (r) => {
     if (r.fgVar === '--color-text') return 'text';
@@ -302,14 +311,18 @@ const LIGHT_BG = '#f2f3f5';
     if (r.fgVar === '--color-bubble-user-text') return 'user';
     if (r.fgVar === '--color-nav-icon') return 'nav';
     if (r.fgVar === '--titlebar-icon') return 'ticon';
-    return 'titlebar';
+    if (r.fgVar === '--color-danger-ink') return 'dangerInk';
+    if (r.fgVar === '--color-danger') return 'danger';
+    if (r.fgVar === '--titlebar-text') return 'titlebar';
+    return null;
   };
   const ratchet = [];
   for (const name of ['aura']) {
     const t = themes.find((x) => x.name === name);
     for (const r of evaluateMatrix(t.vars, DEEP_BG)) {
-      console.log(`  [deep-bg 实测] ${name} ${r.label} = ${fmt(r.value)}（基线 ${DEEP_BASELINE[name][keyOf(r)]}）`);
       const base = DEEP_BASELINE[name][keyOf(r)];
+      if (base == null) continue; // v3.0.36 新增行（危险色）无 v2.3.110 基线，按 M1 硬门管
+      console.log(`  [deep-bg 实测] ${name} ${r.label} = ${fmt(r.value)}（基线 ${base}）`);
       if (r.value === null || !Number.isFinite(r.value) || r.value < base - 0.01) {
         ratchet.push(`${name} ${r.label} ${fmt(r.value)} < 基线 ${base}`);
       }

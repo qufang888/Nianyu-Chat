@@ -14,6 +14,9 @@ import { useI18n } from '../i18n/I18nContext';
 import type { AppSettings, CharacterRuntimeSettings, DesktopCharacter } from '../types';
 import type { CharacterExpression } from './PlaceholderCharacter';
 import { ModelView } from './ModelView';
+// v3.0.36：第三方脚本沙箱（仅该角色已显式授权时加载/执行；未授权为 null 渲染、不 fetch）
+import { ScriptSandbox } from './ScriptSandbox';
+import { SCRIPT_EXPRESSIONS_12 } from './scriptSandboxCore';
 import { pickIdleAction } from './behaviors';
 import { applyAnimControl, getGroupAnimSpeed, isGroupEnabled, type AnimSettingsLike } from '../utils/animControl';
 import { playSoundSync } from '../utils/sound';
@@ -60,6 +63,14 @@ const DRAG_THRESHOLD = 5;
 const DC_EYE_DIVISOR = 170;
 /** v3.0.12：滚轮每档即时 live，停手这么久后一次落盘（避免逐档 saveSettings + 窗口 resize 竞争）。 */
 const DC_WHEEL_COMMIT_DEBOUNCE_MS = 180;
+/**
+ * v3.0.36：第三方脚本上报事件（expression / say）的最小节流间隔（毫秒）。
+ * 脚本已在沙箱内通过白名单 + 12 态枚举 + 长度截断校验；此处再限频，防止失控脚本
+ * 高频 setState 导致气泡反复重挂或表情抖动。既有交互（点击/拖拽/主动消息）不受影响。
+ */
+const SCRIPT_EVENT_THROTTLE_MS = 100;
+/** 脚本 motion 名只有落在 12 态表情枚举内才映射到 setExpression，其余忽略。 */
+const SCRIPT_EXPRESSION_SET: ReadonlySet<string> = new Set(SCRIPT_EXPRESSIONS_12);
 
 /**
  * v3.0.15：右键菜单锚定**右键光标**，出现在光标右侧（垂直居中于光标）。
@@ -207,6 +218,14 @@ export const CharacterApp: React.FC = () => {
   /** v3.0.15：右键时光标位置算出的菜单左上角（窗口局部 DIP，固定不动，不随 scale 漂移）。 */
   const [menuAnchor, setMenuAnchor] = useState<MenuAnchor>({ localX: 170, localY: 210, flipped: false });
   const [modelError, setModelError] = useState<string>('');
+  /** v3.0.36：第三方脚本沙箱错误（script-too-large / script-unreadable） */
+  const [scriptError, setScriptError] = useState<string>('');
+  /**
+   * v3.0.36：脚本上报事件的最小节流时间戳（按 expression / say 分别限频）。
+   * 脚本经沙箱白名单校验（12 态枚举 / 120 字截断）后，表情走既有 setExpression、
+   * 话语句走既有 showBubble（自带旧气泡计时器清理）；既有交互定时器仍按函数式守卫自然兜住。
+   */
+  const scriptEmitAtRef = useRef<{ expression: number; say: number }>({ expression: 0, say: 0 });
   const rootRef = useRef<HTMLDivElement | null>(null);
   const charRef = useRef<HTMLDivElement | null>(null);
   const interactiveRef = useRef(false);
@@ -256,6 +275,8 @@ export const CharacterApp: React.FC = () => {
   const charGroupOn = settings ? isGroupEnabled(settings, 'character') : true;
   const idleOn = charGroupOn && settings?.animCharacterIdle !== false;
   const gazeOn = charGroupOn && settings?.animCharacterGaze !== false;
+  /** v3.0.36：character 分组动画倍率（序列帧切帧 / 3D clip timeScale 用；全关档 = 0 → 冻结） */
+  const charAnimSpeed = settings ? getGroupAnimSpeed(settings, 'character') : 1;
   /** 角色数据是否已加载（用于调度器的依赖：避免用对象身份做依赖导致每次 dc:state 都重置定时器）。 */
   const hasCharacter = !!state.character;
 
@@ -1005,7 +1026,37 @@ export const CharacterApp: React.FC = () => {
             // v3.0.12：桌面恒 1 —— 角色是 1:1 布局盒、窗口物理放大，pr=dpr 即屏幕 1:1；
             // 旧的 max(1.5,scale) 每档触发帧缓冲重分配，是「滚轮放大一跳一跳」的首因。
             resolutionScale={1}
+            // v3.0.36：序列帧切帧 / 模型 clip 的动画倍率（受 character 三档门禁）
+            frameSpeed={charAnimSpeed}
             onError={(m) => setModelError(m)}
+          />
+          {/* v3.0.36：第三方脚本沙箱。script/scriptConsent 不满足时组件直接返回 null（不加载、不 fetch）。 */}
+          <ScriptSandbox
+            character={state.character}
+            expression={expression}
+            blink={blink}
+            dragging={dragging}
+            // v3.0.36：脚本事件在沙箱白名单校验后接入既有状态机，100ms 节流防失控脚本刷屏；
+            // 既有点击/拖拽/主动消息的定时器仍具优先权（函数式守卫或后续 setTimeout 自然收敛）。
+            onScriptExpression={(name) => {
+              const now = Date.now();
+              if (now - scriptEmitAtRef.current.expression < SCRIPT_EVENT_THROTTLE_MS) return;
+              scriptEmitAtRef.current.expression = now;
+              setExpression(name as CharacterExpression);
+            }}
+            onScriptSay={(text) => {
+              const now = Date.now();
+              if (now - scriptEmitAtRef.current.say < SCRIPT_EVENT_THROTTLE_MS) return;
+              scriptEmitAtRef.current.say = now;
+              showBubble(text);
+            }}
+            onScriptMotion={(name) => {
+              const now = Date.now();
+              if (now - scriptEmitAtRef.current.expression < SCRIPT_EVENT_THROTTLE_MS) return;
+              scriptEmitAtRef.current.expression = now;
+              if (SCRIPT_EXPRESSION_SET.has(name)) setExpression(name as CharacterExpression);
+            }}
+            onError={(m) => setScriptError(m)}
           />
         </div>
         <div className="dc-name">{state.character.name}</div>
@@ -1017,6 +1068,9 @@ export const CharacterApp: React.FC = () => {
                 ? t('characters.errCubism2')
                 : t('characters.errModel')}
           </div>
+        )}
+        {scriptError === 'script-too-large' && (
+          <div className="dc-err" title={t('characters.scriptTooLarge')}>{t('characters.scriptTooLarge')}</div>
         )}
       </div>
 

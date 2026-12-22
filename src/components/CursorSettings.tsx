@@ -373,7 +373,7 @@ const CursorSettings: React.FC = () => {
               </div>
             </div>
             {errorText && (
-              <div style={{ fontSize: 11, color: 'var(--color-danger)' }} role="alert">
+              <div style={{ fontSize: 11, color: 'var(--color-danger-ink)' }} role="alert">
                 {errorText}
               </div>
             )}

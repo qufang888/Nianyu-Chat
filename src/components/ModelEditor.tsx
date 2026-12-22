@@ -50,7 +50,7 @@ const CapBadge: React.FC<{ label: string; on?: boolean | null }> = ({ label, on 
     text = '✓';
   } else if (on === false) {
     bg = 'rgba(255,77,79,0.18)';
-    color = 'var(--color-danger)';
+    color = 'var(--color-danger-ink)';
     text = '✕';
   }
   return (
@@ -509,7 +509,7 @@ export const ModelEditor: React.FC<{
                 </button>
               </div>
               {listError && (
-                <div style={{ fontSize: 12, color: 'var(--color-danger)', marginTop: 4 }}>{listError}</div>
+                <div style={{ fontSize: 12, color: 'var(--color-danger-ink)', marginTop: 4 }}>{listError}</div>
               )}
               {/* v2.3.44：不再预填模型名，底部灰字给出格式示例 */}
               <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 6, lineHeight: 1.6 }}>
@@ -715,7 +715,7 @@ export const ModelEditor: React.FC<{
                   ⓘ {t('model.apiCustomHeadersDesc')}
                 </div>
                 {customHeadersInvalid(cfg.customHeaders) && (
-                  <div style={{ fontSize: 12, color: 'var(--color-danger)', marginTop: -4 }}>{t('model.apiCustomHeadersInvalid')}</div>
+                  <div style={{ fontSize: 12, color: 'var(--color-danger-ink)', marginTop: -4 }}>{t('model.apiCustomHeadersInvalid')}</div>
                 )}
                 <Field label={t('model.apiCustomBody')} full hint={t('model.apiCustomBodyDesc')}>
                   <textarea
@@ -885,7 +885,7 @@ export const ModelEditor: React.FC<{
               <span
                 style={{
                   fontSize: 13,
-                  color: testState.ok ? 'var(--color-primary-ink)' : 'var(--color-danger)',
+                  color: testState.ok ? 'var(--color-primary-ink)' : 'var(--color-danger-ink)',
                 }}
               >
                 {testState.ok
@@ -932,7 +932,7 @@ export const ModelEditor: React.FC<{
             })}
           </div>
           {probeScopeCount === 0 && (
-            <div style={{ fontSize: 12, color: 'var(--color-danger, #e06c75)', marginTop: 4 }}>
+            <div style={{ fontSize: 12, color: 'var(--color-danger-ink, #e06c75)', marginTop: 4 }}>
               {t('model.probeScopeNone')}
             </div>
           )}

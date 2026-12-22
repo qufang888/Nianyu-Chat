@@ -2110,7 +2110,7 @@ export const Settings: React.FC<{
             <span data-theme-text style={{ fontSize: 13, color: 'var(--color-success)' }}>{t('settings.updateIsLatestShort')}</span>
           )}
           {updateSt?.state === 'error' && updateSt.message && (
-            <span data-theme-text style={{ fontSize: 13, color: 'var(--color-danger)' }}>{updateSt.message}</span>
+            <span data-theme-text style={{ fontSize: 13, color: 'var(--color-danger-ink)' }}>{updateSt.message}</span>
           )}
         </div>
 
@@ -4397,7 +4397,7 @@ export const Settings: React.FC<{
                   </button>
                   <button data-theme-text
                     className="btn-ghost"
-                    style={{ padding: '3px 10px', fontSize: 12, color: 'var(--color-danger, #e06c75)' }}
+                    style={{ padding: '3px 10px', fontSize: 12, color: 'var(--color-danger-ink, #e06c75)' }}
                     onClick={() => onModelDelete(m.id)}
                   >
                     {t('common.delete')}
@@ -4452,7 +4452,7 @@ export const Settings: React.FC<{
                 <button data-theme-text
                   type="button"
                   className="btn-ghost"
-                  style={{ padding: '2px 8px', fontSize: 12, color: 'var(--color-danger, #e06c75)' }}
+                  style={{ padding: '2px 8px', fontSize: 12, color: 'var(--color-danger-ink, #e06c75)' }}
                   onClick={() => deleteGroup(g.id)}
                 >
                   {t('settings.groupDelete')}
@@ -4545,7 +4545,7 @@ export const Settings: React.FC<{
                 {/* 全不勾时禁止开跑（v2.3.38）：此前会静默跳过所有探针、什么都不测却报告结果，
                     用户误以为「探针判定全部不支持」 */}
                 {!detectOpts.images && !detectOpts.tools && !detectOpts.json && !detectOpts.nsfw && !detectOpts.thinkLevel && (
-                  <div data-theme-text style={{ fontSize: 12, color: 'var(--color-danger, #e06c75)', marginBottom: 8 }}>
+                  <div data-theme-text style={{ fontSize: 12, color: 'var(--color-danger-ink, #e06c75)', marginBottom: 8 }}>
                     {t('settings.detectNeedOne')}
                   </div>
                 )}
@@ -4609,7 +4609,7 @@ export const Settings: React.FC<{
                   />
                   <button data-theme-text
                     className="btn-ghost"
-                    style={{ padding: '2px 8px', fontSize: 12, color: 'var(--color-danger, #e06c75)' }}
+                    style={{ padding: '2px 8px', fontSize: 12, color: 'var(--color-danger-ink, #e06c75)' }}
                     onClick={async () => {
                       await api.mcpRemove(sv.key);
                       void refreshMcpStatus();
@@ -4618,7 +4618,7 @@ export const Settings: React.FC<{
                     {t('common.delete')}
                   </button>
                 </div>
-                {sv.error && <div data-theme-text style={{ fontSize: 12, color: 'var(--color-danger, #e06c75)', marginTop: 4 }}>{sv.error}</div>}
+                {sv.error && <div data-theme-text style={{ fontSize: 12, color: 'var(--color-danger-ink, #e06c75)', marginTop: 4 }}>{sv.error}</div>}
                 {sv.enabled && sv.tools.length > 0 && (
                   <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 4 }}>
                     {sv.tools.map((tl: { name: string }) => tl.name).join(' · ')}
@@ -5164,7 +5164,7 @@ export const Settings: React.FC<{
               style={{ marginTop: 2 }}
             />
             <div>
-              <div data-theme-text style={{ fontSize: 13, fontWeight: 600, color: 'var(--color-danger)' }}>
+              <div data-theme-text style={{ fontSize: 13, fontWeight: 600, color: 'var(--color-danger-ink)' }}>
                 {t('settings.pluginAllowJs')}<Hint text={t('settings.pluginAllowJsDesc')} />
               </div>
             </div>
@@ -5432,7 +5432,7 @@ export const Settings: React.FC<{
                     <button data-theme-text
                       type="button"
                       className="btn-ghost"
-                      style={{ padding: '3px 10px', fontSize: 12, color: 'var(--color-danger, #e06c75)' }}
+                      style={{ padding: '3px 10px', fontSize: 12, color: 'var(--color-danger-ink, #e06c75)' }}
                       onClick={async () => {
                         // 用应用内原生确认框（与项目其他破坏性操作一致），不用浏览器 window.confirm
                         const confirmed = await api.showConfirm!(
@@ -5862,7 +5862,7 @@ export const Settings: React.FC<{
               {t('settings.exportBtn')}
             </button>
           )}
-          <button data-theme-text className="btn-ghost" onClick={restore} disabled={busy} style={{ color: 'var(--color-danger, #e06c75)' }} title={t('settings.backupFormatGuide')}>
+          <button data-theme-text className="btn-ghost" onClick={restore} disabled={busy} style={{ color: 'var(--color-danger-ink, #e06c75)' }} title={t('settings.backupFormatGuide')}>
             {t('settings.backupImportV2Btn')}
           </button>
           <button className="btn-ghost" onClick={restore} disabled={busy} title={t('settings.legacyConvertDesc')}>
@@ -6050,7 +6050,7 @@ export const Settings: React.FC<{
         <button className="btn-ghost" onClick={openErrorLog}>
           {t('settings.errorLogBtn')}
           {errorLog.length > 0 && (
-            <span data-theme-text style={{ marginLeft: 6, color: 'var(--color-danger, #e06c75)' }}>({errorLog.length})</span>
+            <span data-theme-text style={{ marginLeft: 6, color: 'var(--color-danger-ink, #e06c75)' }}>({errorLog.length})</span>
           )}
         </button>
 
@@ -6065,7 +6065,7 @@ export const Settings: React.FC<{
           </button>
           <button data-theme-text
             className="btn-ghost"
-            style={{ marginLeft: 8, border: '1px solid var(--color-danger, #e06c75)', color: 'var(--color-danger, #e06c75)' }}
+            style={{ marginLeft: 8, border: '1px solid var(--color-danger, #e06c75)', color: 'var(--color-danger-ink, #e06c75)' }}
             onClick={() => setDeleteAllOpen(true)}
           >
             {t('settings.deleteAllData')}

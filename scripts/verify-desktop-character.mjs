@@ -110,8 +110,8 @@ check('悬浮球三窗与桌宠不再同 level（level 字面量不散落在业�
   !/setAlwaysOnTop\([^)]*'screen-saver'\)/.test(floatingBall) &&
   !/setAlwaysOnTop\([^)]*'screen-saver'\)/.test(mainDc));
 check('默认整体穿透且开启 forward', /setIgnoreMouseEvents\(true,\s*\{\s*forward:\s*true\s*\}\)/.test(mainDc));
-check('弹簧参数 K=200 / C=30 / 子步 1/120',
-  /SPRING_K\s*=\s*200/.test(mainDc) && /SPRING_C\s*=\s*30/.test(mainDc) && /SUBSTEP\s*=\s*1\s*\/\s*120/.test(mainDc));
+check('弹簧参数 K=1800 / C=80（v3.0.36 临界阻尼，ζ≈0.943）/ 子步 1/120',
+  /SPRING_K\s*=\s*1800/.test(mainDc) && /SPRING_C\s*=\s*80/.test(mainDc) && /SUBSTEP\s*=\s*1\s*\/\s*120/.test(mainDc));
 check('拖拽目标取设备光标（screen.getCursorScreenPoint）', /screen\.getCursorScreenPoint\(\)/.test(mainDc));
 check('惯性滑停存在（摩擦 0.9 / 阈值 24）', /\*=\s*0\.9/.test(mainDc) && /<\s*24/.test(mainDc));
 check('与悬浮球非重叠避让（getBallWindowBounds + BALL_GAP）',

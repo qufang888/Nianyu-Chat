@@ -27,7 +27,7 @@ import { useI18n } from '../i18n/I18nContext';
 import type { AppSettings, DesktopCharacter } from '../types';
 import type { CharacterExpression } from '../character/PlaceholderCharacter';
 import { ModelView } from '../character/ModelView';
-import { isGroupEnabled } from '../utils/animControl';
+import { getGroupAnimSpeed, isGroupEnabled } from '../utils/animControl';
 
 /**
  * 视线归一化除数基准（与角色窗 CharacterApp 的 DC_EYE_DIVISOR 同值：角色中心 ±170px ⇒ eye ±1）。
@@ -353,6 +353,8 @@ export const CharacterStage: React.FC<{ character: DesktopCharacter; onClose: ()
   const charGroupOn = settings ? isGroupEnabled(settings, 'character') : true;
   const idleOn = charGroupOn && settings?.animCharacterIdle !== false;
   const gazeOn = charGroupOn && settings?.animCharacterGaze !== false;
+  /** v3.0.36：character 分组动画倍率（与桌宠同口径；序列帧切帧 / 模型 clip timeScale） */
+  const charAnimSpeed = settings ? getGroupAnimSpeed(settings, 'character') : 1;
   /** v3.0.13：把旋转后多出来的视觉高度折进滚动区内边距（×1.2 留透视安全量）。 */
   const stagePadY = useMemo(
     () => 12 + rotatedOverflowY(zoom, rotX, rotY) * 0.6,
@@ -423,6 +425,7 @@ export const CharacterStage: React.FC<{ character: DesktopCharacter; onClose: ()
                   gazeEnabled={gazeOn}
                   gestureHold={stageDragging}
                   zoom={zoom}
+                  frameSpeed={charAnimSpeed}
                   onError={(m) => setStageError(m)}
                 />
                 {character.kind === 'placeholder' && (

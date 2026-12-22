@@ -44,6 +44,11 @@ let dynCursorEnabled = false; // 动态光标总开关（settings.customCursor.e
 // 不能在穿透态错误补回 NATIVE_HIDDEN_CLASS（那会让原生光标在球窗永久消失）。
 let ballOwnedInside = false;
 let panelOwnedInside = false;
+// v3.0.36：球窗「可交互态（穿透关闭）」的渲染端镜像。
+// 主进程 owner 电平只回答「该不该由球窗出光标」，不携带「窗口此刻是否可交互」；
+// 穿透态下本窗 CSS cursor:none 不生效（光标由下层窗口绘制），故 GATE 的解除必须与
+// 可交互态严格成对，否则出现「穿透 + GATE 已摘 + 动态字形」= 双光标。
+let ballInteractive = false;
 
 // v3.0.1-beta.4：本窗是独立 document（无 React 上下文 → 无 useI18n），
 // 故直接用 translate(lang, key) 取文案；lang 由 settings.lang 镜像而来。
@@ -327,7 +332,8 @@ function setupTheme(onChanged?: () => void): void {
 function mountBall(): void {
   injectCSS();
   // v2.3.126：镜像动态光标开关（必须在订阅 onBallMenuOpen 之前就绪，见 setupCursorEnabled 注释）
-  setupCursorEnabled(() => ballOwnedInside);
+  // v3.0.36：本窗拥有光标 && 可交互（穿透关闭）才允许出动态光标（见 ballInteractive 注释）。
+  setupCursorEnabled(() => ballOwnedInside && ballInteractive);
   const root = document.getElementById('root') as HTMLElement;
 
   let unreadCount = 0;
@@ -377,7 +383,12 @@ function mountBall(): void {
     api.onBallVideoProgress((data: any) => setVideoProgress(data?.percent ?? -1, data?.statusText));
   }
 
-  const setInteractive = makeInteractive(api?.ballSetIgnore);
+  // v3.0.36：包装 makeInteractive 以镜像「可交互态」（makeInteractive 本体不变）。
+  const setInteractiveRaw = makeInteractive(api?.ballSetIgnore);
+  const setInteractive = (on: boolean): void => {
+    ballInteractive = !!on;
+    setInteractiveRaw(on);
+  };
 
   // ===== 未读角标（后台来消息提示）=====
   function renderBadge(): void {
@@ -419,7 +430,14 @@ function mountBall(): void {
     api.onBallCursorWindow((inside: boolean) => {
       ballOwnedInside = inside;
       if (lastBallOwnedInside === inside) {
-        // 幂等重断言：不重复 ignoreFn / force hide，避免窗口可交互态反复切换闪烁。
+        // v3.0.36：inside=true 的幂等重断言必须同时恢复可交互态（穿透关闭）。
+        // 只调 applyBallCursorLevel 会摘 GATE 却仍留穿透 —— 穿透态下本窗 cursor:none 无效、
+        // 下层窗口的原生光标会画在球窗动态字形上 = 双光标（v3.0.32 之前 true 分支是 no-op，故无此问题）。
+        if (inside && !ballInteractive) {
+          setInteractive(true); // 补齐可交互态（与 owned 成对）；幂等，无合成事件
+          return;
+        }
+        // 既有幂等重断言（v3.0.32）保留，行为不变
         applyBallCursorLevel(document, { enabled: dynCursorEnabled, owned: inside, dragging: false });
         return;
       }
@@ -466,7 +484,8 @@ function mountBall(): void {
     dragging = false;
     ball.classList.remove('dragging');
     // v3.0.32：mouseup 收尾按当前权威 level 收敛三态，关时绝不残留。
-    applyBallCursorLevel(document, { enabled: dynCursorEnabled, owned: ballOwnedInside, dragging: false });
+    // v3.0.36：可交互态与 owned 成对（穿透态下 GATE 解除无意义 → 双光标）。
+    applyBallCursorLevel(document, { enabled: dynCursorEnabled, owned: ballOwnedInside && ballInteractive, dragging: false });
     applyCursorNeverBlankGuard(document, false);
     window.removeEventListener('mouseup', onUp);
     const finish = (wasDrag: boolean) => {

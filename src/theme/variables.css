@@ -73,6 +73,16 @@
 @property --color-warn { syntax: '<color>'; inherits: true; initial-value: #f59e0b; }
 @property --color-info { syntax: '<color>'; inherits: true; initial-value: #3b82f6; }
 @property --color-danger { syntax: '<color>'; inherits: true; initial-value: #ff4d4f; }
+/* v3.0.36：**仅用于文字**的危险色派生令牌。
+   原状：`--color-danger`(#ff4d4f) 直接当正文色，浅色主题白底仅 3.27:1（< AA 4.5:1），
+   深色主题面板 4.24~4.49:1 同样不达 AA；而它同时被用作描边/色条/徽标底/图表色，
+   那些用法（图形 3.0:1 口径）不能一起动。故拆出本令牌只给 `color:` 用：
+   浅色主题取加深红 #bc2124（白底 6.21:1，色相 358.6°≈原 359.4°；最差 4.59，出现在 sand
+   次级面板叠 14% 危险底纹），深色主题取提亮红 #ff8e91（面板最差 pine 6.29:1；最差 4.61，
+   出现在 aura 的 12% 强调色悬停面）。比例/色值以实测为准，改动后须复跑该脚本。
+   逐主题实测见 scripts/verify-v3036-danger-ink-contrast.mjs。
+   :root 兜底仍回落到 --color-danger（未声明的主题行为与改前一致）。 */
+@property --color-danger-ink { syntax: '<color>'; inherits: true; initial-value: #bc2124; }
 @property --color-danger-text { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
 @property --color-panel { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
 @property --color-panel-alt { syntax: '<color>'; inherits: true; initial-value: #f7f7f7; }
@@ -109,7 +119,7 @@
     --color-nav-icon var(--transition), --color-nav-active var(--transition), --color-system-msg var(--transition),
     --color-select-text var(--transition), --color-bubble-ai-text var(--transition), --color-bubble-user-text var(--transition),
     --color-input-fg var(--transition), --color-success var(--transition), --color-warn var(--transition), --color-info var(--transition),
-    --color-danger var(--transition), --color-danger-text var(--transition), --color-panel var(--transition), --color-panel-alt var(--transition),
+    --color-danger var(--transition), --color-danger-ink var(--transition), --color-danger-text var(--transition), --color-panel var(--transition), --color-panel-alt var(--transition),
     --color-chat-bg var(--transition), --color-nav-bg var(--transition), --color-input-bg var(--transition), --color-hover var(--transition),
     --color-border var(--transition), --color-select-bg var(--transition), --color-bubble-ai var(--transition), --color-flash-bg var(--transition),
     --color-flash-ring var(--transition), --color-search-surface var(--transition), --color-search-hl-bg var(--transition), --color-search-active-bg var(--transition),
@@ -161,6 +171,8 @@
   /* 语义化辅助色（可被具体主题覆盖） */
   --color-text-muted: #8a8a8a;
   --color-danger: #ff4d4f;
+  /* v3.0.36：文字专用危险色（描边/底纹/实心按钮不消费本令牌）。见顶部 @property 注释。 */
+  --color-danger-ink: var(--color-danger);
   --color-danger-text: #ffffff;
   /* ───────────────────────────────────────────────────────────────────────
      v2.3.97 新增：--color-danger 作为「危险**描边/文字**色」使用（错误提示的
@@ -238,6 +250,7 @@
   --color-select-bg: #ffffff;
   --color-select-text: #1a1a1a;
   --color-text-muted: #6b6b6b;
+  --color-danger-ink: #bc2124;
   /* 经典微信：标题栏浅色，关闭悬停微信红 */
   --app-bg: #ededed;
   --titlebar-bg: #ededed;
@@ -289,6 +302,7 @@
   --color-select-bg: #1f1f1f;
   --color-select-text: #e6e6e6;
   --color-text-muted: #848484;
+  --color-danger-ink: #ff8e91;
   /* 极简暗色：标题栏深色，关闭悬停红，按钮悬停亮 */
   --app-bg: #0d0d0d;
   --titlebar-bg: #1a1a1a;
@@ -331,6 +345,7 @@
   --color-select-bg: #ffffff;
   --color-select-text: #3a2b34;
   --color-text-muted: #7a6570;
+  --color-danger-ink: #bc2124;
   /* 活力多彩：标题栏粉橙渐变，关闭悬停白底红字 */
   --app-bg: linear-gradient(135deg, #ffd1e8 0%, #d6e4ff 100%);
   --titlebar-bg: linear-gradient(135deg, #ff8fb1, #ffb86c);
@@ -370,6 +385,7 @@
   --color-select-bg: #1c212e;
   --color-select-text: #f0f2f7;
   --color-text-muted: #8a96ad;
+  --color-danger-ink: #ff8e91;
   --app-bg: #151923;
   --titlebar-bg: #1c212e;
   --titlebar-text: #f0f2f7;
@@ -406,6 +422,7 @@
   --color-select-bg: #211f2e;
   --color-select-text: #eae6f0;
   --color-text-muted: #9289a8;
+  --color-danger-ink: #ff8e91;
   --app-bg: #191724;
   --titlebar-bg: #211f2e;
   --titlebar-text: #eae6f0;
@@ -442,6 +459,7 @@
   --color-select-bg: #1a2422;
   --color-select-text: #e6edeb;
   --color-text-muted: #82a09c;
+  --color-danger-ink: #ff8e91;
   --app-bg: #141c1b;
   --titlebar-bg: #1a2422;
   --titlebar-text: #e6edeb;
@@ -478,6 +496,7 @@
   --color-select-bg: #23201e;
   --color-select-text: #f3efeb;
   --color-text-muted: #9a8f85;
+  --color-danger-ink: #ff8e91;
   --app-bg: #1a1817;
   --titlebar-bg: #23201e;
   --titlebar-text: #f3efeb;
@@ -514,6 +533,7 @@
   --color-select-bg: #ffffff;
   --color-select-text: #1e293b;
   --color-text-muted: #64748b;
+  --color-danger-ink: #bc2124;
   --app-bg: #f7f8fa;
   --titlebar-bg: #edeff3;
   --titlebar-text: #1e293b;
@@ -550,6 +570,7 @@
   --color-select-bg: #291f23;
   --color-select-text: #f3e9ec;
   --color-text-muted: #a58c94;
+  --color-danger-ink: #ff8e91;
   --app-bg: #20191c;
   --titlebar-bg: #291f23;
   --titlebar-text: #f3e9ec;
@@ -586,6 +607,7 @@
   --color-select-bg: #171f1b;
   --color-select-text: #e4fff2;
   --color-text-muted: #70a08c;
+  --color-danger-ink: #ff8e91;
   --app-bg: #0f1412;
   --titlebar-bg: #171f1b;
   --titlebar-text: #e4fff2;
@@ -622,6 +644,7 @@
   --color-select-bg: #1e2023;
   --color-select-text: #e5e7eb;
   --color-text-muted: #838a96;
+  --color-danger-ink: #ff8e91;
   --app-bg: #17181a;
   --titlebar-bg: #1e2023;
   --titlebar-text: #e5e7eb;
@@ -658,6 +681,7 @@
   --color-select-bg: #161e2d;
   --color-select-text: #e6edf7;
   --color-text-muted: #768caa;
+  --color-danger-ink: #ff8e91;
   --app-bg: #101620;
   --titlebar-bg: #161e2d;
   --titlebar-text: #e6edf7;
@@ -694,6 +718,7 @@
   --color-select-bg: #ffffff;
   --color-select-text: #3e3228;
   --color-text-muted: #746657;
+  --color-danger-ink: #bc2124;
   --app-bg: #f6f1e9;
   --titlebar-bg: #ebe3d6;
   --titlebar-text: #3e3228;
@@ -790,6 +815,7 @@
   --color-select-bg: #0e2438;
   --color-select-text: #eef7fb;
   --color-text-muted: #b9d0db;
+  --color-danger-ink: #ff8e91;
   /* 琉璃幻境：标题栏半透明 + 磨砂；根容器半透明可透出桌面（同 glass 族范式）
      v2.3.110 需求 1：v2.3.109 起 body 透明化，「双层叠加 --app-bg」变「.app-root 单层」，
      有效不透明度从双层合成 1-(1-0.80)²≈0.96 回落到单层 0.80~0.82 → 观感太透。

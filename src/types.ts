@@ -817,6 +817,31 @@ export interface DesktopCharacter {
    * 每角色独立持久化，走 patchCharacter 整数组覆盖（HC-8）。
    */
   motionAmplitude?: number;
+  /**
+   * v3.0.36：序列帧（`kind === 'sprite'`）——按播放顺序排列的帧（相对 characters/<id>/）。
+   * 仅 3~300 帧；缺省或 ≤1 帧时仍按静态立绘渲染（旧数据无此字段，零迁移）。
+   */
+  frames?: string[];
+  /** v3.0.36：序列帧帧率（1~24，缺省 12） */
+  frameFps?: number;
+  /**
+   * v3.0.36：3D / Live2D 状态映射——状态名（idle / talk / happy / dragged…）→
+   * clip / motion / expression 名（可为候选数组）。显式优先于内置语义名正则；
+   * 无匹配的状态保持 idle，不报错。
+   */
+  states?: Record<string, string | string[]>;
+  /** v3.0.36：模型自带动画开关。auto（缺省，跟随动画分组门禁）/ on / off（禁用模型自带动作，仅程序化） */
+  modelMotion?: 'auto' | 'on' | 'off';
+  /**
+   * v3.0.36：第三方角色脚本（相对 characters/<id>/ 的路径，通常是根级 `pet.js`）。
+   * 仅登记文件位置，**不代表会被执行**——执行还需用户对**该角色**显式授权 `scriptConsent === true`。
+   */
+  script?: string;
+  /**
+   * v3.0.36：用户是否已授权运行该角色的第三方脚本（缺省 undefined/false = 不运行）。
+   * 每角色独立，无全局开关；随角色设置整数组覆盖持久化。
+   */
+  scriptConsent?: boolean;
   /** 导入时的格式提示（非原生可渲染格式的说明文案键后缀） */
   note?: string;
 }
@@ -831,7 +856,13 @@ export interface CharacterImportResult {
   kind?: DesktopCharacterKind;
   /** 入口文件（相对 characters/<id>/） */
   entry?: string;
-  /** 失败原因键：too_large / no_model / unsafe entry / 其他底层错误信息 */
+  /** v3.0.36：序列帧帧列表（kind==='sprite' 且识别到 ≥3 帧时带出） */
+  frames?: string[];
+  /** v3.0.36：序列帧帧率（1~24，缺省 12） */
+  frameFps?: number;
+  /** v3.0.36：识别到的角色脚本（包根级 pet.js 时为 'pet.js'；仅登记，授权由用户另行确认） */
+  script?: string;
+  /** 失败原因键：too_large / no_model / unsupported_format:<ext> / unsafe entry / 其他底层错误信息 */
   error?: string;
 }
 
