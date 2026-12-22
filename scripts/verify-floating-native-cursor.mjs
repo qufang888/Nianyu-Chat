@@ -63,10 +63,11 @@ check(
 );
 
 // C. 球/面板窗：由动态光标总开关驱动压制层；菜单窗不接入
-check('floating-ball.ts 引入 NATIVE_HIDDEN_CLASS', /import \{ NATIVE_HIDDEN_CLASS \} from '\.\/cursor\/types';/.test(floating));
+// v3.0.32：三态统一改由 applyBallCursorLevel 纯函数收敛，不再直接 import/toggle NATIVE_HIDDEN_CLASS。
+check('floating-ball.ts 引入 applyBallCursorLevel 纯函数', /applyBallCursorLevel/.test(floating));
 check(
-  'setupCursorEnabled 用 dynCursorEnabled 切换压制层',
-  /document\.body\.classList\.toggle\(NATIVE_HIDDEN_CLASS,\s*dynCursorEnabled\)/.test(floating)
+  'setupCursorEnabled 用 dynCursorEnabled + owned getter 切换压制层',
+  /applyBallCursorLevel\(document,\s*\{\s*enabled:\s*dynCursorEnabled,\s*owned:\s*getOwned\(\)/.test(floating)
 );
 check(
   'mountCursor 仍主动摘掉引擎 HIDDEN_CLASS（既有 Bug A/C 修复未回退）',

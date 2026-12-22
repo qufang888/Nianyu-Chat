@@ -82,9 +82,9 @@ ok(/matchMedia\(`\(resolution: /.test(cur) && /onDprChange/.test(cur), 'DPR 变�
 
 console.log('=== E. v2.3.126 五项修复（Bug A-F）===');
 const fbR = fbRender; // 悬浮球渲染端
-ok(/let dynCursorEnabled = false;/.test(fbR) && /function setupCursorEnabled\(\)/.test(fbR) &&
-   /setupCursorEnabled\(\);/.test(fbR),
-  '修复1：动态光标开关本窗镜像（setupCursorEnabled 在 mountBall/mountPanel 初始化调用）');
+ok(/let dynCursorEnabled = false;/.test(fbR) && /function setupCursorEnabled\(getOwned: \(\) => boolean\)/.test(fbR) &&
+   (fbR.match(/setupCursorEnabled\(\(\) => (ball|panel)OwnedInside\);/g) || []).length === 2,
+  '修复1：动态光标开关本窗镜像（setupCursorEnabled 带 owned getter，在 mountBall/mountPanel 初始化调用）');
 ok((fbR.match(/if \(dynCursorEnabled\) document\.body\.classList\.add\('cursor-hidden'\)/g) || []).length === 2,
   '修复1：球/面板两处 onBallMenuOpen 均改为条件添加 cursor-hidden（不再无条件残留）');
 ok(/onPanelShow[\s\S]{0,400}?classList\.add\('cursor-gate-off'\);[\s\S]{0,120}?dispatchEvent\(new MouseEvent\('mouseout'\)\)/.test(fbR) &&

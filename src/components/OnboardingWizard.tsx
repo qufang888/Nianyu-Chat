@@ -158,7 +158,7 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
         <div className="modal-head" style={{ flexShrink: 0 }}>
           <div>
             <div style={{ fontWeight: 700, fontSize: 16 }}>{t('onboarding.title')}</div>
-            <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 2 }}>
+            <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 2 }}>
               {t('onboarding.subtitle')}
             </div>
           </div>
@@ -186,7 +186,7 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
           {step === 1 && (
             <div>
               <div className="section-title">{t('onboarding.theme')}</div>
-              <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 10 }}>
+              <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 10 }}>
                 {t('onboarding.themeDesc')}
               </div>
               <div className="theme-options">
@@ -200,9 +200,9 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
                     }}
                   >
                     <div className="theme-swatch" style={{ background: ti.swatch }} />
-                    <div>
-                      <div style={{ fontWeight: 600 }}>{t(ti.nameKey)}</div>
-                      <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+                    <div data-theme-text>
+                      <div data-theme-text style={{ fontWeight: 600 }}>{t(ti.nameKey)}</div>
+                      <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
                         {theme === ti.key ? t('settings.current') : t('settings.clickSwitch')}
                       </div>
                     </div>
@@ -215,7 +215,7 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
           {step === 2 && (
             <div>
               <div className="section-title">{t('onboarding.model')}</div>
-              <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 10 }}>
+              <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 10 }}>
                 {t('onboarding.modelDesc')}
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 8 }}>
@@ -231,7 +231,7 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
                     }}
                   >
                     <div style={{ fontWeight: 600 }}>{m.name}</div>
-                    <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{m.model}</div>
+                    <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{m.model}</div>
                     <div style={{ marginTop: 6, display: 'flex', gap: 8 }}>
                       <button
                         className="btn-ghost"
@@ -243,7 +243,7 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
                       >
                         {t('common.edit')}
                       </button>
-                      <button
+                      <button data-theme-text
                         className="btn-ghost"
                         style={{ padding: '3px 10px', fontSize: 12, color: 'var(--color-danger-solid)' }}
                         onClick={() => onModelDelete(m.id)}
@@ -254,7 +254,7 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
                   </div>
                 ))}
                 {models.length === 0 && (
-                  <div style={{ color: 'var(--color-danger-solid)', fontSize: 13 }}>{t('onboarding.modelRequired')}</div>
+                  <div data-theme-text style={{ color: 'var(--color-danger-solid)', fontSize: 13 }}>{t('onboarding.modelRequired')}</div>
                 )}
               </div>
               <button
@@ -272,7 +272,7 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
           {step === 3 && (
             <div>
               <div className="section-title">{t('onboarding.worldBook')}</div>
-              <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 10 }}>
+              <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 10 }}>
                 {t('onboarding.worldBookDesc')}
               </div>
               <textarea
@@ -303,14 +303,14 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
           {step === 4 && (
             <div>
               <div className="section-title">{t('onboarding.cards')}</div>
-              <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 10 }}>
+              <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 10 }}>
                 {t('onboarding.cardsDesc')}
               </div>
               <button className="btn-primary" onClick={importCard}>
                 {t('onboarding.cardsImport')}
               </button>
               {importedCount > 0 && (
-                <div style={{ marginTop: 10, fontSize: 13, color: 'var(--color-primary-ink)' }}>
+                <div data-theme-text style={{ marginTop: 10, fontSize: 13, color: 'var(--color-primary-ink)' }}>
                   {t('onboarding.cardsImported', { n: importedCount })}
                 </div>
               )}
@@ -320,7 +320,7 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
           {step === 5 && (
             <div>
               <div className="section-title">{t('onboarding.selfRole')}</div>
-              <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 10 }}>
+              <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 10 }}>
                 {t('onboarding.selfRoleDesc')}
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
@@ -338,7 +338,7 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
                     <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
                       <span>{r.name}</span>
                       {currentSelfRoleId === r.id && (
-                        <span
+                        <span data-theme-text
                           style={{
                             fontSize: 10,
                             fontWeight: 600,
@@ -363,7 +363,7 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
                       >
                         {t('self.edit')}
                       </button>
-                      <button
+                      <button data-theme-text
                         className="btn-ghost"
                         style={{
                           padding: '3px 10px',

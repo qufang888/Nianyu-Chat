@@ -98,3 +98,48 @@ export function clearAllNativeSuppression(doc: CursorDocumentLike): void {
   doc.body.classList.remove(NATIVE_HIDDEN_CLASS);
   doc.body.classList.remove(HIDDEN_CLASS);
 }
+
+/** 悬浮球 / 面板窗的 level 推送状态（纯数据，便于 DOM 桩执行）。 */
+export interface BallCursorLevelState {
+  /** 动态光标总开关。 */
+  enabled: boolean;
+  /** 主进程权威 level：本窗是否拥有光标。 */
+  owned: boolean;
+  /** 拖拽中（仅用于状态回传，不改变球窗自身的门控归属）。 */
+  dragging?: boolean;
+}
+
+export interface BallCursorClassState {
+  gate: boolean;
+  nativeHidden: boolean;
+  hidden: boolean;
+}
+
+/**
+ * v3.0.32：球窗「三态」幂等重断言。
+ *
+ * 旧实现的 bug：level=false 沿会摘掉 NATIVE_HIDDEN_CLASS，level=true 沿却直接 return，
+ * 下一次 mousemove 只补回 HIDDEN_CLASS → 原生光标与动态字形同窗双现。
+ * 本函数是唯一的类状态真源，被 setInteractive 与 onBallCursorWindow 共用，
+ * 每次调用都把三态收敛到「enabled && owned ? 压制原生 : 门控本窗」，无副作用地幂等。
+ */
+export function applyBallCursorLevel(
+  doc: CursorDocumentLike,
+  state: BallCursorLevelState
+): BallCursorClassState {
+  if (!state.enabled) {
+    doc.body.classList.remove(GATE_CLASS);
+    doc.body.classList.remove(NATIVE_HIDDEN_CLASS);
+  } else if (state.owned) {
+    doc.body.classList.remove(GATE_CLASS);
+    doc.body.classList.add(NATIVE_HIDDEN_CLASS);
+  } else {
+    doc.body.classList.add(GATE_CLASS);
+    doc.body.classList.remove(NATIVE_HIDDEN_CLASS);
+  }
+  return {
+    gate: doc.body.classList.contains(GATE_CLASS),
+    nativeHidden: doc.body.classList.contains(NATIVE_HIDDEN_CLASS),
+    hidden: doc.body.classList.contains(HIDDEN_CLASS),
+  };
+}

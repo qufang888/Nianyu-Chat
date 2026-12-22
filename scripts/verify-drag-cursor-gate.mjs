@@ -193,20 +193,22 @@ const near = (from, to, size) => (from >= 0 ? fbRender.slice(from, to > from ? M
 const downSection = near(mousedownIdx, onUpIdx, 900);
 const upSection = near(onUpIdx, forceIdx, 900);
 const forceSection = near(forceIdx, panelIdx, 900);
-const setupSection = near(fbRender.indexOf('function setupCursorEnabled(): void {'), fbRender.indexOf('const BALL = 60;'), 1200);
+const setupSection = near(fbRender.indexOf('function setupCursorEnabled('), fbRender.indexOf('const BALL = 60;'), 1400);
+// v3.0.32：三态统一改由 applyBallCursorLevel 纯函数收敛；旧断言的直接 toggle 已废弃。
+const levelCall = /applyBallCursorLevel\(document,\s*\{\s*enabled:\s*dynCursorEnabled/;
 
 check('mousedown 开始拖拽即同步压制层',
-  /classList\.toggle\(NATIVE_HIDDEN_CLASS, dynCursorEnabled\)/.test(downSection));
+  levelCall.test(downSection));
 check('onUp 正常结束同步压制层',
-  /classList\.toggle\(NATIVE_HIDDEN_CLASS, dynCursorEnabled\)/.test(upSection));
+  levelCall.test(upSection));
 check('onBallDragForceEnd 强制结束同步压制层',
-  /classList\.toggle\(NATIVE_HIDDEN_CLASS, dynCursorEnabled\)/.test(forceSection));
+  levelCall.test(forceSection));
 check('setupCursorEnabled 也由 dynCursorEnabled 常驻切换',
-  /classList\.toggle\(NATIVE_HIDDEN_CLASS, dynCursorEnabled\)/.test(setupSection));
+  levelCall.test(setupSection));
 check('球/面板窗不存在无条件 add(NATIVE_HIDDEN_CLASS)（动态光标关时不残留）',
   !/classList\.add\(NATIVE_HIDDEN_CLASS\)/.test(fbRender));
 check('所有压制层切换都以 dynCursorEnabled 为条件（至少 4 处）',
-  (fbRender.match(/classList\.toggle\(NATIVE_HIDDEN_CLASS, dynCursorEnabled\)/g) || []).length >= 4);
+  (fbRender.match(/applyBallCursorLevel\(document,\s*\{\s*enabled:\s*dynCursorEnabled/g) || []).length >= 4);
 check('面板窗既有 ball:dragging 门控 + 合成 mouseout 未回退',
   /api\.onBallDragging\(/.test(fbRender) && /suppressPanelCursor/.test(fbRender));
 

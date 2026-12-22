@@ -15,9 +15,12 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { ThemeProvider } from './theme/ThemeContext';
 import DynamicCursor from './cursor/DynamicCursor';
-import { NATIVE_HIDDEN_CLASS } from './cursor/types';
 import { CURSOR_FORCE_HIDE_EVENT } from './cursor/types';
-import { applyCursorNeverBlankGuard, clearAllNativeSuppression } from './cursor/nativeCursorGuard';
+import {
+  applyBallCursorLevel,
+  applyCursorNeverBlankGuard,
+  clearAllNativeSuppression,
+} from './cursor/nativeCursorGuard';
 import { applyAnimControl, animMs, readAnimSpeed } from './utils/animControl';
 import { translate, type Lang } from './i18n/translations';
 import { installGlobalSoundListeners } from './utils/sound';
@@ -37,23 +40,26 @@ installGlobalSoundListeners();
 // 修法：把 settings.customCursor.enabled 镜像到本窗（初始化拉一次 + 设置变更时刷新），
 // 菜单弹出处理器仅在动态光标启用时才加 cursor-hidden；关闭动态光标时原生光标始终可见。
 let dynCursorEnabled = false; // 动态光标总开关（settings.customCursor.enabled）的本窗镜像
+// v3.0.32：球/面板各自的主进程权威 level 镜像。异步设置回包必须按当前所有权补压制，
+// 不能在穿透态错误补回 NATIVE_HIDDEN_CLASS（那会让原生光标在球窗永久消失）。
+let ballOwnedInside = false;
+let panelOwnedInside = false;
 
 // v3.0.1-beta.4：本窗是独立 document（无 React 上下文 → 无 useI18n），
 // 故直接用 translate(lang, key) 取文案；lang 由 settings.lang 镜像而来。
 let curLang: Lang = 'zh';
 const tr = (key: string, vars?: Record<string, string | number>): string => translate(curLang, key, vars);
-function setupCursorEnabled(): void {
+function setupCursorEnabled(getOwned: () => boolean): void {
   const pull = (): void => {
     if (api?.getSettings) {
       api.getSettings()
         .then((s: any) => {
           dynCursorEnabled = !!s?.customCursor?.enabled;
-          // v3.0.21：球/面板窗的原生光标由独立压制层常驻隐藏。引擎的 cursor-hidden 会因
-          // 合成 mouseout / 空闲隐藏被摘掉，导致 hover/拖拽时原生光标与动态光标双现。
-          // 菜单窗不挂 DynamicCursor，setupCursorEnabled 也不会在 menu 分支调用。
-          document.body.classList.toggle(NATIVE_HIDDEN_CLASS, dynCursorEnabled);
-          // v3.0.23：关闭动态光标时把菜单弹出期间补回的 cursor-hidden 一并清掉，
-          // 否则该窗原生光标会被无人摘除的类永久隐藏。
+          // v3.0.32：异步设置回包必须按「动态光标开启 && 本窗拥有光标」补压制；
+          // 旧实现无条件 toggle，会在穿透态错误补回 NATIVE_HIDDEN_CLASS，
+          // 或在本窗已拥有光标时漏补，造成原生/动态双现。
+          applyBallCursorLevel(document, { enabled: dynCursorEnabled, owned: getOwned() });
+          // v3.0.23：关闭动态光标时把菜单弹出期间补回的 cursor-hidden 一并清掉。
           if (!dynCursorEnabled) clearAllNativeSuppression(document);
         })
         .catch(() => {});
@@ -247,15 +253,13 @@ function escapeHTML(s: string): string {
 function makeInteractive(ignoreFn: ((ignore: boolean) => void) | undefined) {
   function setInteractive(on: boolean): void {
     if (ignoreFn) ignoreFn(!on);
-    if (on) {
-      // 进入可交互（鼠标在本窗不透明区上）：解除穿透门控，动态光标正常显示
-      document.body.classList.remove('cursor-gate-off');
-    } else {
+    // v3.0.32：三态（gate / native-hidden / hidden）统一由纯函数收敛。
+    // on=true 必须补回 NATIVE_HIDDEN_CLASS（旧实现只解 gate，level=false 沿摘掉压制后
+    // 永远补不回来 → 原生光标与动态字形同时出现）；on=false 仍走既有 force hide + guard。
+    applyBallCursorLevel(document, { enabled: dynCursorEnabled, owned: on, dragging: false });
+    if (!on) {
       // v2.3.x：进入穿透态**立即**门控隐藏动态光标，不再等 120ms 防抖。穿透模式下窗口仍会收到
-      // 主进程 forward 的 mousemove，若不立即 gate，光标会按窗口相对坐标（0..窗宽）绘制，被「困」在
-      // 小窗矩形内（只能上下动 / 双光标）。故 onMouseMove 须立即停止绘制，并派发合成 mouseout 让
-      // DynamicCursor 立即隐藏、恢复原生光标（与 onBallMenuOpen / suppressPanelCursor 同款处理）。
-      document.body.classList.add('cursor-gate-off');
+      // 主进程 forward 的 mousemove，若不立即 gate，光标会按窗口相对坐标绘制，被「困」在小窗矩形内。
       document.dispatchEvent(new MouseEvent('mouseout'));
       // v3.0.23：合成 mouseout 在引擎 inside=false 时会被忽略 → 无条件事件兜底，
       // 保证 HIDDEN_CLASS 一定被摘，避免穿透态「原生压制层 + 无字形」双消失。
@@ -323,7 +327,7 @@ function setupTheme(onChanged?: () => void): void {
 function mountBall(): void {
   injectCSS();
   // v2.3.126：镜像动态光标开关（必须在订阅 onBallMenuOpen 之前就绪，见 setupCursorEnabled 注释）
-  setupCursorEnabled();
+  setupCursorEnabled(() => ballOwnedInside);
   const root = document.getElementById('root') as HTMLElement;
 
   let unreadCount = 0;
@@ -408,10 +412,19 @@ function mountBall(): void {
 
   // 主进程轮询兜底：穿透 forward 模式下鼠标直接移出球窗边界时 DOM 收不到 mouseleave，
   // 光标离开窗口矩形 → 主进程推送 false → 走隐藏链路（gate-off + 合成 mouseout）。
+  // v3.0.32：level=true 不再 no-op。owner 回到球窗时必须把门控与原生压制成对恢复；
+  // 旧实现只消费 false 沿，下一次 mousemove 只补 HIDDEN_CLASS → 原生 + 动态双现。
+  let lastBallOwnedInside: boolean | null = null;
   if (api && api.onBallCursorWindow) {
     api.onBallCursorWindow((inside: boolean) => {
-      if (inside) return;
-      setInteractive(false);
+      ballOwnedInside = inside;
+      if (lastBallOwnedInside === inside) {
+        // 幂等重断言：不重复 ignoreFn / force hide，避免窗口可交互态反复切换闪烁。
+        applyBallCursorLevel(document, { enabled: dynCursorEnabled, owned: inside, dragging: false });
+        return;
+      }
+      lastBallOwnedInside = inside;
+      setInteractive(inside);
     });
   }
   // v2.3.119：右键菜单弹出 → 立即隐藏球窗动态光标（不等 120ms 防抖 + 200ms 轮询），
@@ -440,9 +453,9 @@ function mountBall(): void {
     setInteractive(true);
     dragging = true;
     ball.classList.add('dragging');
-    // v3.0.22：设置异步未就绪时按本窗镜像兜底，拖拽一开始就把原生光标压住
-    // （dynCursorEnabled=false 时 toggle(false) 明确摘除，绝不残留）。
-    document.body.classList.toggle(NATIVE_HIDDEN_CLASS, dynCursorEnabled);
+    // v3.0.32：拖拽一开始本窗即 owner，三态走统一纯函数收敛（关时明确摘除，绝不残留）。
+    ballOwnedInside = true;
+    applyBallCursorLevel(document, { enabled: dynCursorEnabled, owned: true, dragging: true });
     // 球窗恒 68x68：抓取偏移 gx/gy ∈ [4,64] 直接上报，主进程无方向换算
     if (api?.ballDragStart) api.ballDragStart(e.clientX, e.clientY);
     window.addEventListener('mouseup', onUp);
@@ -452,8 +465,8 @@ function mountBall(): void {
     if (!dragging) return;
     dragging = false;
     ball.classList.remove('dragging');
-    // v3.0.22：正常 mouseup 收尾同样按动态光标开关同步压制层，关时绝不残留。
-    document.body.classList.toggle(NATIVE_HIDDEN_CLASS, dynCursorEnabled);
+    // v3.0.32：mouseup 收尾按当前权威 level 收敛三态，关时绝不残留。
+    applyBallCursorLevel(document, { enabled: dynCursorEnabled, owned: ballOwnedInside, dragging: false });
     applyCursorNeverBlankGuard(document, false);
     window.removeEventListener('mouseup', onUp);
     const finish = (wasDrag: boolean) => {
@@ -481,8 +494,9 @@ function mountBall(): void {
       if (!dragging) return;
       dragging = false;
       ball.classList.remove('dragging');
-      // v3.0.22：mouseup 丢失自愈收尾也不能漏摘/漏压，按动态光标开关同步压制层。
-      document.body.classList.toggle(NATIVE_HIDDEN_CLASS, dynCursorEnabled);
+      // v3.0.32：强制收尾按「非 owner」收敛三态，随后 setInteractive(false) 完成穿透恢复。
+      ballOwnedInside = false;
+      applyBallCursorLevel(document, { enabled: dynCursorEnabled, owned: false, dragging: false });
       applyCursorNeverBlankGuard(document, false);
       window.removeEventListener('mouseup', onUp);
       setInteractive(false);
@@ -501,7 +515,7 @@ function mountBall(): void {
 function mountPanel(): void {
   injectCSS();
   // v2.3.126：镜像动态光标开关（必须在订阅 onBallMenuOpen 之前就绪，见 setupCursorEnabled 注释）
-  setupCursorEnabled();
+  setupCursorEnabled(() => panelOwnedInside);
   const root = document.getElementById('root') as HTMLElement;
 
   let panelShown = false; // 面板当前是否处于 .show 弹出态
@@ -552,6 +566,7 @@ function mountPanel(): void {
   // owns=false：光标不在面板 → 立即门控隐藏自身动态光标（菜单/球/下层窗口独占光标）。
   if (api && api.onPanelCursorWindow) {
     api.onPanelCursorWindow((owns: boolean) => {
+      panelOwnedInside = owns;
       if (!owns) suppressPanelCursor();
     });
   }

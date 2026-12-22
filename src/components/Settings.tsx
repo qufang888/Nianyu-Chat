@@ -1842,7 +1842,7 @@ export const Settings: React.FC<{
                   className="settings-suggest settings-search-history"
                   style={{ position: 'absolute', top: 'calc(100% + 2px)', left: 0, width: '100%', maxHeight: '70vh', overflowY: 'auto' }}
                 >
-                  <div className="search-suggest-more" style={{ cursor: 'default', color: 'var(--color-text-secondary)' }}>
+                  <div data-theme-text className="search-suggest-more" style={{ cursor: 'default', color: 'var(--color-text-secondary)' }}>
                     {t('settings.searchHistoryRecent')}
                   </div>
                   {searchHistory.length === 0 && (
@@ -1997,7 +1997,7 @@ export const Settings: React.FC<{
         ) : (
         <>
         {status && (
-          <div style={{ marginBottom: 14, color: 'var(--color-primary-ink)', fontSize: 13 }}>
+          <div data-theme-text style={{ marginBottom: 14, color: 'var(--color-primary-ink)', fontSize: 13 }}>
             {status}
           </div>
         )}
@@ -2087,20 +2087,20 @@ export const Settings: React.FC<{
           >
             {updateSt?.state === 'checking' || updateBusy ? t('settings.updateChecking') : t('settings.updateCheck')}
           </button>
-          <span style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>
+          <span data-theme-text style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>
             {t('settings.updateCurrent', { v: updateSt?.currentVersion || '' })}
           </span>
           {updateSt?.state === 'latest' && (
-            <span style={{ fontSize: 13, color: 'var(--color-success)' }}>{t('settings.updateIsLatestShort')}</span>
+            <span data-theme-text style={{ fontSize: 13, color: 'var(--color-success)' }}>{t('settings.updateIsLatestShort')}</span>
           )}
           {updateSt?.state === 'error' && updateSt.message && (
-            <span style={{ fontSize: 13, color: 'var(--color-danger)' }}>{updateSt.message}</span>
+            <span data-theme-text style={{ fontSize: 13, color: 'var(--color-danger)' }}>{updateSt.message}</span>
           )}
         </div>
 
         {updateSt?.state === 'available' && (
           <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 13, color: 'var(--color-primary-ink)' }}>
+            <span data-theme-text style={{ fontSize: 13, color: 'var(--color-primary-ink)' }}>
               {t('settings.updateAvailable', { v: updateSt.latestVersion || '' })}
             </span>
             <button className="btn-primary" onClick={async () => { setUpdateBusy(true); try { setUpdateSt(await api.downloadUpdate()); } finally { setUpdateBusy(false); } }}>
@@ -2124,7 +2124,7 @@ export const Settings: React.FC<{
                 }}
               />
             </div>
-            <span style={{ fontSize: 12, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap' }}>
+            <span data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap' }}>
               {t('settings.updateDownloading', {
                 p: String(updateSt.percent ?? 0),
                 mb: ((updateSt.received || 0) / 1048576).toFixed(1),
@@ -2135,7 +2135,7 @@ export const Settings: React.FC<{
 
         {updateSt?.state === 'downloaded' && (
           <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 13, color: 'var(--color-success)' }}>{t('settings.updateDownloaded')}</span>
+            <span data-theme-text style={{ fontSize: 13, color: 'var(--color-success)' }}>{t('settings.updateDownloaded')}</span>
             <button className="btn-ghost" onClick={() => { void api.openUpdateFolder(); }}>
               {t('settings.updateOpenFolder')}
             </button>
@@ -2170,14 +2170,14 @@ export const Settings: React.FC<{
           />
           <span>{t('settings.updateDisableReminder')}<Hint text={t('settings.updateDisableReminderDesc')} /></span>
         </label>
-        <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 6, lineHeight: 1.6 }}>
+        <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 6, lineHeight: 1.6 }}>
           {t('settings.updateNotesHint', { v: updateSt?.currentVersion || '' })}
         </div>
 
 
         {/* ===== 关闭主界面行为 ===== */}
         <div id="sec-closebehavior" className="section-title" style={{ marginTop: 24 }}>{t('settings.closeBehavior')}</div>
-        <div style={{ fontSize: 13, color: 'var(--color-text-secondary)', lineHeight: 1.6, marginBottom: 10 }}>
+        <div data-theme-text style={{ fontSize: 13, color: 'var(--color-text-secondary)', lineHeight: 1.6, marginBottom: 10 }}>
           {t('settings.closeBehaviorDesc')}
         </div>
         <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -2260,9 +2260,9 @@ export const Settings: React.FC<{
               }}
             >
               <div className="theme-swatch" style={{ background: titem.swatch }} />
-              <div>
-                <div style={{ fontWeight: 600 }}>{t(titem.nameKey)}</div>
-                <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+              <div data-theme-text>
+                <div data-theme-text style={{ fontWeight: 600 }}>{t(titem.nameKey)}</div>
+                <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
                   {theme === titem.key ? t('settings.current') : t('settings.clickSwitch')}
                 </div>
               </div>
@@ -2427,10 +2427,10 @@ export const Settings: React.FC<{
             </label>
           ))}
         </div>
-        <div style={{ fontSize: 12.5, lineHeight: 1.7, color: 'var(--color-text-secondary)', maxWidth: 560, marginTop: 6 }}>
+        <div data-theme-text style={{ fontSize: 12.5, lineHeight: 1.7, color: 'var(--color-text-secondary)', maxWidth: 560, marginTop: 6 }}>
           {t(animModeHintKey)}
         </div>
-        <div style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--color-text-secondary)', maxWidth: 560, marginTop: 6 }}>
+        <div data-theme-text style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--color-text-secondary)', maxWidth: 560, marginTop: 6 }}>
           {t('animCtl.streamNote')}
         </div>
 
@@ -2515,17 +2515,17 @@ export const Settings: React.FC<{
                 onChange={(e) => setAnimSpeedCustom(Number(e.target.value))}
                 style={{ width: 96 }}
               />
-              <span style={{ fontSize: 12.5, color: 'var(--color-text-secondary)' }}>
+              <span data-theme-text style={{ fontSize: 12.5, color: 'var(--color-text-secondary)' }}>
                 {t('animCtl.speedSecondsUnit')}
               </span>
-              <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+              <span data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
                 {t('animCtl.speedCustomResult', {
                   v: `${animSpeedValue.toFixed(2)}×`,
                 })}
               </span>
             </div>
           )}
-          <div style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--color-text-secondary)', maxWidth: 560, marginTop: 8 }}>
+          <div data-theme-text style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--color-text-secondary)', maxWidth: 560, marginTop: 8 }}>
             {animSpeedDisabled
               ? t('animCtl.speedDisabledHint')
               : t('animCtl.speedCustomHint', {
@@ -2541,7 +2541,7 @@ export const Settings: React.FC<{
             <div id="sec-anim-control" className="section-title" style={{ marginTop: 16 }}>
               {t('animCtl.title')}
             </div>
-            <div style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--color-text-secondary)', maxWidth: 560, marginTop: 6 }}>
+            <div data-theme-text style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--color-text-secondary)', maxWidth: 560, marginTop: 6 }}>
               {t('animCtl.groupSpeedDesc')}
             </div>
             <div
@@ -2645,7 +2645,7 @@ export const Settings: React.FC<{
                     />
                     <span>{t('animCtl.groupCharacterGaze')}</span>
                   </label>
-                  <div style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--color-text-secondary)' }}>
+                  <div data-theme-text style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--color-text-secondary)' }}>
                     {t('animCtl.groupCharacterSubHint')}
                   </div>
                   {/* 菜单弹出/收回时长 */}
@@ -2745,7 +2745,7 @@ export const Settings: React.FC<{
                   </div>
                 </div>
                 {/* 换算示例：与角色窗实际使用的是同一个函数 ⇒ 示例与实测必然一致 */}
-                <div style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--color-text-secondary)', marginTop: 8 }}>
+                <div data-theme-text style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--color-text-secondary)', marginTop: 8 }}>
                   {t('animCtl.bubbleHoldPreview', {
                     n: String(CHAR_HOLD_PREVIEW_CHARS),
                     v: `${bubbleHoldSeconds(CHAR_HOLD_PREVIEW_CHARS, {
@@ -2755,7 +2755,7 @@ export const Settings: React.FC<{
                     }).toFixed(1)}s`,
                   })}
                 </div>
-                <div style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--color-text-secondary)', marginTop: 4 }}>
+                <div data-theme-text style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--color-text-secondary)', marginTop: 4 }}>
                   {t('animCtl.bubbleHoldDesc', {
                     base: charAnim.holdBaseSec.toFixed(1),
                     n: String(BUBBLE_STEP_CHARS),
@@ -2765,7 +2765,7 @@ export const Settings: React.FC<{
                 </div>
               </fieldset>
               {charGroupOff && (
-                <div style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--color-warn)', marginTop: 8 }}>
+                <div data-theme-text style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--color-warn)', marginTop: 8 }}>
                   {t('animCtl.groupCharacterDetailOff')}
                 </div>
               )}
@@ -2801,7 +2801,7 @@ export const Settings: React.FC<{
             </button>
           </div>
           {/* 预览：实时反映当前配色下的对比度，便于判断文字是否清晰 */}
-          <div
+          <div data-theme-text
             style={{
               marginTop: 4,
               padding: '10px 12px',
@@ -3222,7 +3222,7 @@ export const Settings: React.FC<{
               />
               <span style={{ fontSize: 13 }}>{t('settings.inactiveChatDaysUnit')}</span>
             </div>
-            <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 6, lineHeight: 1.6 }}>
+            <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 6, lineHeight: 1.6 }}>
               {t('settings.inactiveChatHint')}
             </div>
           </div>
@@ -3247,7 +3247,7 @@ export const Settings: React.FC<{
               <Hint text={t('settings.diaryAutoSummarizeV3025')} />
             </span>
           </label>
-          <div style={{ marginTop: 10, fontSize: 12.5, lineHeight: 1.7, color: 'var(--color-text)' }}>
+          <div data-theme-text style={{ marginTop: 10, fontSize: 12.5, lineHeight: 1.7, color: 'var(--color-text)' }}>
             <div>{t('settings.diaryStatus')}：{encStatus?.status ?? 'unknown'}</div>
             <div>{t('settings.diarySecurity')}</div>
             <div>{t('settings.diaryKeyHint')}</div>
@@ -3432,7 +3432,7 @@ export const Settings: React.FC<{
                     api.saveSettings({ idleAwaitingTriggerCount: v });
                   }}
                 />
-                <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+                <span data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
                   {(draft.idleAwaitingTriggerCount ?? 9999) >= 9999
                     ? t('settings.idleAwaitingThresholdOff')
                     : t('settings.idleAwaitingThresholdOn', { n: draft.idleAwaitingTriggerCount ?? 1 })}
@@ -3443,7 +3443,7 @@ export const Settings: React.FC<{
 
           {/* ===== ③ 经典定时机制参数（仅 legacy 机制下生效/显示） ===== */}
           {(draft.proactiveEngine ?? 'legacy') === 'nhpp' ? (
-            <div style={{ marginTop: 14, fontSize: 12, color: 'var(--color-text-secondary)' }}>
+            <div data-theme-text style={{ marginTop: 14, fontSize: 12, color: 'var(--color-text-secondary)' }}>
               {t('settings.proactiveLegacyHiddenHint')}
             </div>
           ) : (
@@ -3699,7 +3699,7 @@ export const Settings: React.FC<{
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4, opacity: draft.idleEnabled === false ? 0.4 : 1, pointerEvents: draft.idleEnabled === false ? 'none' : 'auto' }}>
                 {draft.idleEnabled === false && (
-                  <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>🔒 {t('settings.idleMasterOffHint')}</div>
+                  <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>🔒 {t('settings.idleMasterOffHint')}</div>
                 )}
                 {chatList.map((c) => {
                   const key = `${c.chat_type}:${c.chat_id}`;
@@ -3747,7 +3747,7 @@ export const Settings: React.FC<{
                 />
                 <span>{b.label}</span>
               </label>
-              <span style={{ fontSize: 12, color: 'var(--color-text-secondary)', minWidth: 72 }}>{t('settings.abActivity')}</span>
+              <span data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', minWidth: 72 }}>{t('settings.abActivity')}</span>
               <input
                 type="range" min={0} max={100} step={5}
                 value={Math.round(b.activity * 100)}
@@ -3759,10 +3759,10 @@ export const Settings: React.FC<{
                   api.saveSettings({ [`${b.key}Activity`]: v });
                 }}
               />
-              <span style={{ fontSize: 12, color: 'var(--color-text-secondary)', minWidth: 34 }}>{Math.round(b.activity * 100)}%</span>
+              <span data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', minWidth: 34 }}>{Math.round(b.activity * 100)}%</span>
             </div>
           ))}
-          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', lineHeight: 1.6 }}>
+          <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', lineHeight: 1.6 }}>
             {t('settings.abActivityHint')}
           </div>
           {/* v3.0.32：各行为默认模型（跟随默认 / 指定模型）。角色可在人物编辑里单独覆盖。 */}
@@ -3802,7 +3802,7 @@ export const Settings: React.FC<{
               </div>
             );
           })}
-          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', lineHeight: 1.6 }}>
+          <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', lineHeight: 1.6 }}>
             {t('settings.abModelsHint')}
           </div>
 
@@ -3929,10 +3929,10 @@ export const Settings: React.FC<{
             />
             <span>{t('settings.momentsVideo')}</span>
           </label>
-          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 4 }}>
+          <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 4 }}>
             {t('settings.momentsVideoDesc')}
             {!(draft.videoGen && draft.videoGen.enabled && draft.videoGen.baseUrl && draft.videoGen.apiKey) && (
-              <span style={{ color: 'var(--color-warn, #e6a23c)' }}> {t('settings.momentsVideoNoModel')}</span>
+              <span data-theme-text style={{ color: 'var(--color-warn, #e6a23c)' }}> {t('settings.momentsVideoNoModel')}</span>
             )}
           </div>
 
@@ -4050,7 +4050,7 @@ export const Settings: React.FC<{
           <span>{t('settings.pseudoStreamOn')}<Hint text={t('settings.pseudoStreamDesc')} /></span>
         </label>
         {draft.enableStreaming !== false && (
-          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 6 }}>
+          <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 6 }}>
             {t('settings.pseudoStreamStreamOnHint')}
           </div>
         )}
@@ -4066,7 +4066,7 @@ export const Settings: React.FC<{
             onChange={(e) => patch({ pseudoStreamSpeed: clampPseudoSpeed(Number(e.target.value)) })}
             style={{ flex: 1 }}
           />
-          <span style={{ fontSize: 12, color: 'var(--color-text-secondary)', minWidth: 92, textAlign: 'right' }}>
+          <span data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', minWidth: 92, textAlign: 'right' }}>
             {t('settings.pseudoStreamAnimSpeedValue', {
               s: (draft.pseudoStreamSpeed ?? PSEUDO_SPEED_DEFAULT).toFixed(2),
             })}
@@ -4161,7 +4161,7 @@ export const Settings: React.FC<{
           <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
             <span style={{ fontSize: 13, fontWeight: 600 }}>{t('settings.filterByGroup')}</span>
             {modelGroups.length === 0 ? (
-              <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{t('settings.groupEmpty')}</span>
+              <span data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{t('settings.groupEmpty')}</span>
             ) : (
               modelGroups.map((g) => {
                 const active = groupFilter.has(g.id);
@@ -4204,7 +4204,7 @@ export const Settings: React.FC<{
           <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
             <span style={{ fontSize: 13, fontWeight: 600 }}>{t('settings.filterByTag')}</span>
             {allTags.length === 0 ? (
-              <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{t('settings.noTags')}</span>
+              <span data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{t('settings.noTags')}</span>
             ) : (
               allTags.map((tg) => {
                 const active = tagFilter.has(tg);
@@ -4243,7 +4243,7 @@ export const Settings: React.FC<{
               >
                 {t('settings.filterClear')}
               </button>
-              <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+              <span data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
                 {t('settings.filterMatch', {
                   n: filteredModels.length,
                   total: (draft.models || []).length,
@@ -4275,7 +4275,7 @@ export const Settings: React.FC<{
                   <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     {m.name}
                     {isDefault && (
-                      <span
+                      <span data-theme-text
                         style={{
                           fontSize: 10,
                           fontWeight: 600,
@@ -4289,7 +4289,7 @@ export const Settings: React.FC<{
                       </span>
                     )}
                     {isVision && (
-                      <span
+                      <span data-theme-text
                         style={{
                           fontSize: 10,
                           fontWeight: 600,
@@ -4303,7 +4303,7 @@ export const Settings: React.FC<{
                       </span>
                     )}
                   </strong>
-                  <span
+                  <span data-theme-text
                     style={{
                       fontSize: 11,
                       color: m.enabled ? 'var(--color-primary-ink)' : 'var(--color-text-secondary)',
@@ -4312,7 +4312,7 @@ export const Settings: React.FC<{
                     {m.enabled ? t('settings.enabled') : t('settings.disabled')}
                   </span>
                 </div>
-                <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+                <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
                   {providerLabel(m.provider)} · {m.model}
                 </div>
                 {((m.groupIds && m.groupIds.length > 0) || (m.tags && m.tags.length > 0)) && (
@@ -4351,7 +4351,7 @@ export const Settings: React.FC<{
                   </div>
                 )}
                 <div style={{ marginTop: 6, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <button
+                  <button data-theme-text
                     className="btn-ghost"
                     style={{
                       padding: '3px 10px',
@@ -4379,7 +4379,7 @@ export const Settings: React.FC<{
                   >
                     {t('common.copy')}
                   </button>
-                  <button
+                  <button data-theme-text
                     className="btn-ghost"
                     style={{ padding: '3px 10px', fontSize: 12, color: 'var(--color-danger, #e06c75)' }}
                     onClick={() => onModelDelete(m.id)}
@@ -4391,12 +4391,12 @@ export const Settings: React.FC<{
             );
           })}
           {(draft.models || []).length === 0 && (
-            <div style={{ color: 'var(--color-text-secondary)', fontSize: 13 }}>
+            <div data-theme-text style={{ color: 'var(--color-text-secondary)', fontSize: 13 }}>
               {t('settings.noModels')}
             </div>
           )}
           {(modelFilter.size > 0 || groupFilter.size > 0 || tagFilter.size > 0) && filteredModels.length === 0 && (
-            <div style={{ color: 'var(--color-text-secondary)', fontSize: 13 }}>
+            <div data-theme-text style={{ color: 'var(--color-text-secondary)', fontSize: 13 }}>
               {t('settings.filterNoMatch')}
             </div>
           )}
@@ -4433,7 +4433,7 @@ export const Settings: React.FC<{
                   placeholder={t('settings.groupNamePh')}
                   style={{ flex: 1, minWidth: 0, fontSize: 13 }}
                 />
-                <button
+                <button data-theme-text
                   type="button"
                   className="btn-ghost"
                   style={{ padding: '2px 8px', fontSize: 12, color: 'var(--color-danger, #e06c75)' }}
@@ -4523,13 +4523,13 @@ export const Settings: React.FC<{
                   ))}
                 </div>
                 {/* NSFW 探针属于「真实发送成人内容请求」的敏感操作，保留醒目横幅提醒（不做图标化） */}
-                <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', background: 'var(--color-input-bg)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-sm)', padding: '8px 10px', marginBottom: 10 }}>
+                <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', background: 'var(--color-input-bg)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-sm)', padding: '8px 10px', marginBottom: 10 }}>
                   {t('settings.detectNsfwWarn')}
                 </div>
                 {/* 全不勾时禁止开跑（v2.3.38）：此前会静默跳过所有探针、什么都不测却报告结果，
                     用户误以为「探针判定全部不支持」 */}
                 {!detectOpts.images && !detectOpts.tools && !detectOpts.json && !detectOpts.nsfw && !detectOpts.thinkLevel && (
-                  <div style={{ fontSize: 12, color: 'var(--color-danger, #e06c75)', marginBottom: 8 }}>
+                  <div data-theme-text style={{ fontSize: 12, color: 'var(--color-danger, #e06c75)', marginBottom: 8 }}>
                     {t('settings.detectNeedOne')}
                   </div>
                 )}
@@ -4559,7 +4559,7 @@ export const Settings: React.FC<{
           <button className="btn-ghost" style={{ padding: '3px 10px', fontSize: 12 }} onClick={() => void refreshMcpStatus()}>
             {t('settings.mcpRefresh')}
           </button>
-          <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+          <span data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
             {t('settings.mcpToolCount', { n: mcpStatusList.reduce((a, s2) => a + (s2.enabled ? s2.tools.length : 0), 0) })}
           </span>
         </div>
@@ -4576,10 +4576,10 @@ export const Settings: React.FC<{
                     title={sv.error || sv.status}
                   />
                   <strong style={{ fontSize: 13 }}>{sv.key}</strong>
-                  <span style={{ fontSize: 12, color: 'var(--color-text-secondary)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <span data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {sv.command}
                   </span>
-                  <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+                  <span data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
                     {sv.enabled ? t('settings.mcpTools', { n: sv.tools.length }) : t('settings.mcpDisabled')}
                   </span>
                   <input
@@ -4591,7 +4591,7 @@ export const Settings: React.FC<{
                     }}
                     title={t('settings.mcpToggleTitle')}
                   />
-                  <button
+                  <button data-theme-text
                     className="btn-ghost"
                     style={{ padding: '2px 8px', fontSize: 12, color: 'var(--color-danger, #e06c75)' }}
                     onClick={async () => {
@@ -4602,9 +4602,9 @@ export const Settings: React.FC<{
                     {t('common.delete')}
                   </button>
                 </div>
-                {sv.error && <div style={{ fontSize: 12, color: 'var(--color-danger, #e06c75)', marginTop: 4 }}>{sv.error}</div>}
+                {sv.error && <div data-theme-text style={{ fontSize: 12, color: 'var(--color-danger, #e06c75)', marginTop: 4 }}>{sv.error}</div>}
                 {sv.enabled && sv.tools.length > 0 && (
-                  <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 4 }}>
+                  <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 4 }}>
                     {sv.tools.map((tl: { name: string }) => tl.name).join(' · ')}
                   </div>
                 )}
@@ -4712,7 +4712,7 @@ export const Settings: React.FC<{
             <span style={{ fontSize: 13 }}>{t('settings.ttsAutoPlay')}</span>
           </label>
           {!activeTtsReady && (
-            <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+            <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
               {t('settings.mcfg.noActiveTts')}
             </div>
           )}
@@ -4780,7 +4780,7 @@ export const Settings: React.FC<{
                 onChange={(e) => patchVoice({ ttsSpeed: Number(e.target.value) })}
                 style={{ flex: 1 }}
               />
-              <span style={{ fontSize: 12, color: 'var(--color-text-secondary)', minWidth: 52, textAlign: 'right' }}>
+              <span data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', minWidth: 52, textAlign: 'right' }}>
                 {(voice.ttsSpeed ?? TTS_SPEED_DEFAULT).toFixed(2)}×
               </span>
             </div>
@@ -4795,7 +4795,7 @@ export const Settings: React.FC<{
                 onChange={(e) => patchVoice({ ttsPitch: Number(e.target.value) })}
                 style={{ flex: 1 }}
               />
-              <span style={{ fontSize: 12, color: 'var(--color-text-secondary)', minWidth: 52, textAlign: 'right' }}>
+              <span data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', minWidth: 52, textAlign: 'right' }}>
                 {(voice.ttsPitch ?? TTS_PITCH_DEFAULT) > 0 ? '+' : ''}
                 {voice.ttsPitch ?? TTS_PITCH_DEFAULT}
               </span>
@@ -4808,7 +4808,7 @@ export const Settings: React.FC<{
               {t('settings.ttsProviders')}
               <Hint text={t('settings.ttsProvidersDesc')} />
             </div>
-            <div style={{ marginBottom: 8, fontSize: 12, color: 'var(--color-text-secondary)' }}>
+            <div data-theme-text style={{ marginBottom: 8, fontSize: 12, color: 'var(--color-text-secondary)' }}>
               {t('settings.ttsProvidersLegend')}
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 300, overflowY: 'auto', paddingRight: 4 }}>
@@ -4828,7 +4828,7 @@ export const Settings: React.FC<{
                 >
                   <span style={{ fontSize: 13, fontWeight: 600 }}>{p.nameKey ? t(p.nameKey) : p.name}</span>
                   <Hint text={t(p.noteKey)} />
-                  <span style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>{p.match}</span>
+                  <span data-theme-text style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>{p.match}</span>
                   <span className="tts-prov-badge">
                     {p.site === 'both'
                       ? t('settings.ttsSiteBoth')
@@ -5148,7 +5148,7 @@ export const Settings: React.FC<{
               style={{ marginTop: 2 }}
             />
             <div>
-              <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--color-danger)' }}>
+              <div data-theme-text style={{ fontSize: 13, fontWeight: 600, color: 'var(--color-danger)' }}>
                 {t('settings.pluginAllowJs')}<Hint text={t('settings.pluginAllowJsDesc')} />
               </div>
             </div>
@@ -5156,7 +5156,7 @@ export const Settings: React.FC<{
 
           <div style={{ fontSize: 13, fontWeight: 600 }}>{t('settings.pluginManage')}</div>
           {plugins.length === 0 ? (
-            <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{t('settings.pluginEmpty')}</div>
+            <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{t('settings.pluginEmpty')}</div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {plugins.map((p) => (
@@ -5173,7 +5173,7 @@ export const Settings: React.FC<{
                 >
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 13, fontWeight: 600 }}>{p.name}</div>
-                    <div style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>
+                    <div data-theme-text style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>
                       {p.source}
                       {p.description ? ` · ${p.description}` : ''}
                     </div>
@@ -5239,7 +5239,7 @@ export const Settings: React.FC<{
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 640 }}>
           {/* 安全边界常驻展示：技能是「说明书」，不是可执行程序 */}
-          <div
+          <div data-theme-text
             style={{
               display: 'flex',
               alignItems: 'flex-start',
@@ -5254,7 +5254,7 @@ export const Settings: React.FC<{
           >
             <span style={{ fontSize: 13, lineHeight: '18px' }}>🔒</span>
             <div>
-              <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--color-text)' }}>
+              <div data-theme-text style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--color-text)' }}>
                 {t('skill.safetyNotice')}
                 <Hint text={t('skill.safetyDetail')} />
               </div>
@@ -5262,7 +5262,7 @@ export const Settings: React.FC<{
           </div>
 
           {/* v2.3.93：内置技能说明——常驻告知「随念语内置 / 仅主 SKILL.md / 不执行脚本」 */}
-          <div
+          <div data-theme-text
             style={{
               display: 'flex',
               alignItems: 'flex-start',
@@ -5278,7 +5278,7 @@ export const Settings: React.FC<{
           >
             <span style={{ fontSize: 13, lineHeight: '18px' }}>📦</span>
             <div>
-              <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--color-text)' }}>
+              <div data-theme-text style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--color-text)' }}>
                 {t('skill.builtinNotice')}
                 <Hint text={t('skill.builtinDetail')} />
               </div>
@@ -5300,20 +5300,20 @@ export const Settings: React.FC<{
               <option value="role">{t('skill.scopeRole')}</option>
               <option value="chat">{t('skill.scopeChat')}</option>
             </select>
-            <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+            <span data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
               {t('skill.count', { n: skills.length })}
             </span>
           </div>
 
           {/* 技能包格式说明（供用户照着写 SKILL.md） */}
-          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', lineHeight: 1.7 }}>
-            <div style={{ fontWeight: 600, color: 'var(--color-text)' }}>{t('skill.format')}</div>
+          <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', lineHeight: 1.7 }}>
+            <div data-theme-text style={{ fontWeight: 600, color: 'var(--color-text)' }}>{t('skill.format')}</div>
             {t('skill.formatDesc')}
           </div>
 
           {/* v2.3.93：被删除的内置技能 → 一键恢复入口（「安装即在列表」的可撤销实现） */}
           {dismissedBuiltins.length > 0 && (
-            <div
+            <div data-theme-text
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -5342,7 +5342,7 @@ export const Settings: React.FC<{
           )}
 
           {visibleSkills.length === 0 ? (
-            <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+            <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
               {skills.length === 0 && dismissedBuiltins.length === 0
                 ? t('skill.empty')
                 : t('skill.emptyFiltered')}
@@ -5366,7 +5366,7 @@ export const Settings: React.FC<{
                     <strong style={{ fontSize: 13 }}>{s.name}</strong>
                     {/* v2.3.93：内置技能徽标——让用户一眼看出它不是自己导入的 */}
                     {s.builtin && (
-                      <span
+                      <span data-theme-text
                         style={{
                           fontSize: 10.5,
                           padding: '1px 7px',
@@ -5399,10 +5399,10 @@ export const Settings: React.FC<{
                           ? t('skill.scopeRole')
                           : t('skill.scopeChat')}
                     </span>
-                    <span style={{ fontSize: 11, color: 'var(--color-text-secondary)', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <span data-theme-text style={{ fontSize: 11, color: 'var(--color-text-secondary)', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {s.description}
                     </span>
-                    <span style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>
+                    <span data-theme-text style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>
                       {s.enabled ? t('skill.enabled') : t('skill.disabled')}
                     </span>
                     <input
@@ -5413,7 +5413,7 @@ export const Settings: React.FC<{
                         refreshSkills();
                       }}
                     />
-                    <button
+                    <button data-theme-text
                       type="button"
                       className="btn-ghost"
                       style={{ padding: '3px 10px', fontSize: 12, color: 'var(--color-danger, #e06c75)' }}
@@ -5431,7 +5431,7 @@ export const Settings: React.FC<{
                       {t('skill.remove')}
                     </button>
                   </div>
-                  <div style={{ fontSize: 11, color: 'var(--color-text-secondary)', display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  <div data-theme-text style={{ fontSize: 11, color: 'var(--color-text-secondary)', display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                     <span>
                       {t('skill.scope')}: {s.scope}
                       {(s.roleId || s.chatKey) ? ` · ${t('skill.target')}: ${s.roleId || s.chatKey}` : ''}
@@ -5448,7 +5448,7 @@ export const Settings: React.FC<{
                   </div>
                   {/* v2.3.93：内置有新版但用户改过正文 → 保留用户版本 + 可一键恢复内置版 */}
                   {s.builtinUpdateAvailable && (
-                    <div
+                    <div data-theme-text
                       style={{ fontSize: 11, color: 'var(--color-warn, #e0a83c)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}
                     >
                       <span>{t('skill.builtinUpdate')}</span>
@@ -5463,11 +5463,11 @@ export const Settings: React.FC<{
                     </div>
                   )}
                   {s.scriptBlocked && (
-                    <div style={{ fontSize: 11, color: 'var(--color-warn, #e0a83c)' }}>
+                    <div data-theme-text style={{ fontSize: 11, color: 'var(--color-warn, #e0a83c)' }}>
                       {t('skill.scriptBlocked', { fields: s.scriptFields || '' })}
                     </div>
                   )}
-                  {s.truncated && <div style={{ fontSize: 11, color: 'var(--color-warn, #e0a83c)' }}>{t('skill.truncated')}</div>}
+                  {s.truncated && <div data-theme-text style={{ fontSize: 11, color: 'var(--color-warn, #e0a83c)' }}>{t('skill.truncated')}</div>}
                 </div>
               ))}
             </div>
@@ -5572,7 +5572,7 @@ export const Settings: React.FC<{
               每类下方的「导入外部音效」保留，优先级仍高于主题（见 sound.ts 解析链）。 */}
           <div style={{ borderTop: '1px solid var(--color-border, rgba(128,128,128,0.18))', paddingTop: 12 }}>
             <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{t('settings.soundTheme')}</div>
-            <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 8 }}>
+            <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 8 }}>
               {t('settings.soundThemeDesc')}
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -5619,7 +5619,7 @@ export const Settings: React.FC<{
                 }}
               >
                 <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{t(row.labelKey)}</div>
-                <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 8 }}>
+                <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 8 }}>
                   {/* v2.3.111：无自定义文件时显示当前主题名（而非笼统的「内置默认」），
                       让用户明确知道这行音效正跟随哪套主题 */}
                   {t('settings.soundCurrent')}：{customVal ? customVal : t(SOUND_THEME_LABEL_KEYS[sound.theme || 'default'])}
@@ -5813,7 +5813,7 @@ export const Settings: React.FC<{
               {t('settings.dcRuntimeDir')}
             </button>
           </div>
-          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', lineHeight: 1.6 }}>
+          <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', lineHeight: 1.6 }}>
             {t('settings.dcAssetHint')}
           </div>
         </div>
@@ -5846,7 +5846,7 @@ export const Settings: React.FC<{
               {t('settings.exportBtn')}
             </button>
           )}
-          <button className="btn-ghost" onClick={restore} disabled={busy} style={{ color: 'var(--color-danger, #e06c75)' }} title={t('settings.backupFormatGuide')}>
+          <button data-theme-text className="btn-ghost" onClick={restore} disabled={busy} style={{ color: 'var(--color-danger, #e06c75)' }} title={t('settings.backupFormatGuide')}>
             {t('settings.backupImportV2Btn')}
           </button>
           <button className="btn-ghost" onClick={restore} disabled={busy} title={t('settings.legacyConvertDesc')}>
@@ -5865,7 +5865,7 @@ export const Settings: React.FC<{
             </button>
           )}
         </div>
-        <div style={{ marginTop: 8, fontSize: 12, color: 'var(--color-text-secondary)' }}>
+        <div data-theme-text style={{ marginTop: 8, fontSize: 12, color: 'var(--color-text-secondary)' }}>
           {t('settings.backupFormatGuide')}
           {' '}{t('settings.backupDesc')}
           {' '}{t('settings.backupFormatNy')}
@@ -5979,7 +5979,7 @@ export const Settings: React.FC<{
                 </div>
                 <div className="modal-body">
                 {Object.keys(debugReport).length === 0 && (
-                  <div style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>{t('settings.debugReportEmpty')}</div>
+                  <div data-theme-text style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>{t('settings.debugReportEmpty')}</div>
                 )}
                 {Object.entries(debugReport).map(([cat, items]) => (
                   <div key={cat} style={{ marginBottom: 10 }}>
@@ -5987,7 +5987,7 @@ export const Settings: React.FC<{
                       {cat === 'functional' ? t('settings.debugCatFunctional') : cat === 'model' ? t('settings.debugCatModel') : t('settings.debugCatOther')}（{items.length}）
                     </div>
                     {items.slice(0, 20).map((it, i) => (
-                      <div key={i} style={{ fontSize: 12, color: 'var(--color-text-secondary)', wordBreak: 'break-all' }}>
+                      <div data-theme-text key={i} style={{ fontSize: 12, color: 'var(--color-text-secondary)', wordBreak: 'break-all' }}>
                         · [{String(it.time || '').slice(11, 19)}] {it.message}
                       </div>
                     ))}
@@ -6000,7 +6000,7 @@ export const Settings: React.FC<{
 
         {/* ===== 应用数据保存路径（实时数据，非备份） ===== */}
         <div id="sec-datapath" className="section-title" style={{ marginTop: 24 }}>{t('settings.dataPath')}</div>
-        <div style={{ fontSize: 13, color: 'var(--color-text-secondary)', lineHeight: 1.6, marginBottom: 10 }}>
+        <div data-theme-text style={{ fontSize: 13, color: 'var(--color-text-secondary)', lineHeight: 1.6, marginBottom: 10 }}>
           {t('settings.dataPathDesc')}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, maxWidth: 760, flexWrap: 'wrap' }}>
@@ -6021,33 +6021,33 @@ export const Settings: React.FC<{
           )}
         </div>
         {!dataPathInfo.custom && (
-          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+          <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
             {t('settings.dataPathDefault')}：{dataPathInfo.def}
           </div>
         )}
 
         {/* ===== 错误日志 ===== */}
         <div id="sec-errorlog" className="section-title" style={{ marginTop: 24 }}>{t('settings.errorLog')}</div>
-        <div style={{ fontSize: 13, color: 'var(--color-text-secondary)', lineHeight: 1.6, marginBottom: 10 }}>
+        <div data-theme-text style={{ fontSize: 13, color: 'var(--color-text-secondary)', lineHeight: 1.6, marginBottom: 10 }}>
           {t('settings.errorLogDesc')}
         </div>
         <button className="btn-ghost" onClick={openErrorLog}>
           {t('settings.errorLogBtn')}
           {errorLog.length > 0 && (
-            <span style={{ marginLeft: 6, color: 'var(--color-danger, #e06c75)' }}>({errorLog.length})</span>
+            <span data-theme-text style={{ marginLeft: 6, color: 'var(--color-danger, #e06c75)' }}>({errorLog.length})</span>
           )}
         </button>
 
         {/* ===== 一键恢复初始设置 ===== */}
         <div id="sec-reset" className="section-title" style={{ marginTop: 24 }}>{t('settings.resetSettings')}</div>
-        <div style={{ fontSize: 13, color: 'var(--color-text-secondary)', lineHeight: 1.6, marginBottom: 10 }}>
+        <div data-theme-text style={{ fontSize: 13, color: 'var(--color-text-secondary)', lineHeight: 1.6, marginBottom: 10 }}>
           {t('settings.resetSettingsDesc')}
         </div>
         <div className="row-actions" style={{ marginTop: 0 }}>
           <button className="btn-ghost" onClick={() => setResetOpen(true)}>
             {t('settings.resetSettingsBtn')}
           </button>
-          <button
+          <button data-theme-text
             className="btn-ghost"
             style={{ marginLeft: 8, border: '1px solid var(--color-danger, #e06c75)', color: 'var(--color-danger, #e06c75)' }}
             onClick={() => setDeleteAllOpen(true)}

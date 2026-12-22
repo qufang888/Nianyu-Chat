@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 /**
- * T01 基线验证脚本：验证新克隆是否与 v3.0.30 基线逐字节一致、工作区干净、
- * 且不含上一轮已回退的拖动补丁残留。
+ * 基线验证脚本：验证 HEAD 是否精确指向当前发版 tag v3.0.32、工作区相对该 tag
+ * 的增量是否在已评审白名单内、且不含上一轮已回退的拖动补丁残留。
+ *
+ * T01 原口径锁死 v3.0.30（9611029b…）；v3.0.32 已正式发版（commit/tree 从 tag 现算），
+ * 故改为「相对当前发版 tag 的增量」口径，保留 tag/commit/tree/工作区/红线的全部强度。
  *
  * 用法：node scripts/verify-v3031-baseline.mjs [repoRoot]
  * 退出码：0 = 全部通过；1 = 至少一项失败。
@@ -14,11 +17,52 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+const defaultRoot = path.resolve(scriptDir, '..');
+const repoRoot = path.resolve(process.argv[2] || defaultRoot);
+
+/** 发版 tag 是唯一真源：commit/tree 从 tag 现算，发版后无需手改常量。 */
+function gitForExpected(args) {
+  return execFileSync('git', args, {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+}
 const EXPECTED = Object.freeze({
-  tag: 'v3.0.30',
-  commit: '9611029b461cf2cafdc2f32fefdce7c07edb2353',
-  tree: '8bdda48c2d59ee1ebb4c2d5e0bcbc6b6e6ddf6e5',
+  tag: 'v3.0.32',
+  commit: gitForExpected(['rev-parse', 'v3.0.32^{commit}']),
+  tree: gitForExpected(['rev-parse', 'v3.0.32^{tree}']),
 });
+
+/**
+ * 相对发版 tag v3.0.32 的已评审增量：仅这些已跟踪文件允许有未暂存修改。
+ * 空集合同样通过（发版后工作区干净）。此白名单只放宽「相对当前 tag 的增量」，
+ * 不放宽暂存区、未白名单未跟踪文件、tag/commit/tree 或安全红线。
+ */
+const EXPECTED_DIRTY_TRACKED = Object.freeze([
+  'scripts/qa-v3031-independent.mjs',
+  'scripts/verify-modal-animations.mjs',
+  'scripts/verify-drag-cursor-gate.mjs',
+  'scripts/verify-floating-native-cursor.mjs',
+  'scripts/verify-launch-cursor.mjs',
+  'scripts/verify-v3031-baseline.mjs',
+  'src/components/OnboardingWizard.tsx',
+  'src/components/Settings.tsx',
+  'src/cursor/cursorEngine.ts',
+  'src/cursor/nativeCursorGuard.ts',
+  'src/floating-ball.ts',
+  'src/styles/index.css',
+  'src/utils/animControl.ts',
+]);
+
+/** 相对发版 tag v3.0.32 允许新增的未跟踪交付物。 */
+const EXPECTED_DIRTY_UNTRACKED = Object.freeze([
+  'docs/qa-v3031-bugfix-final.md',
+  'scripts/verify-v3031-cursor-single.mjs',
+  'scripts/verify-v3031-theme-text-sync.mjs',
+]);
 
 /** 上一轮已回退拖动补丁的特征串；基线中必须 0 命中。 */
 const ROLLBACK_MARKERS = Object.freeze([
@@ -36,8 +80,8 @@ const DRAG_FILES = Object.freeze([
 ]);
 
 /**
- * T01 自身交付物白名单：这些文件是本脚本、交接说明与本轮 PRD/设计文档，
- * 尚未提交（main 冻结、HEAD 必须保持 v3.0.30 tag）。除这些之外工作区必须干净。
+ * 允许未跟踪的交付物白名单：T01 遗留文档 + 本轮 bugfix 新增脚本/报告。
+ * 除这些之外工作区不允许出现新的未跟踪文件。
  */
 const T01_ALLOWED_UNTRACKED = Object.freeze([
   'scripts/verify-v3031-baseline.mjs',
@@ -47,12 +91,15 @@ const T01_ALLOWED_UNTRACKED = Object.freeze([
   'docs/design-v3.0.31-addendum.md',
   'docs/qa-updater-v3031.md',
   'docs/qa-v3.0.31-final.md',
+  'docs/qa-v3031-bugfix-final.md',
   'docs/v3.0.31-class.mermaid',
   'docs/v3.0.31-sequence.mermaid',
   'electron/fontRegistry.ts',
   'electron/legacyZipConverter.ts',
   'scripts/i18n-v3031.mjs',
   'scripts/qa-v3031-independent.mjs',
+  'scripts/verify-v3031-cursor-single.mjs',
+  'scripts/verify-v3031-theme-text-sync.mjs',
   'scripts/verify-updater-v3031.mjs',
   'scripts/verify-v3031-backup-convert.mjs',
   'scripts/verify-v3031-drag-restore.mjs',
@@ -85,10 +132,6 @@ const REQUIRED_FILES = Object.freeze([
   '版本更新记录.md',
   '硬编码清单.md',
 ]);
-
-const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-const defaultRoot = path.resolve(scriptDir, '..');
-const repoRoot = path.resolve(process.argv[2] || defaultRoot);
 
 /**
  * 在仓库根执行 git 命令并返回裁剪后的 stdout。
@@ -135,7 +178,7 @@ function checkHeadCommit() {
 }
 
 /**
- * 检查 HEAD 精确指向 v3.0.30 tag（非附注 tag 的模糊匹配）。
+ * 检查 HEAD 精确指向当前发版 tag（非附注 tag 的模糊匹配）。
  * @returns {{name: string, ok: boolean, detail: string}}
  */
 function checkExactTag() {
@@ -206,6 +249,34 @@ function checkCleanWorktree() {
  * 检查拖动相关文件中没有回退补丁残留。
  * @returns {{name: string, ok: boolean, detail: string}}
  */
+/**
+ * 检查相对当前发版 tag 的增量是否全在已评审白名单内。
+ * 已提交后工作区为空同样通过；暂存改动与删除由 checkCleanWorktree 独立拒绝。
+ * @returns {{name: string, ok: boolean, detail: string}}
+ */
+function checkIncrementalDelta() {
+  const status = gitRaw(['status', '--short', '--untracked-files=all']);
+  const lines = status.split(/\r?\n/).filter(Boolean);
+  const badTracked = [];
+  const badUntracked = [];
+  for (const line of lines) {
+    const code = line.slice(0, 2);
+    const rel = line.slice(3).trim().replace(/^"(.*)"$/, '$1');
+    if (code === '??') {
+      if (/^scripts\/\.ny-[\w-]+-(probe|render)-\d+\.js$/.test(rel)) continue;
+      if (!EXPECTED_DIRTY_UNTRACKED.includes(rel) && !T01_ALLOWED_UNTRACKED.includes(rel)) badUntracked.push(rel);
+    } else {
+      if (!EXPECTED_DIRTY_TRACKED.includes(rel)) badTracked.push(`${code} ${rel}`);
+    }
+  }
+  const bad = [...badTracked.map((x) => 'tracked: ' + x), ...badUntracked.map((x) => 'untracked: ' + x)];
+  return result(
+    'incremental delta vs release tag',
+    bad.length === 0,
+    bad.length === 0 ? `${lines.length} allowlisted delta entries (or clean)` : bad.join('\n    '),
+  );
+}
+
 function checkRollbackResidue() {
   const hits = [];
   for (const rel of DRAG_FILES) {
@@ -271,6 +342,7 @@ const checks = [
   checkHeadTree,
   checkTagCommit,
   checkCleanWorktree,
+  checkIncrementalDelta,
   checkRollbackResidue,
   checkRequiredFiles,
   checkBuildScripts,

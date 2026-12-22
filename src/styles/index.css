@@ -37,6 +37,12 @@ body {
   overflow: hidden;
   transition: background var(--transition), color var(--transition);
 }
+/* v3.0.31 主题文字同步：显式写 `color: var(--color-*)` 的文字不会随 body 的继承色动画，
+   必须单独登记同一条 var(--transition) 单层过渡。用语义属性而非 `*`，
+   避免覆盖 .btn-primary 等局部过渡；animControl 的 theme 组负责三档开关门控。 */
+[data-theme-text] {
+  transition: color var(--transition);
+}
 
 button {
   font-family: inherit;

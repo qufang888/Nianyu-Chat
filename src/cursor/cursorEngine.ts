@@ -837,6 +837,10 @@ export class CursorEngine {
       }
       this.refreshGlyphVisibility();
     }
+    // v3.0.32：幂等重断言。任何入口（mousemove / focus / visibilitychange）只要本窗
+    // 确实要画动态字形，就必须保持原生压制；守卫曾在此前摘掉两层类而此处未补回，
+    // 导致淡入完成后原生与动态字形双现。边缘带与门控态由系统/其它窗口出光标，不能加。
+    if (!this.edgeNative && !this.isGated()) document.body.classList.add(HIDDEN_CLASS);
     if (!this.running) this.startLoop();
   }
 
@@ -1000,8 +1004,9 @@ export class CursorEngine {
       !this.edgeNative &&
       !this.imgFailed &&
       !this.isGated() &&
-      this.fadeState === 'none' &&
-      this.opacity > 0.001 &&
+      // v3.0.32：淡入期字形已进入绘制链（opacity 从 0 递增），必须视为「有字形」，
+      // 否则 1s 守卫会在淡入第一帧摘掉两层原生压制，淡入完成后变成双光标。
+      (this.fadeState === 'in' || (this.fadeState === 'none' && this.opacity > 0.001)) &&
       this.pointerX > OFFSCREEN
     );
   }

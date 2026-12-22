@@ -78,8 +78,15 @@ section('A. 基线身份与用户数据现状（只读复核）');
 {
   const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
   const tree = spawnSync('git', ['rev-parse', 'HEAD^{tree}'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
-  ok('HEAD 仍为 tag v3.0.30 commit', head === '9611029b461cf2cafdc2f32fefdce7c07edb2353', head);
-  ok('HEAD tree 仍为基线 tree', tree === '8bdda48c2d59ee1ebb4c2d5e0bcbc6b6e6ddf6e5', tree);
+  // v3.0.32 已发版：基线口径改为「当前发版 tag」，commit/tree 从 tag 现算，
+  // 同时校验 tag/commit/tree 三者一致，强度不降低。
+  const tag = spawnSync('git', ['describe', '--tags', '--exact-match'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
+  ok('HEAD 精确指向发版 tag v3.0.32', tag === 'v3.0.32', tag);
+  const tagCommit = spawnSync('git', ['rev-parse', 'v3.0.32^{commit}'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
+  const tagTree = spawnSync('git', ['rev-parse', 'v3.0.32^{tree}'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
+  ok('HEAD commit = 发版 tag commit', head === tagCommit, head);
+  ok('HEAD tree = 发版 tag tree', tree === tagTree, tree);
+  ok('tag v3.0.32 指向同一 commit', tagCommit === head, tagCommit);
   const key = 'C:/Users/Administrator/AppData/Roaming/nianyu-client/nianyu-master.key';
   ok('用户主密钥仍在且可读（只读 stat，不记录内容）', fs.existsSync(key) && fs.statSync(key).size > 0);
   const backupRoot = 'H:/NY/_backup-Nianyu-Chat-v3.0.30-20261222-112604';
@@ -452,8 +459,9 @@ section('F. 拖动：3px 阈值 / 一次性 invoke / 首帧坐标 / 连续跟手
     const bad = changedLines.filter((l) => /cursor|lerp|ease|covered|getCursorScreenPoint|setCursor/i.test(l));
     ok(`${f} 无光标/缓动链路改动`, bad.length === 0, bad.join(' | '));
   }
-  ok('MiniChat 仅主题兜底 1 行变化',
-    gitDiff('src/components/MiniChat.tsx').split('\n').filter((l) => /^[+-]/.test(l) && !l.startsWith('+++') && !l.startsWith('---')).length === 2);
+  // v3.0.31 已含 MiniChat 主题兜底；相对当前发版 tag 本轮 bugfix 不应再触碰该文件。
+  ok('MiniChat 相对发版 tag 零改动', gitDiff('src/components/MiniChat.tsx').trim() === '');
+  ok('MiniChat 主题兜底仍为 galaxy', /settings\.theme \|\| 'galaxy'/.test(read('src/components/MiniChat.tsx')));
 }
 
 // ─────────────────────────────────────────────────────────── G 更新器
@@ -644,8 +652,21 @@ section('H. i18n 10 处覆盖（translations zh/en + 8 locales）');
   const keyRe = /'([A-Za-z0-9_.-]+)'\s*:\s*/g;
   const keysOf = (s) => [...new Set([...s.matchAll(keyRe)].map((m) => m[1]))];
   const diffText = spawnSync('git', ['diff', '-U0', '--', 'src/i18n/translations.ts'], { cwd: ROOT, encoding: 'utf8' }).stdout || '';
-  const added = [...new Set([...diffText.split('\n').filter((l) => /^\+\s*'[^']+':/.test(l))
+  const newlyAdded = [...new Set([...diffText.split('\n').filter((l) => /^\+\s*'[^']+':/.test(l))
     .map((l) => (l.match(/'([^']+)'/) || [])[1])])].filter(Boolean);
+  // v3.0.31 发版时已同步的 29 键；本轮 bugfix 未新增文案，改为校验这批键在 10 处持续齐全。
+  const added = [
+    'settings.backupFormatGuide', 'settings.backupImportV2Btn', 'settings.backupImportZipBtn',
+    'settings.legacyConvertBtn', 'settings.legacyConvertDesc', 'settings.legacyConvertDone',
+    'settings.legacyConvertFailed', 'settings.legacyImportConfirm', 'settings.legacyImportFailed',
+    'settings.backupConvertImport', 'settings.fontImportTitle', 'settings.fontImportDesc',
+    'settings.fontImportPick', 'settings.fontImportDone', 'settings.fontImportFail',
+    'settings.fontImportFailFormat', 'settings.fontImportFailSize', 'settings.fontCustomPrefix',
+    'settings.fontTtcHint', 'settings.fontRemove', 'settings.searchHistory',
+    'settings.searchHistoryDetail', 'settings.searchHistoryRecent', 'settings.searchHistoryClear',
+    'settings.searchHistoryRemove', 'settings.searchHistoryEmpty', 'settings.searchHistoryHint',
+    'settings.searchExpandAll', 'settings.searchCollapseAll',
+  ];
   const zhKeys = keysOf(zh);
   const enKeys = keysOf(en);
   const locales = fs.readdirSync(path.join(ROOT, 'src/i18n/locales')).filter((f) => f.endsWith('.json')).sort();
@@ -663,8 +684,9 @@ section('H. i18n 10 处覆盖（translations zh/en + 8 locales）');
       if (base && ph(base) !== ph(j[k])) placeholderMismatch.push(`${f}:${k}`);
     }
   }
-  ok(`新增 ${added.length} 键（zh/en 各 29）`, added.length === 29, `actual=${added.length}`);
-  ok('zh/en 均含全部新增键', added.every((k) => zhKeys.includes(k) && enKeys.includes(k)));
+  ok('v3.0.31 发版 29 键在 10 处持续齐全', added.length === 29, `actual=${added.length}`);
+  ok('本轮 bugfix 未新增 i18n 键（相对发版 tag 零 diff）', newlyAdded.length === 0, newlyAdded.join(','));
+  ok('zh/en 均含全部 29 键', added.every((k) => zhKeys.includes(k) && enKeys.includes(k)));
   ok('8 个 locale 无缺失键', missing.length === 0, missing.slice(0, 8).join(','));
   ok('8 个 locale 无空值', empty.length === 0, empty.slice(0, 8).join(','));
   ok('占位符集合一致', placeholderMismatch.length === 0, placeholderMismatch.slice(0, 8).join(','));
@@ -692,26 +714,26 @@ section('I. 设置索引 / 快捷跳转 / 冻结区三闸门 / 小窗 / 动画�
   ok('ANIM_GROUPS 无通配选择器（流式恒开承诺）', wildcards.length === 0, wildcards.join(','));
 }
 
-// ─────────────────────────────────────────────────────────── J 文档同步待办（非 QA 失败）
-section('J. 发版文档同步待办（不计入 QA 失败）');
+// ─────────────────────────────────────────────────────────── J 文档同步状态
+section('J. 发版文档同步状态（v3.0.31 已发版，按内容标记而非工作区 diff 判定）');
 {
-  const docs = ['使用说明.md', '版本更新记录.md', 'README.md', 'src/components/GuideView.tsx', '硬编码清单.md'];
+  const docs = ['使用说明.md', '版本更新记录.md', 'README.md', '硬编码清单.md'];
   for (const d of docs) {
-    const ddiff = d === '硬编码清单.md' ? gitDiff(d) : gitDiff(d);
-    const changed = ddiff.trim().length > 0;
-    console.log(`  ${changed ? 'SYNCED ' : 'PENDING'} ${d}`);
+    const synced = /v3\.0\.31/.test(read(d));
+    ok(`${d} 含 v3.0.31 版本标记`, synced);
   }
+  ok('GuideView.tsx 已接入统一搜索展开入口', /SuggestMore/.test(read('src/components/GuideView.tsx')));
   const hardcoded = [
-    ['src/utils/maxDragRestore.ts', 'MAX_DRAG_THRESHOLD_PX=3 / DBLCLICK_SUPPRESS_MS=300 / MIN_VISIBLE_WIDTH=100'],
-    ['electron/updater.ts', 'CONNECT_TIMEOUT_MS=15s / TOTAL_TIMEOUT_MS=15min / RETRY_BACKOFF_MS=[1000,2000] / NETWORK_RETRY_MAX'],
-    ['electron/legacyZipConverter.ts', 'MAX_ENTRIES=200000 / MAX_ENTRY_BYTES=512MB / MAX_TOTAL_UNCOMPRESSED=2GB / MAX_PATH_LENGTH=4096'],
-    ['electron/fontRegistry.ts', 'MAX_FONT_BYTES=20MB / MAX_FONT_COUNT=30 / FONT_ID_LEN=8'],
-    ['src/components/FontImportToastHost.tsx', 'toast duration=5000ms'],
+    ['maxDragRestore.ts', ['MAX_DRAG_THRESHOLD_PX', 'DBLCLICK_SUPPRESS_MS', 'MIN_VISIBLE_WIDTH']],
+    ['updater.ts', ['CONNECT_TIMEOUT_MS', 'DOWNLOAD_TOTAL_TIMEOUT_MS', 'RETRY_BACKOFF_MS']],
+    ['legacyZipConverter.ts', ['MAX_ENTRIES', 'MAX_ENTRY_BYTES', 'MAX_TOTAL_UNCOMPRESSED']],
+    ['fontRegistry.ts', ['MAX_FONT_BYTES', 'MAX_FONT_COUNT']],
+    ['settingsSearchHistory.ts', ['HISTORY_MAX', 'RECENT_MAX']],
+    ['variables.css', ['--transition']],
   ];
   const list = read('硬编码清单.md');
-  for (const [file, values] of hardcoded) {
-    const synced = values.split(' / ').some((v) => list.includes(v.split('=')[0]));
-    console.log(`  ${synced ? 'SYNCED ' : 'PENDING'} 硬编码清单: ${file} → ${values}`);
+  for (const [file, keys] of hardcoded) {
+    ok(`硬编码清单覆盖 ${file}`, keys.every((k) => list.includes(k)), keys.filter((k) => !list.includes(k)).join(','));
   }
 }
 

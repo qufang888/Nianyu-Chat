@@ -124,11 +124,30 @@ const ANIM_CONTROL = ANIM_CONTROL_RAW
   .replace(/\/\*[\s\S]*?\*\//g, '') // 块注释
   .replace(/^[ \t]*\/\/.*$/gm, ''); // 行注释
 
-/** 取某个分组 id 的 selectors 数组文本 */
+/**
+ * 取某个分组 id 的 selectors 数组文本。
+ * v3.0.32 修正：新增的语义属性选择器 `'[data-theme-text]'` 内部含 `]`，
+ * 旧的非贪婪正则会在该字符处提前截断数组，导致 theme 组后续 .modal-mask 等
+ * 已登记选择器被误判为漏登记。这里改用「引号感知」扫描，只认引号外的 `]`。
+ */
 function groupBlock(id) {
-  const re = new RegExp("id:\\s*'" + id + "'[\\s\\S]*?selectors:\\s*\\[([\\s\\S]*?)\\]");
+  const re = new RegExp("id:\\s*'" + id + "'[\\s\\S]*?selectors:\\s*\\[");
   const m = re.exec(ANIM_CONTROL);
-  return m ? m[1] : null;
+  if (!m) return null;
+  let quote = null;
+  let escaped = false;
+  for (let i = m.index + m[0].length; i < ANIM_CONTROL.length; i++) {
+    const ch = ANIM_CONTROL[i];
+    if (escaped) { escaped = false; continue; }
+    if (ch === '\\') { escaped = true; continue; }
+    if (quote) {
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"') { quote = ch; continue; }
+    if (ch === ']') return ANIM_CONTROL.slice(m.index + m[0].length, i);
+  }
+  return null;
 }
 function registeredIn(groupId, selector) {
   const blk = groupBlock(groupId);
