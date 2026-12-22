@@ -4,7 +4,9 @@ import { CtxMenuPortal } from './CtxMenuPortal';
 import { api } from '../ipc';
 import { useI18n } from '../i18n/I18nContext';
 import { useTheme } from '../theme/ThemeContext';
-import type { ChatListItem, ChatMessage, ChatType, Role, SelfRole, WorldBook } from '../types';
+import type { ChatListItem, ChatMessage, ChatType, Role, SelfRole, UsageSource, WorldBook } from '../types';
+// v3.0.38：小窗与主窗同口径的逐消息来源标识 + 三态单位（纯函数）
+import { formatTokenCount, formatUsageBadge, nextTokenMode, usageSourceLabel, type TokenDisplayMode } from '../utils/tokenFormat';
 // v3.0.30：微信式聊天时间显示统一纯函数（与主窗同口径，位置/视觉不变）
 import { chatTimeThresholdMs, computeDateSeparators, formatClock, formatDateSeparatorParts, shouldShowTime } from '../utils/chatTime';
 // v3.0.27：小窗图生视频与生视频弹窗共用同一受控参数组件
@@ -485,6 +487,10 @@ export const MiniChat: React.FC = () => {
   const ttsEnabledRef = useRef(true);
   useEffect(() => { ttsEnabledRef.current = ttsEnabled; }, [ttsEnabled]);
   const [globalTokens, setGlobalTokens] = useState(0);
+  // v3.0.38：与主窗同源的账本派生数据（三态单位 + 逐消息来源）
+  const [tokenDisplayMode, setTokenDisplayMode] = useState<TokenDisplayMode>('exact');
+  const [summaryByMessage, setSummaryByMessage] = useState<Record<number, number> | null>(null);
+  const [usageByMessage, setUsageByMessage] = useState<Record<number, { source: UsageSource; tokens: number }>>({});
   const [avatarMap, setAvatarMap] = useState<Record<string, string>>({});
   const [showMention, setShowMention] = useState(false);
   const [failed, setFailed] = useState<{
@@ -2376,7 +2382,47 @@ export const MiniChat: React.FC = () => {
   // 是否处于「对方正在回复」状态：发送中，或仍有流式占位气泡在飞
   const replying = sending || Object.keys(streamingMsgs).length > 0;
   const isStreaming = Object.keys(streamingMsgs).length > 0;
-  const totalTokens = messages.reduce((s, m) => s + (m.token_used || 0), 0);
+  // v3.0.38：账本同源刷新（3s 轮询，与主窗同口径；引导 bind 落定后的来源/数值回填）
+  useEffect(() => {
+    const chatId = current?.chat_id;
+    if (!chatId) return;
+    let alive = true;
+    const refreshUsage = () => {
+      api.getUsageSummary().then((s) => {
+        if (!alive) return;
+        setSummaryByMessage(s?.byMessage || {});
+        setGlobalTokens(s?.global?.tokens ?? 0);
+      }).catch(() => {});
+      api.getUsageList({ conversation_id: chatId, includeArchived: true }).then((recs) => {
+        if (!alive) return;
+        const map: Record<number, { source: UsageSource; tokens: number }> = {};
+        for (const r of recs || []) {
+          if (r.message_id == null || !r.source) continue;
+          const prev = map[r.message_id];
+          const source: UsageSource = prev && prev.source !== 'missing' ? prev.source : r.source;
+          const tokens = (prev?.tokens ?? 0) + (typeof r.total_tokens === 'number' ? r.total_tokens : 0);
+          map[r.message_id] = { source, tokens };
+        }
+        setUsageByMessage(map);
+      }).catch(() => {});
+    };
+    refreshUsage();
+    const id = setInterval(refreshUsage, 3000);
+    return () => { alive = false; clearInterval(id); };
+  }, [current?.chat_id]);
+
+  /** 从账本派生本条消息的 Token 来源信息；账本未就绪时返回 null，由气泡降级为旧 token_used 显示 */
+  const usageInfoFor = (m: ChatMessage): { source: UsageSource; tokens: number } | null => {
+    const rec = usageByMessage[m.id];
+    if (rec) return rec;
+    const tokens = summaryByMessage ? summaryByMessage[m.id] : undefined;
+    if (tokens !== undefined) return { source: 'api', tokens };
+    return null;
+  };
+
+  const totalTokens = summaryByMessage
+    ? messages.reduce((s, m) => s + (summaryByMessage[m.id] ?? 0), 0)
+    : messages.reduce((s, m) => s + (m.token_used || 0), 0);
 
   const activeSelfRole = selfRoleId !== 'none' && selfRoleId !== 'default'
     ? selfRoles.find((r) => r.id === selfRoleId)
@@ -2668,6 +2714,9 @@ export const MiniChat: React.FC = () => {
                 onResendInterrupted={handleResendInterrupted}
                 // v3.0.1：按本条消息的 replyKey 把「本轮已注入 Skill」状态注入该条 AI 气泡
                 skillCall={skillCall}
+                // v3.0.38：与主窗同口径的逐消息来源标识 + 三态单位
+                usageInfo={usageInfoFor(m)}
+                tokenDisplayMode={tokenDisplayMode}
               />
               {sr && sr.length > 0 && (
                 <div className="search-result-bubble" key={`sr-${m.id}`}>
@@ -2883,8 +2932,24 @@ export const MiniChat: React.FC = () => {
           🌊
         </button>
         <div style={{ flex: 1 }} />
-        <span style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>
-          {t('chat.tokenBar', { total: totalTokens, global: globalTokens })}
+        <span
+          className="mini-token-bar"
+          role="button"
+          tabIndex={0}
+          title={t('chat.tokenBarHoverTip')}
+          onClick={() => setTokenDisplayMode((m) => nextTokenMode(m))}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setTokenDisplayMode((m) => nextTokenMode(m));
+            }
+          }}
+          style={{ fontSize: 11, color: 'var(--color-text-secondary)', cursor: 'pointer' }}
+        >
+          {t('chat.tokenBar', {
+            total: formatTokenCount(totalTokens, tokenDisplayMode),
+            global: formatTokenCount(globalTokens, tokenDisplayMode),
+          })}
         </span>
       </div>
         {pendingImages.length > 0 && (
@@ -3336,6 +3401,20 @@ export const MiniChat: React.FC = () => {
   );
 };
 
+/** v3.0.38：逐消息来源徽标样式（与主窗同口径，主题变量驱动满足 WCAG AA） */
+const USAGE_BADGE_STYLE: React.CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 4,
+  padding: '1px 6px',
+  borderRadius: 6,
+  fontSize: 11,
+  lineHeight: 1.5,
+  background: 'var(--color-panel-alt)',
+  border: '1px solid var(--color-border)',
+  color: 'var(--color-text-secondary)',
+};
+
 const MiniMessageRow: React.FC<{
   msg: ChatMessage;
   onImage: (src: string) => void;
@@ -3382,10 +3461,13 @@ const MiniMessageRow: React.FC<{
   onResendInterrupted?: (m: ChatMessage) => void;
   // v3.0.1：聊天气泡下方「本轮已注入 Skill」状态（由父组件按本条消息的 replyKey 注入；无则 undefined）
   skillCall?: { status: 'calling' | 'done' | 'fading'; names: string[] } | null;
+  // v3.0.38：账本派生的逐消息来源与 Token 数（null 时安全降级为旧 token_used 显示）
+  usageInfo?: { source: UsageSource; tokens: number } | null;
+  tokenDisplayMode?: TokenDisplayMode;
 }> = ({
   msg, onImage, avatarPath, userAvatarPath, showTts, ttsState, onAiAction, showAiActions, aiActionBusy, hideReasoning, onSpeak, onReplayTts, onRegenerateTts, onReasoningCopied,
   onQuickMemory, onSaveImageMemory, onRollback, onDeleteMsg, onCopy, onTranslate, onMarkNode, onViewPrompt, onForkFromHere, onSelectCopy, failed, searchResults, onOpenSearch,
-  pseudoOn, pseudoSpeed, pseudoKey, prevTimestamp, timeThresholdMs, interruptedAnchorId, onResendInterrupted, skillCall,
+  pseudoOn, pseudoSpeed, pseudoKey, prevTimestamp, timeThresholdMs, interruptedAnchorId, onResendInterrupted, skillCall, usageInfo, tokenDisplayMode,
 }) => {
   const { t } = useI18n();
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
@@ -3657,7 +3739,23 @@ const MiniMessageRow: React.FC<{
         )}
         <div className="msg-meta">
           {/* v2.3.102 需求 2：时间已移到 .msg-avatar-col（头像正下方），此处仅保留 tokens / 操作栏 */}
-          {!isUser && msg.token_used > 0 && <span>{t('chat.tokensUsed', { n: msg.token_used })}</span>}
+          {!isUser && (usageInfo ? (
+            (() => {
+              const badge = formatUsageBadge(usageInfo.tokens, usageInfo.source, tokenDisplayMode || 'exact', t);
+              return (
+                <span
+                  className="usage-badge"
+                  data-usage-source={usageInfo.source}
+                  title={usageSourceLabel(usageInfo.source, t)}
+                  style={USAGE_BADGE_STYLE}
+                >
+                  {badge === '—' ? badge : t('chat.tokensUsed', { n: badge })}
+                </span>
+              );
+            })()
+          ) : (
+            msg.token_used > 0 && <span>{t('chat.tokensUsed', { n: msg.token_used })}</span>
+          ))}
 
           {/* v2.3.78：操作栏移至「消耗 N tokens」同一行右侧（与主窗同构）。
               语音组 🔊 ⟳：每条 AI 消息都有；AI 操作组 ✍ ⟲ 💬：仅最后一条 AI 消息显示。*/}

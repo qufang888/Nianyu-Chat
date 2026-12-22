@@ -2170,3 +2170,130 @@ export interface MaxDragRestoreResult {
   /** 还原后第一帧窗口左上角（DIP），已按显示器工作区钳制。 */
   firstFrame?: { x: number; y: number };
 }
+
+// ===== v3.0.38 统一 Token 账本契约（唯一真源，独立于 ChatMessage.token_used） =====
+
+/** 记账来源，互斥。total_tokens 为空时不得填 0。 */
+export type UsageSource = 'api' | 'gateway_total' | 'estimated' | 'missing' | 'legacy';
+
+export type UsageCategory =
+  | 'chat' | 'group_chat' | 'proactive' | 'memory' | 'summary' | 'emotion'
+  | 'relationship' | 'title' | 'director' | 'search' | 'tool'
+  | 'desktop_pet' | 'comparison' | 'other';
+
+/** 分项 token 语义：cached/reasoning 为子集，绝不重复并入 total_tokens。 */
+export interface UsageTokens {
+  input_tokens?: number;
+  output_tokens?: number;
+  cached_input_tokens?: number;      // OpenAI prompt_tokens_details.cached_tokens（input 子集）
+  cache_creation_tokens?: number;    // Anthropic（与 input 并列）
+  reasoning_tokens?: number;         // output 子集（OpenAI/Gemini thoughts）
+  total_tokens?: number;             // 权威总量；缺失留 undefined，严禁 0
+}
+
+/** 每条真实 AI 请求的最终账目（PRD 统一数据标准） */
+export interface UsageRecord extends UsageTokens {
+  usage_id: string;                  // 由 request_id 确定性派生（createHash），唯一键
+  request_id: string;                // 幂等键（一次 HTTP 请求一个）
+  retry_of?: string;
+  attempt: number;
+  provider: string;
+  model_id: string;
+  model_name: string;
+  category: UsageCategory;
+  conversation_id?: string;
+  role_id?: string;                  // ID 快照，删角色不级联
+  message_id?: number;               // 仅对话类调用有；内部调用留空
+  source: UsageSource;
+  usage_available: boolean;
+  estimation_method?: string;        // source==='estimated' 时必填
+  is_final: boolean;                 // 流式：最后一条 usage 块落定
+  stream_interrupted: boolean;
+  timestamp: string;                 // ISO 8601 UTC
+  raw_usage?: Record<string, number>; // 仅数值白名单，禁止落 prompt/正文
+}
+
+/** JSONL 事件（append-only，重放得到当前状态） */
+export type LedgerOp = 'record' | 'bind' | 'delete' | 'archive' | 'unarchive';
+export interface LedgerEvent {
+  op: LedgerOp;
+  at: string;
+  record?: UsageRecord;              // op=record
+  request_id?: string; message_ids?: number[]; // op=bind（多轮工具调用可含多个 id）
+  conversation_id?: string;          // op=archive / unarchive / bind 元数据
+  role_id?: string;                  // op=bind 元数据（与类图一致；可选增量字段）
+  usage_ids?: string[];              // op=delete / bind
+}
+
+export interface UsageStatRow { id: string; name: string; tokens: number; calls: number; }
+export interface UsageAgg { tokens: number; calls: number; bySource?: Record<UsageSource, UsageAgg>; }
+export interface UsageSummary {
+  global: UsageAgg;
+  byRole: UsageStatRow[];
+  byModel: UsageStatRow[];
+  byMessage: Record<number, number>;
+  bySource: Record<UsageSource, UsageAgg>;
+  unattributed: UsageAgg;  // 无 role_id 的内部调用
+  archived: UsageAgg;      // 软删聊天
+  /** 可选派生字段：归档记录按 model_id 聚合，供 stats:modelUsage 合并展示历史（不计入 global/对账）。 */
+  archivedByModel?: UsageStatRow[];
+  /** 可选派生字段：无有效 message_id 的内部调用（= unattributed + 有 role_id 但未绑定消息的记录），供 reconcile 独立校验第三恒等式。 */
+  internalCalls?: UsageAgg;
+}
+
+/** 归一化结果（normalizeUsage 返回；available=false 由上层决定 estimated/missing） */
+export interface NormalizedUsage {
+  source: 'api' | 'gateway_total' | 'estimated' | 'missing' | 'legacy';
+  available: boolean;
+  tokens: UsageTokens;
+  estimation_method?: string;
+  raw_usage: Record<string, number>;
+  _derivedTotal?: boolean;   // total_tokens 由分项派生而非权威字段
+  total_derived?: boolean;   // 与 _derivedTotal 同义，便于类图消费方读取
+}
+
+/** 调用点注入的上下文（main.ts 27 个入口只传它，不直接记账） */
+export interface UsageContext {
+  category: UsageCategory;
+  conversation_id?: string;
+  role_id?: string;
+  retry_of?: string;
+  attempt?: number;
+}
+
+/** 统一记账入口入参（仅 ai.ts / migrateUsage.ts 直接调用） */
+export interface UsageInput {
+  request_id: string;
+  retry_of?: string;
+  attempt?: number;
+  provider: string;
+  model_id: string;
+  model_name?: string;
+  category: UsageCategory;
+  conversation_id?: string;
+  role_id?: string;
+  normalized: NormalizedUsage | null;
+  estimation_method?: string;
+  stream_interrupted?: boolean;
+  is_final?: boolean;
+}
+
+/** usage:list / QA 断言的记录筛选条件 */
+export interface UsageRecordFilter {
+  usage_id?: string;
+  request_id?: string;
+  conversation_id?: string;
+  role_id?: string;
+  model_id?: string;
+  message_id?: number;
+  category?: UsageCategory;
+  source?: UsageSource;
+  includeArchived?: boolean;
+  includeDeleted?: boolean;
+}
+
+/** 四视图对账结果：每个恒等式的偏差必须为 0 */
+export interface ReconcileResult {
+  ok: boolean;
+  deltas: Record<string, number>;
+}

@@ -34,6 +34,8 @@ import {
 } from './skills';
 import type { Skill, SkillImportResult } from '../src/types';
 import { migrateCursorHotspot } from './cursorHotspotMigration';
+// v3.0.38：统计真源改为统一账本（db.ts → usageLedger，反向无依赖，杜绝循环）。
+import { getUsageLedger } from './usageLedger';
 // v3.0.18：所有 JSON 落盘统一收敛到 secureStore（明文迁移 + AES-256-GCM 信封）。
 import {
   collectEncryptableFiles,
@@ -996,7 +998,7 @@ class DataManager {
     fromMsgId: number,
     withStoryNodes = false,
     keepAnchor = false
-  ): { deletedMsgs: number; deletedMems: number; deletedMoments: number; deletedNodes: number } {
+  ): { deletedMsgs: number; deletedMems: number; deletedMoments: number; deletedNodes: number; deletedMessageIds?: number[] } {
     const target = this.store.messages.filter(
       (m) =>
         m.chat_type === chatType &&
@@ -1025,7 +1027,7 @@ class DataManager {
       ? this.deleteStoryNodesByMsgIds(chatType, chatId, ids) + (fromTs > 0 ? this.deleteStoryNodesSince(chatType, chatId, fromTs) : 0)
       : 0;
     this.saveStore();
-    return { deletedMsgs: ids.size, deletedMems, deletedMoments, deletedNodes };
+    return { deletedMsgs: ids.size, deletedMems, deletedMoments, deletedNodes, deletedMessageIds: Array.from(ids) };
   }
 
   // 仅删除该条消息，**不动**记忆 / 朋友圈动态 / 剧情节点（v2.3.63「删除消息」语义）
@@ -1971,37 +1973,33 @@ class DataManager {
 
   // 每个角色的聊天统计：单聊按 chat_id 归属，群聊按 AI 消息的 sender_name 归属
   getRoleStats(): { roleId: string; roleName: string; tokens: number; messages: number }[] {
+    // v3.0.38：tokens 来自统一账本 byRole；messages 仍按消息表统计以保持旧语义。
+    const summary = getUsageLedger().getSummary();
+    const byRole = new Map(summary.byRole.map((r) => [r.id, r]));
     const nameToId: Record<string, string> = {};
     for (const r of this.store.roles) nameToId[r.name] = r.id;
-    const stats: Record<
-      string,
-      { roleId: string; roleName: string; tokens: number; messages: number }
-    > = {};
-    for (const r of this.store.roles) {
-      stats[r.id] = { roleId: r.id, roleName: r.name, tokens: 0, messages: 0 };
-    }
+    const messages = new Map<string, number>();
+    for (const r of this.store.roles) messages.set(r.id, 0);
     for (const m of this.store.messages) {
+      let rid = '';
       if (m.sender_type === 'user') {
-        // 用户消息：单聊中归属到对应人物；群聊中多人共享，不计入任一人物
-        if (m.chat_type === 'single') {
-          const st = stats[m.chat_id];
-          if (st) {
-            st.tokens += m.token_used || 0;
-            st.messages += 1;
-          }
-        }
+        if (m.chat_type === 'single') rid = m.chat_id;
       } else if (m.sender_type === 'ai') {
-        // AI 消息：单聊（chat_id=roleId）或群聊（sender_name=角色名）均归属到该人物
-        let rid = stats[m.chat_id] ? m.chat_id : '';
-        if (!rid) rid = nameToId[m.sender_name] || '';
-        const st = rid ? stats[rid] : undefined;
-        if (st) {
-          st.tokens += m.token_used || 0;
-          st.messages += 1;
-        }
+        rid = nameToId[m.chat_id] ? m.chat_id : (nameToId[m.sender_name] || m.chat_id);
       }
+      if (rid && messages.has(rid)) messages.set(rid, (messages.get(rid) || 0) + 1);
     }
-    return Object.values(stats).sort((a, b) => b.tokens - a.tokens);
+    const ids = new Set<string>([...messages.keys(), ...byRole.keys()]);
+    return Array.from(ids).map((id) => {
+      const role = this.store.roles.find((r) => r.id === id);
+      const snapshot = byRole.get(id)?.name;
+      return {
+        roleId: id,
+        roleName: role?.name || (snapshot && snapshot !== id ? snapshot : `已删除角色(${id})`),
+        tokens: byRole.get(id)?.tokens || 0,
+        messages: messages.get(id) || 0,
+      };
+    }).sort((a, b) => b.tokens - a.tokens);
   }
 
   /**
@@ -2049,26 +2047,24 @@ class DataManager {
     return out;
   }
 
-  // 记录一次聊天模型调用（token 与次数累计）。modelId 为空则忽略。
+  // v3.0.38：旧写入口已废弃（真源为统一账本）。保留签名只为兼容外部调用，绝不写 store.modelUsage。
   recordModelUsage(modelId: string, name: string, promptTokens: number, completionTokens: number): void {
-    if (!modelId) return;
-    if (!this.store.modelUsage) this.store.modelUsage = {};
-    const e = this.store.modelUsage[modelId] || { name, tokens: 0, calls: 0 };
-    if (name) e.name = name;
-    e.tokens += (promptTokens || 0) + (completionTokens || 0);
-    e.calls += 1;
-    this.store.modelUsage[modelId] = e;
-    this.saveStore();
+    console.warn('[usage] recordModelUsage 已废弃并改为 no-op（统计真源为统一账本）', { modelId, name, promptTokens, completionTokens });
   }
 
-  // 聊天模型调用量排名：按 token 从高到低；仅包含当前「已启用」的模型（模型被更换/删除则退出排名）。
+  // 聊天模型调用量排名：来自统一账本 byModel + archivedByModel（含归档历史），无 enabled 过滤。
+  // AC-15：模型禁用/改名不影响历史归属；返回结构与旧 IPC 完全一致。
   getModelStats(): { modelId: string; name: string; tokens: number; calls: number }[] {
-    const usage = this.store.modelUsage || {};
-    const enabled = new Set((this.settings.models || []).filter((m) => m.enabled).map((m) => m.id));
-    return Object.entries(usage)
-      .filter(([id]) => enabled.has(id))
-      .map(([id, e]) => ({ modelId: id, name: e.name, tokens: e.tokens, calls: e.calls }))
-      .sort((a, b) => b.tokens - a.tokens);
+    const summary = getUsageLedger().getSummary();
+    const merged = new Map<string, { modelId: string; name: string; tokens: number; calls: number }>();
+    for (const r of [...summary.byModel, ...(summary.archivedByModel || [])]) {
+      const row = merged.get(r.id) ?? { modelId: r.id, name: r.name, tokens: 0, calls: 0 };
+      row.tokens += r.tokens;
+      row.calls += r.calls;
+      if (!row.name && r.name) row.name = r.name;
+      merged.set(r.id, row);
+    }
+    return Array.from(merged.values()).sort((a, b) => b.tokens - a.tokens);
   }
 
   // 将仅剩 1 名成员的群聊转为该成员名下的单聊：

@@ -302,7 +302,10 @@ export function extractPendingCallback(chatType: string, chatId: string, userCon
         userContent.slice(0, 300);
       // v2.3.47：待办回访抽取也遵守模型 QPS 限速（与其他对话路径共享同一队列预算，可在主界面排队面板看到）
       await enqueueAndWait(cfg.id, cfg.qps, '待办回访抽取');
-      const res = await queryAI(cfg, [{ role: 'user', content: prompt }], 200);
+      const res = await queryAI(cfg, [{ role: 'user', content: prompt }], 200, undefined, {
+        category: 'memory',
+        conversation_id: chatId,
+      });
       const text = res.content || '';
       const m = text.match(/\{[\s\S]*\}/);
       if (!m) return;

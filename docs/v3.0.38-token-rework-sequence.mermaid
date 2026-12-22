@@ -1,0 +1,134 @@
+sequenceDiagram
+    autonumber
+    actor U as 用户
+    participant R as 渲染进程<br/>ChatWindow / StatsView
+    participant P as preload / src/ipc.ts
+    participant M as electron/main.ts<br/>IPC + 调用点
+    participant A as electron/ai.ts<br/>queryAI / streamAI
+    participant N as electron/usageNormalizer.ts<br/>纯函数
+    participant L as electron/usageLedger.ts<br/>单例账本
+    participant D as electron/db.ts<br/>DataManager
+    participant FS as dataDir/usage-ledger.jsonl
+
+    %% ---------- 1. 真实 usage（流式，OpenAI / Gemini） ----------
+    rect rgb(235, 247, 255)
+    Note over U,FS: 场景 A：正常流式聊天，接口返回真实 usage
+    U->>R: 发送消息
+    R->>P: chats:send(...)
+    P->>M: ipcMain.handle('chats:send')
+    M->>M: enqueueAndWait(cfg.id, qps)
+    M->>A: streamAI(cfg, messages, 1024, onChunk, controller, ctx{category:'chat', role_id, conversation_id})
+    A->>A: request_id = randomUUID()（本次 HTTP 请求幂等键）
+    A->>N: pickFinalUsage(streamChunks, protocol)
+    N-->>A: 最后一个 usage 块（累计式取末值，不逐块相加）
+    A->>N: normalizeUsage(protocol, rawUsage)
+    N-->>A: NormalizedUsage{source:'api', total_tokens, 分项, raw_usage}
+    loop 每个 SSE chunk
+        A-->>M: onChunk({content, reasoning, done:false})
+        M-->>R: stream:chunk
+    end
+    A->>L: recordUsage({request_id, provider, model_id, category, normalized, is_final:true})
+    L->>L: usage_id = UUID(sha1(request_id)) → 幂等
+    L->>FS: append {op:'record', record}（单条 JSONL）
+    A-->>M: AIResult{content, requestIds:[request_id], usageEvents[].raw, promptTokens, completionTokens}
+    M->>D: addMessage({..., token_used: 0 /* 占位 */})
+    D-->>M: ChatMessage{id}
+    M->>L: bindMessageToUsage(requestIds, msg.id, {conversation_id, role_id})
+    L->>FS: append {op:'bind', request_id, message_ids:[id]}
+    L->>D: 回写 token_used = ledger.byMessage[id].tokens（保持旧字段兼容）
+    M-->>R: stream:done(aiMsg)
+    end
+
+    %% ---------- 2. 缺 usage：估算 / missing ----------
+    rect rgb(255, 248, 230)
+    Note over U,FS: 场景 B：流式无 usage 块（网关不支持 include_usage）
+    U->>R: 发送消息（同上，省略前置）
+    R->>P: chats:send
+    P->>M: ipcMain.handle
+    M->>A: streamAI(..., ctx)
+    A->>N: pickFinalUsage(chunks, protocol) → null
+    alt 有输入 messages 且有输出正文
+        A->>N: estimateUsage(messages, outputText)
+        N-->>A: {input_tokens, output_tokens, total_tokens, estimation_method:'cjk4-v1'}
+        A->>L: recordUsage({..., source:'estimated', estimation_method, usage_available:false})
+    else 无输出正文 / 无法估算
+        A->>L: recordUsage({..., source:'missing', total_tokens:null, usage_available:false})
+        Note right of L: total 必须留空，严禁补 0
+    end
+    L->>FS: append {op:'record'}
+    A-->>M: AIResult{usage_available:false, requestIds, usageEvents[].raw}
+    M->>D: addMessage
+    M->>L: bindMessageToUsage → append {op:'bind'}
+    end
+
+    %% ---------- 3. 内部调用（无 message） ----------
+    rect rgb(240, 235, 255)
+    Note over U,FS: 场景 C：内部调用（心情判定 / 导演选人 / 记忆提炼），没有消息 id
+    M->>A: queryAI(cfg, msgs, 200, signal, ctx{category:'emotion', role_id})
+    A->>N: normalizeUsage('openai', data.usage)
+    A->>L: recordUsage({..., message_id: undefined})
+    L->>FS: append {op:'record'}
+    Note right of L: 无 message 也要写；模型统计 calls +1，<br/>全局 tokens +N，角色归属按 role_id（缺失进 unattributed）
+    end
+
+    %% ---------- 4. 重试 / 中断 ----------
+    rect rgb(255, 240, 240)
+    Note over U,FS: 场景 D：中断与重试
+    U->>R: 点击「停止生成」
+    R->>P: chat:abortStream
+    P->>M: abortStreamsForChat(chatId)
+    M->>A: controller.abort()
+    A->>L: recordUsage({stream_interrupted:true, ... 已有 usage 则 api，否则 estimated/missing})
+    U->>R: 点击「重发」
+    R->>P: chats:send(重生成)
+    P->>M: ipcMain.handle
+    M->>A: queryAI(..., ctx{attempt:2, retry_of:<old request_id>})
+    A->>L: recordUsage({request_id:<new uuid>, retry_of, attempt:2})
+    Note right of L: 新 request_id 保证重试独立入账；retry_of 串联血缘
+    end
+
+    %% ---------- 5. 四视图统计对账 ----------
+    rect rgb(235, 255, 240)
+    Note over U,FS: 场景 E：统计页刷新（三套 IPC + 新增对账）
+    R->>P: refresh() 每 3s
+    P->>M: stats:tokens / stats:roles / stats:modelUsage / stats:usageSummary
+    M->>L: getSummary()
+    L->>L: 内存索引聚合（不重放 JSONL）
+    L-->>M: UsageSummary{global, byRole, byModel, archivedByModel, byMessage, bySource, unattributed, archived, internalCalls}
+    M->>M: 旧三个 IPC 从同一 summary 投影（stats:modelUsage = byModel ∪ archivedByModel）
+    M-->>P: {code:0, data, message:'ok'}
+    P-->>R: setGlobal / setStats / setModelStats / setUsageSummary
+    R->>R: UI 显示真实/估算/缺失标识 + 未归属桶；模型榜标注「含已归档会话」
+    Note right of R: 对账恒等式（active 视图）：<br/>ΣbyRole + unattributed = global<br/>ΣbyModel = global（不含归档）<br/>ΣbyMessage + 内部调用 = global
+    end
+
+    %% ---------- 6. 生命周期 ----------
+    rect rgb(250, 240, 245)
+    Note over U,FS: 场景 F：删除 / 编辑 / 导出导入
+    U->>R: 删除单条消息
+    R->>P: messages:deleteOnly(msgId)
+    P->>M: ipcMain.handle
+    M->>L: deleteByMessageIds([msgId]) → append {op:'delete', usage_ids}
+    M->>D: deleteMessageOnly(msgId)
+    Note right of L: 只 tombstone 精确关联的 usage；内部调用记录不动
+    U->>R: 删除整个聊天
+    R->>P: chats:delete(type, id)
+    P->>M: ipcMain.handle
+    M->>L: archiveConversation(id) → append {op:'archive'}
+    M->>D: deleteChat(type, id)
+    Note right of L: 方案1：归档记录进 archivedByModel，<br/>模型榜含归档历史并标注「含已归档会话」；<br/>全局/角色/逐消息统计减少，对账仍偏差 0
+    U->>R: 备份 / 恢复
+    R->>P: backup:export / backup:restore
+    P->>M: createBackup 压缩整个 dataDir（含 usage-ledger.jsonl）
+    M->>L: importRecords() 按 usage_id / request_id 幂等合并，重复导入不重复
+    end
+
+    %% ---------- 7. 历史迁移 ----------
+    rect rgb(240, 240, 240)
+    Note over U,FS: 场景 G：v3.0.37 → 新版本 启动迁移
+    M->>D: loadStore() 读旧 store.json
+    M->>L: migrateLegacyUsage(store, modelUsage)
+    L->>L: 每条 message.token_used>0 → source:'legacy' 记录<br/>modelUsage → legacy 聚合记录(raw_usage.legacy_calls)
+    L->>FS: append {op:'record'} × N + _migration-manifest.json
+    Note right of L: 回滚：按 manifest 里的 usage_ids 追加<br/>{op:'delete'}，再删 manifest
+    end

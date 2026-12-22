@@ -11,11 +11,11 @@ import { useI18n } from '../i18n/I18nContext';
 
 import { useTheme } from '../theme/ThemeContext';
 
-import type { ChatListItem, ChatMessage, ChatType, Role, SelfRole, UpdateStatus, WorldBook } from '../types';
+import type { ChatListItem, ChatMessage, ChatType, Role, SelfRole, UpdateStatus, UsageRecord, UsageSource, WorldBook } from '../types';
 // v3.0.30：微信式聊天时间显示统一纯函数（阈值集中、位置/视觉不变）
 import { chatTimeThresholdMs, computeDateSeparators, formatClock, formatDateSeparatorParts, shouldShowTime } from '../utils/chatTime';
-// v3.0.33：主界面 tokens 三态循环（纯函数；小窗保持现状不接入）
-import { formatTokenBar, nextTokenMode, type TokenDisplayMode } from '../utils/tokenFormat';
+// v3.0.33 三态循环 + v3.0.38 逐消息来源标识（纯函数；主窗与小窗同口径）
+import { formatTokenBar, formatUsageBadge, nextTokenMode, usageSourceLabel, type TokenDisplayMode } from '../utils/tokenFormat';
 // v3.0.27：生视频参数控件（主窗弹窗 + 图生视频共用）
 import VideoOptionsFields, { DEFAULT_VIDEO_OPTIONS, toVideoGenerateOptions, type VideoOptionsValue } from './VideoOptionsFields';
 
@@ -255,6 +255,9 @@ export const ChatWindow: React.FC<{
 
   // v3.0.33：tokens 显示单位（点击 token-bar 循环：精确 → K → M；仅内存态，不持久化）
   const [tokenDisplayMode, setTokenDisplayMode] = useState<TokenDisplayMode>('exact');
+  // v3.0.38：统一账本派生（byMessage 真源 + 逐消息 source），由 usage:list 提供来源标识
+  const [summaryByMessage, setSummaryByMessage] = useState<Record<number, number> | null>(null);
+  const [usageByMessage, setUsageByMessage] = useState<Record<number, { source: UsageSource; tokens: number }>>({});
 
   // 请求限速（QPS）预排队：超限时输入框保留文本、显示倒计时、可取消，倒计时结束自动发送
 
@@ -4345,7 +4348,10 @@ export const ChatWindow: React.FC<{
 
   const handleDeleteChat = async () => {
 
-    if (!(await api.showConfirm!(t('chats.confirmDelete')))) return;
+    // v3.0.38：删除聊天时账本转入独立归档，确认弹窗显式说明口径，避免隐性不一致
+    const confirmText = `${t('chats.confirmDelete')}\n\n${t('usage.deleteArchiveHint')}`;
+
+    if (!(await api.showConfirm!(confirmText))) return;
 
     await api.deleteChat(chatType, chatId);
 
@@ -4898,7 +4904,47 @@ export const ChatWindow: React.FC<{
 
 
 
-  const totalTokens = messages.reduce((s, m) => s + (m.token_used || 0), 0);
+  // v3.0.38：账本同源刷新（3s 轮询，承接 bind 事件落定后的来源/数值回填）
+  useEffect(() => {
+    if (!chatId) return;
+    let alive = true;
+    const refreshUsage = () => {
+      api.getUsageSummary().then((s) => {
+        if (!alive) return;
+        setSummaryByMessage(s?.byMessage || {});
+        setGlobalTokens(s?.global?.tokens ?? 0);
+      }).catch(() => {});
+      api.getUsageList({ conversation_id: chatId, includeArchived: true }).then((recs) => {
+        if (!alive) return;
+        const map: Record<number, { source: UsageSource; tokens: number }> = {};
+        for (const r of recs || []) {
+          if (r.message_id == null || !r.source) continue;
+          const prev = map[r.message_id];
+          // 工具多轮可能多条记录关联同一消息：优先保留非 missing 来源，token 累加
+          const source: UsageSource = prev && prev.source !== 'missing' ? prev.source : r.source;
+          const tokens = (prev?.tokens ?? 0) + (typeof r.total_tokens === 'number' ? r.total_tokens : 0);
+          map[r.message_id] = { source, tokens };
+        }
+        setUsageByMessage(map);
+      }).catch(() => {});
+    };
+    refreshUsage();
+    const id = setInterval(refreshUsage, 3000);
+    return () => { alive = false; clearInterval(id); };
+  }, [chatId]);
+
+  /** 从账本派生本条消息的 Token 来源信息；账本未就绪时返回 null，由气泡降级为旧 token_used 显示 */
+  const usageInfoFor = (m: ChatMessage): { source: UsageSource; tokens: number } | null => {
+    const rec = usageByMessage[m.id];
+    if (rec) return rec;
+    const tokens = summaryByMessage ? summaryByMessage[m.id] : undefined;
+    if (tokens !== undefined) return { source: 'api', tokens };
+    return null;
+  };
+
+  const totalTokens = summaryByMessage
+    ? messages.reduce((s, m) => s + (summaryByMessage[m.id] ?? 0), 0)
+    : messages.reduce((s, m) => s + (m.token_used || 0), 0);
 
   // v3.0.33：主动消息开关 hover 提示——全局关 / 本对话关 / NHPP / 经典 四态（小窗保持原样）
   const idleToggleTitle = appSettings?.idleEnabled === false
@@ -5767,7 +5813,15 @@ export const ChatWindow: React.FC<{
 
                     const msgs = await api.getMessages(chatType, chatId);
 
-                    const content = buildChatExport(msgs);
+                    // v3.0.38：导出时一并取账本明细，由 buildChatExport 按 message_id 精确关联到消息
+                    let usage: UsageRecord[] = [];
+                    try {
+                      usage = await api.getUsageList({ conversation_id: chatId, includeArchived: true });
+                    } catch {
+                      usage = [];
+                    }
+
+                    const content = buildChatExport(msgs, { usage });
 
                     const dest = await api.saveTextFile(content, `chat-${chatId}.json`);
 
@@ -6200,6 +6254,10 @@ export const ChatWindow: React.FC<{
                 //   流式占位气泡自带 replyKey 字段；落库后的真实消息靠 msgReplyKeyRef 反查。
                 //   不能用 streamId —— 它跨轮复用，会让本会话**所有历史 AI 气泡**一起显示状态条。
                 skillCall={resolveSkillCallForMessage(skillCalls, m as any, msgReplyKeyRef.current)}
+
+                // v3.0.38：账本来源标识（真实 / 估算 / 缺失 / 网关 / 历史），与主窗三态单位联动
+                usageInfo={usageInfoFor(m)}
+                tokenDisplayMode={tokenDisplayMode}
 
               />
 
@@ -7546,6 +7604,20 @@ export const ChatWindow: React.FC<{
 
 
 
+/** v3.0.38：逐消息来源徽标样式（主题变量驱动，14 套主题下 WCAG AA） */
+const USAGE_BADGE_STYLE: React.CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 4,
+  padding: '1px 6px',
+  borderRadius: 6,
+  fontSize: 11,
+  lineHeight: 1.5,
+  background: 'var(--color-panel-alt)',
+  border: '1px solid var(--color-border)',
+  color: 'var(--color-text-secondary)',
+};
+
 const MessageRow: React.FC<{
 
   msg: ChatMessage;
@@ -7651,13 +7723,17 @@ const MessageRow: React.FC<{
   // v3.0.1：聊天气泡下方「本轮已注入 Skill」状态（由父组件按本条消息的 replyKey 注入；无则 null）
   skillCall?: { status: 'calling' | 'done' | 'fading'; names: string[] } | null;
 
+  // v3.0.38：账本派生的逐消息来源与 Token 数（null 时安全降级为旧 token_used 显示）
+  usageInfo?: { source: UsageSource; tokens: number } | null;
+  tokenDisplayMode?: TokenDisplayMode;
+
 }> = ({
 
   msg, onImage, prevTimestamp, timeThresholdMs, avatarPath, userAvatarPath, showTts, ttsState, typing, streaming, hideReasoning, onSpeak, onReplayTts, onRegenerateTts, onReasoningCopied,
 
   onQuickMemory, onSaveImageMemory, onViewPrompt, onForward, onEdit, onRollback, onCopy, onTranslate, onMarkNode, onForkFromHere, onSelectCopy, onDeleteMsg, onAiAction, showAiActions, aiActionBusy, onToggleCollapse, allCollapsed, roleMood, searchResults, onOpenSearch,
 
-  pseudoOn, pseudoSpeed, pseudoKey, interruptedAnchorId, onResendInterrupted, skillCall,
+  pseudoOn, pseudoSpeed, pseudoKey, interruptedAnchorId, onResendInterrupted, skillCall, usageInfo, tokenDisplayMode,
 
 }) => {
 
@@ -8169,11 +8245,23 @@ const MessageRow: React.FC<{
 
           )}
 
-          {!isUser && msg.token_used > 0 && (
-
-            <span>{t('chat.tokensUsed', { n: msg.token_used })}</span>
-
-          )}
+          {!isUser && (usageInfo ? (
+            (() => {
+              const badge = formatUsageBadge(usageInfo.tokens, usageInfo.source, tokenDisplayMode || 'exact', t);
+              return (
+                <span
+                  className="usage-badge"
+                  data-usage-source={usageInfo.source}
+                  title={usageSourceLabel(usageInfo.source, t)}
+                  style={USAGE_BADGE_STYLE}
+                >
+                  {badge === '—' ? badge : t('chat.tokensUsed', { n: badge })}
+                </span>
+              );
+            })()
+          ) : (
+            msg.token_used > 0 && <span>{t('chat.tokensUsed', { n: msg.token_used })}</span>
+          ))}
 
           {/* v2.3.78：操作栏移至「消耗 N tokens」同一行的右侧（此前在气泡下方独占一行）。
               语音组 🔊 ⟳：每条 AI 消息都有；AI 操作组 ✍ ⟲ 💬：仅最后一条 AI 消息显示。

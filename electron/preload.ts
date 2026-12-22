@@ -32,6 +32,10 @@ import type {
   LegacyConversionReport,
   FontAsset,
   VideoGenerateOptions,
+  UsageSummary,
+  UsageRecord,
+  UsageRecordFilter,
+  ReconcileResult,
 } from '../src/types';
 import type { ImportCharacterResult } from '../src/utils/characterCard';
 
@@ -364,6 +368,10 @@ export interface NianyuAPI {
   getGlobalTokens: () => Promise<number>;
   getRoleStats: () => Promise<RoleStat[]>;
   getModelStats: () => Promise<{ modelId: string; name: string; tokens: number; calls: number }[]>;
+  // v3.0.38：统一账本四视图 / 明细 / 对账
+  getUsageSummary: () => Promise<UsageSummary>;
+  getUsageList: (filter?: UsageRecordFilter) => Promise<UsageRecord[]>;
+  reconcileUsage: () => Promise<ReconcileResult>;
 
   // v2.3.94 需求 11：陪伴时长。上报的是**增量**，主进程累加（主窗/小窗同 key 不互相覆盖）
   addCompanionMs: (key: string, deltaMs: number) => Promise<number>;
@@ -1112,6 +1120,9 @@ const api: NianyuAPI = {
   getGlobalTokens: () => ipcRenderer.invoke('stats:tokens'),
   getRoleStats: () => ipcRenderer.invoke('stats:roles'),
   getModelStats: () => ipcRenderer.invoke('stats:modelUsage'),
+  getUsageSummary: () => ipcRenderer.invoke('stats:usageSummary'),
+  getUsageList: (filter?: UsageRecordFilter) => ipcRenderer.invoke('usage:list', filter),
+  reconcileUsage: () => ipcRenderer.invoke('usage:reconcile'),
 
   // v2.3.94 需求 11：陪伴时长心跳（传增量，主进程累加并节流落盘）
   addCompanionMs: (key, deltaMs) => ipcRenderer.invoke('companion:add', { key, deltaMs }),

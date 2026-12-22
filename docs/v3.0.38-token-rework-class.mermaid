@@ -1,0 +1,272 @@
+classDiagram
+    %% ===================== 数据契约（src/types.ts） =====================
+    class UsageRecord {
+        +string usage_id
+        +string request_id
+        +string? retry_of
+        +number attempt
+        +string provider
+        +string model_id
+        +string model_name
+        +UsageCategory category
+        +string? conversation_id
+        +string? role_id
+        +number? message_id
+        +number? input_tokens
+        +number? output_tokens
+        +number? cached_input_tokens
+        +number? cache_creation_tokens
+        +number? reasoning_tokens
+        +number? total_tokens
+        +UsageSource source
+        +boolean usage_available
+        +string? estimation_method
+        +boolean is_final
+        +boolean stream_interrupted
+        +string timestamp
+        +Record~string,number~ raw_usage
+    }
+
+    class LedgerEvent {
+        +LedgerOp op
+        +string at
+        +UsageRecord? record
+        +string? request_id
+        +number[]? message_ids
+        +string? conversation_id
+        +string? role_id
+        +string[]? usage_ids
+    }
+
+    class UsageInput {
+        +string request_id
+        +string? retry_of
+        +number attempt
+        +string provider
+        +string model_id
+        +string model_name
+        +UsageCategory category
+        +string? conversation_id
+        +string? role_id
+        +NormalizedUsage? normalized
+        +string? estimation_method
+        +boolean stream_interrupted
+    }
+
+    class NormalizedUsage {
+        +UsageTokens tokens
+        +UsageSource source
+        +boolean available
+        +string? estimation_method
+        +Record~string,number~ raw_usage
+        +boolean? _derivedTotal
+        +boolean? total_derived
+    }
+
+    class UsageTokens {
+        +number? input_tokens
+        +number? output_tokens
+        +number? cached_input_tokens
+        +number? cache_creation_tokens
+        +number? reasoning_tokens
+        +number? total_tokens
+    }
+
+    class UsageSummary {
+        +GlobalAgg global
+        +UsageStatRow[] byRole
+        +UsageStatRow[] byModel
+        +UsageStatRow[] archivedByModel
+        +Map~number,number~ byMessage
+        +Map~UsageSource,GlobalAgg~ bySource
+        +GlobalAgg unattributed
+        +GlobalAgg archived
+        +GlobalAgg? internalCalls
+    }
+
+    class UsageStatRow {
+        +string id
+        +string name
+        +number tokens
+        +number calls
+    }
+
+    %% ===================== 账本内核（electron/usageLedger.ts） =====================
+    class UsageLedger {
+        -string ledgerPath
+        -Map~string,UsageRecord~ byRequest
+        -Map~string,UsageAgg~ byModel
+        -Map~string,UsageAgg~ byRole
+        -Map~number,UsageAgg~ byMessage
+        -Map~string,UsageAgg~ byConversation
+        -Map~UsageSource,UsageAgg~ bySource
+        -UsageRecord[] records
+        +constructor(ledgerPath: string)
+        +load(): void
+        +record(input: UsageInput): UsageRecord
+        +bindMessage(requestIds: string[], messageId: number, meta: object): void
+        +archiveConversation(conversationId: string): void
+        +deleteByMessageIds(messageIds: number[]): number
+        +deleteByUsageIds(usageIds: string[]): number
+        +getSummary(): UsageSummary
+        +exportRecords(filter: object): UsageRecord[]
+        +importRecords(records: UsageRecord[]): number
+        +flush(): void
+        -appendEvent(event: LedgerEvent): void
+        -replay(events: LedgerEvent[]): void
+    }
+
+    class UsageLedgerModule {
+        +getUsageLedger(): UsageLedger
+        +recordUsage(input: UsageInput): UsageRecord
+        +bindMessageToUsage(ids: string[], msgId: number, meta: object): void
+        +initUsageLedger(dataDir: string): void
+    }
+
+    %% ===================== 纯函数层 =====================
+    class UsageNormalizer {
+        +normalizeUsage(protocol: ProtocolFamily, raw: unknown, opts: object): NormalizedUsage
+        +pickFinalUsage(chunks: readonly unknown[], protocol: ProtocolFamily): unknown
+        +estimateUsage(messages: AIMessage[], outputText: string): UsageTokens
+        +toLegacyUsage(tokenUsed: number): UsageTokens
+    }
+
+    class UsageStats {
+        +buildSummary(records: readonly UsageRecord[], bindings: readonly LedgerEvent[]): UsageSummary
+        +reconcile(summary: UsageSummary): ReconcileResult
+    }
+
+    class ParamCompat {
+        +protocolOf(provider: string): ProtocolFamily
+    }
+
+    %% ===================== AI 采集层 =====================
+    class AIResult {
+        +string content
+        +string? reasoning
+        +number promptTokens
+        +number completionTokens
+        +ModelErrorInfo? error
+        +UsageEvent[]? usageEvents
+        +string[]? requestIds
+        +boolean? usage_available
+        +boolean? stream_interrupted
+    }
+
+    class UsageEvent {
+        +string requestId
+        +unknown raw
+        +string provider
+        +string modelId
+        +string? modelName
+        +string protocol
+    }
+
+    class StreamUsageShape {
+        +number promptTokens
+        +number completionTokens
+    }
+
+    class StreamChunk {
+        +string content
+        +string? reasoning
+        +boolean done
+        +StreamUsageShape? usage
+    }
+
+    class UsageContext {
+        +UsageCategory category
+        +string? conversation_id
+        +string? role_id
+        +number? attempt
+        +string? retry_of
+    }
+
+    class AIModule {
+        +queryAI(cfg, messages, maxTokens, signal?, ctx?): Promise~AIResult~
+        +streamAI(cfg, messages, maxTokens, onChunk, controller, ctx?): Promise~AIResult~
+        +aiCompleteRole(cfg, basicInfo, ctx?): Promise~string~
+        +testConnection(cfg, ctx?): Promise~object~
+        -commitUsageEvents(events: UsageEvent[], opts: object): CommitUsageResult
+    }
+
+    class OpenAILikeAdapter
+    class AnthropicAdapter
+    class GeminiAdapter
+
+    %% ===================== 主进程 / 渲染进程 =====================
+    class DataManager {
+        -Store store
+        +addMessage(msg: ChatMessage): ChatMessage
+        +deleteMessageOnly(id: number): object
+        +deleteChat(type: string, id: string): void
+        +rollbackMessages(type, id, from, withNodes, keepAnchor): object
+        +getMessages(type: string, id: string): ChatMessage[]
+        +getRoleStats(): RoleStat[]
+        +getModelStats(): UsageStatRow[]
+    }
+
+    class MainIPC {
+        +stats:tokens(): number
+        +stats:roles(): RoleStat[]
+        +stats:modelUsage(): UsageStatRow[]
+        +stats:usageSummary(): UsageSummary
+        +usage:list(filter: object): UsageRecord[]
+        +usage:reconcile(): ReconcileResult
+    }
+
+    class Migration {
+        +buildLegacyRecords(store: object, modelUsage: object): UsageRecord[]
+        +apply(dataDir: string, ledger: UsageLedger): MigrationManifest
+        +rollback(dataDir: string, ledger: UsageLedger): void
+    }
+
+    class StatsView {
+        +render(): void
+        -refresh(): void
+    }
+    class ChatWindow
+    class MiniChat
+    class IpcBridge {
+        +getGlobalTokens(): Promise~number~
+        +getRoleStats(): Promise~RoleStat[]~
+        +getModelStats(): Promise~UsageStatRow[]~
+        +getUsageSummary(): Promise~UsageSummary~
+    }
+
+    %% ===================== 关系 =====================
+    UsageRecord "1" --* "1" NormalizedUsage : 由…写入
+    UsageRecord "1" --* "1" UsageTokens : 分项快照
+    LedgerEvent "1" --* "1" UsageRecord : op=record 携带
+    UsageInput "1" --> "1" UsageRecord : recordUsage() 生成
+    NormalizedUsage "1" --* "1" UsageTokens
+
+    UsageLedgerModule --> UsageLedger : 单例持有
+    UsageLedger "1" *-- "0..*" LedgerEvent : 追加写 + 重放
+    UsageLedger "1" --> "1" UsageStats : getSummary() 委托纯函数
+    UsageStats "1" --> "0..*" UsageRecord : 只读聚合
+    UsageStats "1" --> "1" UsageSummary : 产出
+    UsageSummary "1" *-- "0..*" UsageStatRow
+
+    AIModule --> UsageNormalizer : 归一化/估算
+    AIModule --> UsageLedgerModule : recordUsage / bind
+    AIModule --> ParamCompat : protocolOf
+    AIModule <|-- OpenAILikeAdapter
+    AIModule <|-- AnthropicAdapter
+    AIModule <|-- GeminiAdapter
+    AIModule "1" --> "0..*" UsageContext : 由调用点注入
+    AIModule "1" --> "1" AIResult : 产出
+    AIModule "1" --> "0..*" StreamChunk : 流式产出
+    AIResult "1" --* "0..*" UsageEvent : 原始 usage 事件
+    UsageEvent "1" --> "1" NormalizedUsage : normalizeUsage 产出
+
+    MainIPC --> UsageLedgerModule : 所有统计唯一入口
+    MainIPC --> DataManager : 消息数/会话
+    DataManager --> UsageLedgerModule : 删除时 tombstone / archive
+    Migration --> UsageLedgerModule : 历史写入
+    Migration --> DataManager : 读旧 token_used/modelUsage
+
+    IpcBridge --> MainIPC : IPC
+    StatsView --> IpcBridge
+    ChatWindow --> IpcBridge
+    MiniChat --> IpcBridge

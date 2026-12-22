@@ -11,7 +11,7 @@
 //
 // 所有函数均为纯函数（仅做字段映射 + JSON 序列化），不触碰 IPC / DOM，便于单测与校验脚本断言。
 
-import type { Role, WorldBook, Rule, MemoryEntry, ChatMessage } from '../types';
+import type { Role, WorldBook, Rule, MemoryEntry, ChatMessage, UsageRecord } from '../types';
 
 /** 序列化为带 2 空格缩进的 JSON 文本（可读、可 diff）。 */
 function pretty(obj: unknown): string {
@@ -200,8 +200,19 @@ export function buildMemories(memories: MemoryEntry[]): string {
 
 // ===================== 聊天记录（SillyTavern 现代对话数组）=====================
 
-export function buildChatExport(messages: ChatMessage[], opts?: { selfName?: string }): string {
+export function buildChatExport(
+  messages: ChatMessage[],
+  opts?: { selfName?: string; usage?: readonly UsageRecord[] }
+): string {
   const selfName = opts?.selfName || '用户';
+  // v3.0.38：按 message_id 精确关联账本记录（工具多轮一条消息可对应多条 usage）。
+  const usageByMessage = new Map<number, UsageRecord[]>();
+  for (const rec of opts?.usage || []) {
+    if (typeof rec.message_id !== 'number') continue;
+    const list = usageByMessage.get(rec.message_id) || [];
+    list.push(rec);
+    usageByMessage.set(rec.message_id, list);
+  }
   const arr = (messages || []).map((m) => {
     let role: 'user' | 'assistant' | 'system';
     let name: string;
@@ -240,6 +251,18 @@ export function buildChatExport(messages: ChatMessage[], opts?: { selfName?: str
           from_auto: !!m.from_auto,
           interrupted: !!m.interrupted,
           search_results: m.search_results || [],
+          // v3.0.38：账本真源投影（缺失时为空数组，不伪造 token）。
+          usage: (usageByMessage.get(m.id) || []).map((u) => ({
+            usage_id: u.usage_id,
+            request_id: u.request_id,
+            source: u.source,
+            input_tokens: u.input_tokens ?? null,
+            output_tokens: u.output_tokens ?? null,
+            total_tokens: u.total_tokens ?? null,
+            estimation_method: u.estimation_method ?? null,
+            model_id: u.model_id,
+            timestamp: u.timestamp,
+          })),
         },
       },
     };

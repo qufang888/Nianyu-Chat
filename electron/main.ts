@@ -190,7 +190,11 @@ import type {
   DiaryEntry,
   DiaryCommentReply,
   VideoGenerateOptions,
+  UsageContext,
+  UsageRecordFilter,
 } from '../src/types';
+import { initUsageLedger, getUsageLedger, getUsageSummary, bindMessageToUsage } from './usageLedger';
+import { applyMigration } from './migrateUsage';
 import { normalizeRelation } from '../src/types';
 import { RELATION_TYPES, RELATION_LABELS } from '../src/types';
 import {
@@ -342,6 +346,17 @@ let miniWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
 const dm = getDataManager();
+// v3.0.38：统一 Token 账本在 DataManager 初始化后加载，确保首次记账前已重放 JSONL。
+initUsageLedger(dm.dataDirectory);
+// v3.0.38：历史 token 迁移（只追加账本记录，绝不改动 store.json）。冲突/异常一律暂停，不阻断启动。
+try {
+  const migration = applyMigration(dm.dataDirectory, getUsageLedger());
+  if (!migration.skipped && migration.count > 0) {
+    console.log('[usage] 历史 token 迁移完成', { added: migration.added, count: migration.count });
+  }
+} catch (e) {
+  console.error('[usage] 历史 token 迁移已暂停（未改动任何用户数据）', e);
+}
 // v3.0.18：日记独立集合（diary.json）由 secureStore 透明加解密，主进程持有唯一实例。
 const diaryStore = getDiaryStore();
 diaryStore.init(dm.dataDirectory);
@@ -1744,7 +1759,9 @@ async function judgeMood(role: Role, settings: AppSettings, recent: string): Pro
         { role: 'system', content: '你是判断角色心情的助手，严格按要求的 JSON 格式输出，不要输出任何多余内容。' },
         { role: 'user', content: prompt },
       ],
-      200
+      200,
+      undefined,
+      { category: 'emotion', role_id: role.id }
     );
     if (res.content.startsWith('（')) return null;
     const p = parseFirstJson(res.content);
@@ -1917,7 +1934,9 @@ async function judgeRelationship(role: Role, cfg: ModelConfig, userDesc: string,
         { role: 'system', content: '你是分析助手，严格只输出要求的 JSON，不要输出任何解释或多余内容。' },
         { role: 'user', content: prompt },
       ],
-      600
+      600,
+      undefined,
+      { category: 'relationship', role_id: role.id }
     );
     const parsed: any = parseFirstJson(res.content);
     if (!parsed || typeof parsed !== 'object') return undefined;
@@ -1974,7 +1993,9 @@ async function judgeAndPostMoments(
         { role: 'system', content: '你是朋友圈助手，严格只输出要求的 JSON，不要输出任何解释或多余内容。' },
         { role: 'user', content: prompt },
       ],
-      600
+      600,
+      undefined,
+      { category: 'other', role_id: role.id }
     );
     parsed = parseFirstJson(res.content);
   } catch {
@@ -2330,7 +2351,9 @@ async function judgeSceneImageLLM(
         { role: 'system', content: '你是场景判定助手，严格只输出要求的 JSON，不要任何解释。' },
         { role: 'user', content: prompt },
       ],
-      400
+      400,
+      undefined,
+      { category: 'tool', role_id: role.id }
     );
     const p: any = parseFirstJson(res.content);
     if (!p || typeof p !== 'object') return { should: false, prompt: '' };
@@ -2420,7 +2443,7 @@ async function abMomentGenerate(roleId: string): Promise<{ content: string; need
     const res = await queryAI(cfg, [
       { role: 'system', content: '你是生活叙事助手，严格只输出要求的 JSON，不要多余内容。' },
       { role: 'user', content: prompt },
-    ], 400);
+    ], 400, undefined, { category: 'proactive', role_id: roleId });
     const p = parseFirstJson(res.content);
     if (!p || p.worth === false || typeof p.content !== 'string' || !p.content.trim()) return null;
     const content = p.content.trim().slice(0, 120);
@@ -2483,7 +2506,7 @@ async function abEventJudge(chatType: string, chatId: string, roleId: string, re
     const res = await queryAI(cfg, [
       { role: 'system', content: '严格只输出 JSON，不要多余内容。' },
       { role: 'user', content: prompt },
-    ], 200);
+    ], 200, undefined, { category: 'proactive', conversation_id: chatId, role_id: roleId });
     const p = parseFirstJson(res.content);
     if (!p) return { decision: 'insufficient', reason: '判定输出解析失败' };
     const d = String(p.decision || '');
@@ -3561,11 +3584,13 @@ async function translateText(text: string, settings: AppSettings): Promise<strin
   const res = await queryAI(
     cfg,
     [
-      { role: 'system', content: 'You are a precise translator. Output only the translation.' },
-      { role: 'user', content: prompt },
-    ],
-    1024
-  );
+        { role: 'system', content: 'You are a precise translator. Output only the translation.' },
+        { role: 'user', content: prompt },
+      ],
+      1024,
+      undefined,
+      { category: 'tool' }
+    );
   return res.content || text;
 }
 
@@ -4061,7 +4086,11 @@ ${searchContext}`
     try {
       // 请求限速（QPS）：入队排队，按顺序放行（v2.3.46）；识图路由时单独标注（v2.3.51）
       await enqueueAndWait(cfg.id, cfg.qps, visionCfg ? '识图回复' : isGroup ? '群聊回复' : '聊天回复');
-      const res = await queryAI(cfg, messages, 1024, controller?.signal);
+      const res = await queryAI(cfg, messages, 1024, controller?.signal, {
+        category: isGroup ? 'group_chat' : 'chat',
+        conversation_id: p.chatId,
+        role_id: role.id,
+      });
       if (res.error) {
         // 模型回复错误：不进聊天框、不进记忆；用气泡通知用户（前端据此显示重发面板）
         notifyModelError(res.error, role.name);
@@ -4080,6 +4109,10 @@ ${searchContext}`
         timestamp: new Date().toISOString(),
         search_results: searchPages || undefined,
       });
+      // v3.0.38：精确关联本次 AI 请求（工具多轮批量 requestIds）到消息
+      if (res.requestIds?.length) {
+        bindMessageToUsage(res.requestIds, aiMsg.id, { conversation_id: p.chatId, role_id: role.id });
+      }
       sendStreamDone(streamId, aiMsg);
       void requestMoodJudge(p.chatType, p.chatId, role.id);
       void requestRelationshipAndMoments(p.chatType, p.chatId, role.id);
@@ -4361,6 +4394,7 @@ ${searchContext}`
     // 中断时保留已生成的部分内容并落库（DeepSeek 风格的「打断生成」）
     let full = '';
     let reasoningAcc = '';
+    let pendingRequestIds: string[] = []; // v3.0.38：本次 AI 请求的幂等键列表，供 finalizeRole 绑定消息
     // 被打断时给已输出内容追加省略号，未输出部分用「...」占位，避免气泡消失只剩头像名称
     const truncateMarker = '...';
     // tokens = 该次回复消耗的 prompt+completion（真实 usage 或估算）；此前流式落库恒 0，Token 统计失真
@@ -4384,6 +4418,9 @@ ${searchContext}`
         // v2.3.102 需求 1：仅因打断而落库时标记 interrupted；正常完成写 undefined（缺省 falsy）
         interrupted: interrupted ? true : undefined,
       });
+      if (pendingRequestIds.length > 0) {
+        bindMessageToUsage(pendingRequestIds, aiMsg.id, { conversation_id: p.chatId, role_id: role.id });
+      }
       sendStreamDone(streamId, aiMsg);
       if (!interrupted) void requestMoodJudge(p.chatType, p.chatId, role.id);
       if (!interrupted) void requestRelationshipAndMoments(p.chatType, p.chatId, role.id);
@@ -4393,8 +4430,14 @@ ${searchContext}`
       // 请求限速（QPS）：入队排队，按顺序放行（v2.3.46）；识图路由时单独标注（v2.3.51）
       await enqueueAndWait(cfg.id, cfg.qps, visionCfg ? '识图回复' : isGroup ? '群聊回复' : '聊天回复');
       // Anthropic 不支持流式，或能力探针判定该模型不支持流式 → 回退到非流式（一次性整段）
+      const usageCtx: UsageContext = {
+        category: isGroup ? 'group_chat' : 'chat',
+        conversation_id: p.chatId,
+        role_id: role.id,
+      };
       if (cfg.provider === 'anthropic' || cfg.provider === 'anthropic-compatible' || cfg.supportsStream === false) {
-        const res = await queryAI(cfg, messages, 1024);
+        const res = await queryAI(cfg, messages, 1024, undefined, usageCtx);
+        pendingRequestIds = res.requestIds || [];
         if (res.error) {
           // 模型回复错误：不进聊天框、不进记忆；用气泡通知用户
           notifyModelError(res.error, role.name);
@@ -4406,7 +4449,6 @@ ${searchContext}`
           return;
         }
         emitChunk(res.content, true, '', res.reasoning || '');
-        dm.recordModelUsage(cfg.id, cfg.name, res.promptTokens, res.completionTokens);
         finalizeRole(res.content, res.reasoning || '', false, res.promptTokens + res.completionTokens);
         return;
       }
@@ -4420,13 +4462,14 @@ ${searchContext}`
           if (chunk.reasoning) reasoningAcc += chunk.reasoning;
           emitChunk(chunk.content || '', chunk.done, '', chunk.reasoning || '');
         },
-        controller
+        controller,
+        usageCtx
       );
+      pendingRequestIds = res.requestIds || [];
       if (controller.signal.aborted) {
         finalizeRole(full || '', reasoningAcc || '', true, res.promptTokens + res.completionTokens);
         return;
       }
-      dm.recordModelUsage(cfg.id, cfg.name, res.promptTokens, res.completionTokens);
       finalizeRole(full || res.content || '', reasoningAcc || res.reasoning || '', false, res.promptTokens + res.completionTokens);
     } catch (e: any) {
       if (controller.signal.aborted) {
@@ -4515,7 +4558,9 @@ async function pickNextSpeaker(
           content: `候选成员：${pool.map((r) => r.name).join('、')}\n\n最近对话：\n${recent}\n\n最适合接话的成员是：`,
         },
       ],
-      24
+      24,
+      undefined,
+      { category: 'director' }
     );
     const text = (res.content || '').trim();
     const hit =
@@ -4612,10 +4657,13 @@ async function handleGroupContinue(
     let usedPrompt = 0;
     let usedCompletion = 0;
     let reasoning: string | undefined;
+    let pendingRequestIds: string[] = [];
+    const usageCtx: UsageContext = { category: 'group_chat', conversation_id: p.chatId, role_id: role.id };
       // Anthropic 不支持流式，或能力探针判定该模型不支持流式 → 回退到非流式
       if (cfg.provider === 'anthropic' || cfg.provider === 'anthropic-compatible' || cfg.supportsStream === false) {
         await enqueueAndWait(cfg.id, cfg.qps, '群聊续写');
-        const res = await queryAI(cfg, messages, 1024);
+        const res = await queryAI(cfg, messages, 1024, undefined, usageCtx);
+        pendingRequestIds = res.requestIds || [];
         if (res.error) {
           // 模型回复错误：不进聊天框、不进记忆；用气泡通知用户
           notifyModelError(res.error, role.name);
@@ -4638,15 +4686,16 @@ async function handleGroupContinue(
           if (chunk.content) full += chunk.content;
           emitChunk(chunk.content || '', chunk.done, '', chunk.reasoning || '');
         },
-        controller
+        controller,
+        usageCtx
       );
+      pendingRequestIds = res.requestIds || [];
       full = full || res.content;
       usedPrompt = res.promptTokens;
       usedCompletion = res.completionTokens;
       tokens = usedPrompt + usedCompletion;
       reasoning = res.reasoning;
     }
-    dm.recordModelUsage(cfg.id, cfg.name, usedPrompt, usedCompletion);
     const aiVisible = p.visibleToGroup !== false;
     const aiToMem = aiVisible && p.toMemory !== false;
     const aiMsg = dm.addMessage({
@@ -4665,6 +4714,9 @@ async function handleGroupContinue(
       // 自动接话/续聊产生的消息：记 from_auto，供悬浮球按「用户没正盯着该聊天就计入未读」处理
       from_auto: true,
     });
+    if (pendingRequestIds.length > 0) {
+      bindMessageToUsage(pendingRequestIds, aiMsg.id, { conversation_id: p.chatId, role_id: role.id });
+    }
     sendStreamDone(streamId, aiMsg);
     void requestMoodJudge('group', p.chatId, role.id);
     void requestRelationshipAndMoments('group', p.chatId, role.id);
@@ -4799,7 +4851,11 @@ async function handleProactive(p: {
   registerStream(p.chatId, controller);
   try {
     await enqueueAndWait(cfg.id, cfg.qps, '主动消息');
-    const res = await queryAI(cfg, messages, 1024);
+    const res = await queryAI(cfg, messages, 1024, undefined, {
+      category: isCharacter ? 'desktop_pet' : 'proactive',
+      conversation_id: p.chatId,
+      role_id: role.id,
+    });
     if (res.error) {
       if (isCharacter) {
         // 桌宠来源静默降级：不弹模型错误气泡、不写失败消息、不广播 failed 横幅，
@@ -4814,7 +4870,6 @@ async function handleProactive(p: {
       sendStreamChunk(streamId, { content: '', done: true, error: res.error.message, seq: 1, proactive: true });
       return { ok: false, roleId: role.id, roleName: role.name, error: res.error.message };
     }
-    dm.recordModelUsage(cfg.id, cfg.name, res.promptTokens, res.completionTokens);
     if (controller.signal.aborted) {
       if (isCharacter) sendCharacterSilentDone(streamId);
       return { ok: false, roleId: role.id, roleName: role.name };
@@ -4831,6 +4886,9 @@ async function handleProactive(p: {
       timestamp: new Date().toISOString(),
       from_proactive: true,
     } as any);
+    if (res.requestIds?.length) {
+      bindMessageToUsage(res.requestIds, aiMsg.id, { conversation_id: p.chatId, role_id: role.id });
+    }
     // silent=true：桌宠语句不弹后台通知卡片（不打扰）；消息本身仍经 stream:done 广播，
     // 主窗 / 小窗会把它加入绑定对话的消息列表，满足「语句在对话中可以看到」。
     sendStreamDone(streamId, aiMsg, isCharacter);
@@ -5091,7 +5149,9 @@ async function handleRandomEvent(p: {
       { role: 'system', content: '你是一个擅长即兴叙事与角色扮演的助手，严格按用户要求的 JSON 格式输出，不要输出 JSON 以外的任何内容。' },
       { role: 'user', content: prompt },
     ],
-    settings.eventMaxTokens ?? 700
+    settings.eventMaxTokens ?? 700,
+    undefined,
+    { category: 'other' }
   );
   if (res.content.startsWith('（')) {
     throw new Error(res.content);
@@ -5904,7 +5964,7 @@ async function doExtractMemories(chatType: string, chatId: string): Promise<numb
   // 消息总结游标已在函数上方（history 之后）判定；此处直接进入提炼。
   try {
     await enqueueAndWait(cfg.id, cfg.qps, '记忆提炼');
-    const res = await queryAI(cfg, [{ role: 'system', content: prompt }], 1500);
+    const res = await queryAI(cfg, [{ role: 'system', content: prompt }], 1500, undefined, { category: 'memory' });
     const lines = (res.content || '')
       .split('\n')
       .map((s) => s.trim())
@@ -6354,7 +6414,7 @@ async function callDiaryAI(role: Role, system: string, userPrompt: string, label
   const res = await queryAI(cfg, [
     { role: 'system', content: system },
     { role: 'user', content: userPrompt },
-  ], 800);
+  ], 800, undefined, { category: 'other', role_id: role.id });
   if (res.error) throw new Error(res.error.message || 'E_DIARY_AI_ERROR');
   return (res.content || '').trim();
 }
@@ -6615,7 +6675,7 @@ function registerIPC(): void {
     const cfg = picked ? effectiveModel(picked, settings) : getDefaultModelConfig(settings);
     if (!cfg) return '（请先在设置-模型管理中添加并启用一个模型配置）';
     await enqueueAndWait(cfg.id, cfg.qps, '角色卡补全');
-    return aiCompleteRole(cfg, basic);
+    return aiCompleteRole(cfg, basic, { category: 'other' });
   });
 
   // v3.0.31 多行为主动调度：判定日志 / 状态摘要（调试与设置页使用）
@@ -6685,7 +6745,9 @@ function registerIPC(): void {
         { role: 'system', content: sys },
         { role: 'user', content: p.text || '' },
       ],
-      AUTOCOMPLETE_MAX_TOKENS
+      AUTOCOMPLETE_MAX_TOKENS,
+      undefined,
+      { category: 'other' }
     );
     if (res.error) return { ok: false, error: res.error.message };
     rateMark(cfg.id);
@@ -6725,6 +6787,8 @@ function registerIPC(): void {
     // 群聊删除时一并移除群组记录，避免残留
     if (type === 'group') dm.deleteGroup(id);
     else dm.deleteChat(type, id);
+    // v3.0.38：账本软删（归档），模型调用历史保留；不物理删除账本记录。
+    if (id) getUsageLedger().archiveConversation(String(id));
   });
   // 复制聊天：1:1 复制消息与卡片，新卡片名加「副本」后缀
   ipcMain.handle('chats:copy', (_e, chatType: string, chatId: string) => dm.copyChat(chatType, chatId));
@@ -6769,7 +6833,9 @@ function registerIPC(): void {
             { role: 'system', content: '你是一个 AI 能力测试助手。请直接、完整地回答用户的问题，不要提及测试、对比、评分或任何角色设定。' },
             { role: 'user', content: question },
           ],
-          2048
+          2048,
+          undefined,
+          { category: 'comparison' }
         );
         if (res.error) {
           const r = { ...base, content: '', promptTokens: 0, completionTokens: 0, elapsedMs: Date.now() - t0, error: res.error.message };
@@ -6822,7 +6888,9 @@ function registerIPC(): void {
               },
               { role: 'user', content: `【${r.modelName}】\n${(r.content || '').slice(0, 1500)}` },
             ],
-            512
+            512,
+            undefined,
+            { category: 'comparison' }
           );
           if (res.error) {
             judgeError = res.error.message;
@@ -6944,9 +7012,11 @@ function registerIPC(): void {
       return { ok: false, moments: 0, error: String(err) };
     }
   });
-  ipcMain.handle('chats:clearMessages', (_e, chatType: string, chatId: string, withMemories: boolean) =>
-    dm.clearChatMessages(chatType, chatId, withMemories)
-  );
+  ipcMain.handle('chats:clearMessages', (_e, chatType: string, chatId: string, withMemories: boolean) => {
+    const result = dm.clearChatMessages(chatType, chatId, withMemories);
+    if (chatId) getUsageLedger().archiveConversation(chatId);
+    return result;
+  });
   // 窗口间同步：自动接话状态广播
   ipcMain.handle('chat:syncAutoChat', (_e, payload: { chatId: string; action: 'start' | 'stop' }) => {
     broadcast('chat:autoChatSync', payload);
@@ -7040,13 +7110,19 @@ function registerIPC(): void {
 
   // ---------- 消息删除 / 回滚（v2.3.63 移除「撤回」，新增「仅删消息」）----------
   // 「删除消息」：只删这一条消息，**不动**记忆 / 朋友圈 / 剧情节点（与旧的「撤回」语义相反）
-  ipcMain.handle('messages:deleteOnly', (_e, msgId: number) => dm.deleteMessageOnly(msgId));
+  ipcMain.handle('messages:deleteOnly', (_e, msgId: number) => {
+    const result = dm.deleteMessageOnly(msgId);
+    // v3.0.38：只 tombstone 精确关联的 usage，内部调用不动。
+    if (Number.isFinite(msgId)) getUsageLedger().deleteByMessageIds([msgId]);
+    return result;
+  });
   ipcMain.handle('messages:rollback', (_e, chatType: string, chatId: string, fromMsgId: number) => {
     // v2.3.41：回滚同时删除该时间点之后该聊天角色的全部记忆（含手动/自动/人工改过/纯手写）
     // 与朋友圈动态（不论点赞/收藏），并广播朋友圈刷新
     // v2.3.79：按用户要求，回滚**同时删除该时间点之后的剧情节点**（与「修改重发」保持一致）。
     // 此前只有 rollbackForEdit 会删节点，普通回滚不删，导致回滚后剧情节点仍指向已消失的消息。
     const res = dm.rollbackMessages(chatType, chatId, fromMsgId, true);
+    if (res.deletedMessageIds?.length) getUsageLedger().deleteByMessageIds(res.deletedMessageIds);
     if (res.deletedMoments > 0) broadcast('moments:changed', { chatId });
     // v2.3.80：删了剧情节点必须广播，让主窗/小窗的节点面板重拉列表。
     // 否则数据虽已删除，面板仍显示旧节点（要切换一次聊天才会正确）。
@@ -7062,6 +7138,7 @@ function registerIPC(): void {
   // 保留独立 IPC 仅为兼容既有 preload/renderer 调用方（两者行为现已完全一致）。
   ipcMain.handle('messages:rollbackForEdit', (_e, chatType: string, chatId: string, fromMsgId: number) => {
     const res = dm.rollbackMessages(chatType, chatId, fromMsgId, true);
+    if (res.deletedMessageIds?.length) getUsageLedger().deleteByMessageIds(res.deletedMessageIds);
     if (res.deletedMoments > 0) broadcast('moments:changed', { chatId });
     // v2.3.80：删了剧情节点必须广播，让主窗/小窗的节点面板重拉列表。
     // 否则数据虽已删除，面板仍显示旧节点（要切换一次聊天才会正确）。
@@ -7086,6 +7163,7 @@ function registerIPC(): void {
       abortStreamsForChat(p.chatId);
       // 3) 保留锚点，删其后全部内容（含记忆/朋友圈/剧情节点级联）
       const res = dm.rollbackMessages(p.chatType, p.chatId, p.fromUserMsgId, true, true);
+      if (res.deletedMessageIds?.length) getUsageLedger().deleteByMessageIds(res.deletedMessageIds);
       if (res.deletedMoments > 0) broadcast('moments:changed', { chatId: p.chatId });
       if (res.deletedNodes > 0) {
         broadcast('story:changed', { chatType: p.chatType, chatId: p.chatId, enabled: dm.getStoryEnabled(p.chatType, p.chatId) });
@@ -7134,6 +7212,7 @@ function registerIPC(): void {
       abortStreamsForChat(p.chatId);
       // withStoryNodes=true 保证连带清理该消息关联的剧情节点（项目硬约束：删消息必须连带删节点）
       const del = dm.rollbackMessages(p.chatType, p.chatId, last.id, true, false);
+      if (del.deletedMessageIds?.length) getUsageLedger().deleteByMessageIds(del.deletedMessageIds);
       if (del.deletedMoments > 0) broadcast('moments:changed', { chatId: p.chatId });
       if (del.deletedNodes > 0) {
         broadcast('story:changed', {
@@ -7181,7 +7260,11 @@ function registerIPC(): void {
     }
     try {
       await enqueueAndWait(cfg.id, cfg.qps, p.action === 'continue' ? '续写' : p.action === 'rewrite' ? '重写' : 'AI代写回复');
-      const res = await queryAI(cfg, messages, 1024);
+      const res = await queryAI(cfg, messages, 1024, undefined, {
+        category: p.chatType === 'group' ? 'group_chat' : 'chat',
+        conversation_id: p.chatId,
+        role_id: role.id,
+      });
       if (res.error) return { ok: false, error: res.error.message || '生成失败' };
       const content = (res.content || '').trim();
       if (!content) return { ok: false, error: '模型没有返回内容' };
@@ -7199,6 +7282,9 @@ function registerIPC(): void {
         timestamp: new Date().toISOString(),
         from_proactive: false,
       } as any);
+      if (res.requestIds?.length) {
+        bindMessageToUsage(res.requestIds, saved.id, { conversation_id: p.chatId, role_id: role.id });
+      }
       return { ok: true, content, message: saved };
     } catch (e: any) {
       return { ok: false, error: e?.message || String(e) };
@@ -7208,15 +7294,40 @@ function registerIPC(): void {
     dm.addMemory({ roleId: p.roleId, content: p.content, source: 'manual' })
   );
 
-  ipcMain.handle('stats:tokens', () => {
-    const rows = dm
-      .getChatList()
-      .map((c) => dm.getMessages(c.chat_type, c.chat_id))
-      .flat();
-    return rows.reduce((s, m) => s + (m.token_used || 0), 0);
+  // v3.0.38：三套统计统一由账本派生（唯一真源），旧 handler 签名/返回结构保持兼容。
+  ipcMain.handle('stats:tokens', () => getUsageSummary().global.tokens);
+  ipcMain.handle('stats:roles', () => {
+    const summary = getUsageSummary();
+    // 消息数仍沿用 dm 消息表以保持 RoleList/StatsView 旧语义；tokens 来自账本 byRole。
+    const legacyMessages = new Map(dm.getRoleStats().map((r) => [r.roleId, r.messages]));
+    return summary.byRole.map((r) => {
+      const role = dm.getRole(r.id);
+      return {
+        roleId: r.id,
+        roleName: role?.name || (r.id === r.name ? `已删除角色(${r.id})` : r.name),
+        tokens: r.tokens,
+        messages: legacyMessages.get(r.id) ?? 0,
+      };
+    }).sort((a, b) => b.tokens - a.tokens);
   });
-  ipcMain.handle('stats:roles', () => dm.getRoleStats());
-  ipcMain.handle('stats:modelUsage', () => dm.getModelStats());
+  const modelUsageProjection = () => {
+    const summary = getUsageSummary();
+    // P0 AC-12：模型榜保留归档历史 = active byModel + archivedByModel 合并（同 model_id 相加）。
+    const merged = new Map<string, { modelId: string; name: string; tokens: number; calls: number }>();
+    for (const r of [...summary.byModel, ...(summary.archivedByModel || [])]) {
+      const row = merged.get(r.id) ?? { modelId: r.id, name: r.name, tokens: 0, calls: 0 };
+      row.tokens += r.tokens;
+      row.calls += r.calls;
+      if (!row.name && r.name) row.name = r.name;
+      merged.set(r.id, row);
+    }
+    return Array.from(merged.values()).sort((a, b) => b.tokens - a.tokens);
+  };
+  ipcMain.handle('stats:modelUsage', modelUsageProjection);
+  ipcMain.handle('stats:models', modelUsageProjection); // 兼容别名
+  ipcMain.handle('stats:usageSummary', () => getUsageSummary());
+  ipcMain.handle('usage:list', (_e, filter?: UsageRecordFilter) => getUsageLedger().getRecords(filter));
+  ipcMain.handle('usage:reconcile', () => getUsageLedger().reconcile());
 
   // ===== v2.3.94 需求 11：陪伴时长 =====
   // 渲染进程只上报**增量**（心跳经过的毫秒），主进程是唯一累加点：
@@ -7396,7 +7507,7 @@ function registerIPC(): void {
     try {
       // v2.3.40 测试连接也遵守 QPS 限速：qps 取表单当前值（未保存草稿也生效），等待期间前端按钮保持「测试中」
       const waitMs = await gateByQps(draftRateKey(cfg || {}), cfg?.qps, '测试连接');
-      const res = await testConnection(cfg);
+      const res = await testConnection(cfg, { category: 'tool' });
       if (waitMs > 0 && res) res.message = `${waitNote(waitMs)} ${res.message || ''}`.trim();
       if (!res.ok) dm.logError('model', `模型连接测试失败：${res.message}`);
       return res;
@@ -7427,7 +7538,7 @@ function registerIPC(): void {
       if (!cfg) return { ok: false, message: '未找到模型配置', config: null };
       // v2.3.40 能力探测也遵守 QPS 限速：优先用表单当前填写的 qps（未保存修改也生效），回退已保存值
       const waitMs = await gateByQps(cfg.id, typeof qpsOverride === 'number' ? qpsOverride : cfg.qps, '能力探测');
-      const res = await detectCapabilities(cfg, opts);
+      const res = await detectCapabilities(cfg, opts, { category: 'tool' });
       applyDetectResult(cfg, res);
       dm.saveSettings({ models: settings.models });
       broadcast('settings:changed', {});
@@ -7453,7 +7564,7 @@ function registerIPC(): void {
       const probe = { ...draft, id: draft.id || '__draft__' } as ModelConfig;
       // v2.3.40 草稿探测也遵守 QPS 限速：qps 取表单当前填写值（未保存也生效）
       const waitMs = await gateByQps(draftRateKey(probe), draft.qps, '草稿能力探测');
-      const res = await detectCapabilities(probe, opts);
+      const res = await detectCapabilities(probe, opts, { category: 'tool' });
       applyDetectResult(probe, res);
       return {
         ok: res.ok,
@@ -7475,7 +7586,7 @@ function registerIPC(): void {
       for (const cfg of settings.models) {
         // v2.3.40 一键检测全部也遵守各模型自身的 QPS 限速（逐个等待，超限的模型其探测自动延后）
         const waitMs = await gateByQps(cfg.id, cfg.qps, '一键检测全部');
-        const res = await detectCapabilities(cfg, opts);
+        const res = await detectCapabilities(cfg, opts, { category: 'tool' });
         applyDetectResult(cfg, res);
         results.push({
           id: cfg.id,
@@ -7851,6 +7962,7 @@ function registerIPC(): void {
   ipcMain.handle('backup:restore', (_e, zipPath) => {
     restoreBackup(zipPath, dm.dataDirectory);
     dm.reloadAll();
+    getUsageLedger().load(); // v3.0.38：恢复后重放账本（usage-ledger.jsonl 随整包备份）
     app.relaunch();
     app.exit(0);
   });
@@ -7900,6 +8012,7 @@ function registerIPC(): void {
       try { if (fs.existsSync(converted.path)) fs.unlinkSync(converted.path); } catch { /* ignore */ }
     }
     dm.reloadAll();
+    getUsageLedger().load(); // v3.0.38：便携备份恢复后重放账本
     app.relaunch();
     app.exit(0);
     return { report };
@@ -7928,6 +8041,7 @@ function registerIPC(): void {
   ipcMain.handle('backup:restorePortable', (_e, backupPath: string, passphrase: string) => {
     restorePortableBackup(String(backupPath || ''), dm.dataDirectory, String(passphrase || ''));
     dm.reloadAll();
+    getUsageLedger().load(); // v3.0.38：便携备份恢复后重放账本
     abPruneOrphanRoleConfig(); // v3.0.32：导入后清理指向不存在角色的主动行为配置，避免数据污染
     app.relaunch();
     app.exit(0);

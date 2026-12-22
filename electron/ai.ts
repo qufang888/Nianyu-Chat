@@ -1,7 +1,10 @@
 import crypto from 'crypto';
-import type { ModelConfig, ProbeOptions } from '../src/types';
+import type { ModelConfig, ProbeOptions, UsageContext } from '../src/types';
 // 值导入：parseCustomHeaders 是主/渲染共用的纯函数（渲染层用于实时校验，必须与发送时规则一致）
 import { parseCustomHeaders } from '../src/types';
+import { protocolOf } from './paramCompat';
+import { estimateUsage, normalizeUsage, pickFinalUsage } from './usageNormalizer';
+import { newUsageRequestId, recordUsage } from './usageLedger';
 
 export interface ContentPart {
   type: 'text' | 'image_url';
@@ -139,12 +142,30 @@ function joinUrl(base: string, suffix: string): string {
   return `${b}${s}`;
 }
 
+/** 单次真实 HTTP 请求的原始 usage 采集事件（多轮工具调用每轮独立一条，绝不 += 合并）。 */
+export interface UsageEvent {
+  requestId: string;
+  raw: unknown;
+  provider: string;
+  modelId: string;
+  modelName?: string;
+  protocol: string;
+}
+
 export interface AIResult {
   content: string;
   reasoning?: string; // 思维链（推理模型的思考过程），不进入上下文与记忆
   promptTokens: number;
   completionTokens: number;
   error?: ModelErrorInfo; // 模型调用失败时携带结构化错误（不抛异常，由调用方决定如何处理）
+  /** v3.0.38：本次调用内每个真实 HTTP 请求的原始 usage 事件，供出口统一记账 */
+  usageEvents?: UsageEvent[];
+  /** v3.0.38：所有真实请求的幂等键，供主进程 bindMessageToUsage 精确关联 */
+  requestIds?: string[];
+  /** v3.0.38：是否至少一次请求拿到供应商真实 usage */
+  usage_available?: boolean;
+  /** v3.0.38：是否因 AbortSignal 中断 */
+  stream_interrupted?: boolean;
 }
 
 export interface StreamChunk {
@@ -243,19 +264,138 @@ function partialTagHold(s: string): number {
   return 0;
 }
 
+// ===== v3.0.38 统一采集出口（recordUsage 的唯一调用点）=====
+function modelIdOf(cfg: { id?: string; model?: string }): string {
+  return cfg.id || cfg.model || 'legacy:unknown';
+}
+
+function makeUsageEvent(cfg: { provider?: string; id?: string; model?: string; name?: string }, requestId: string): UsageEvent {
+  const provider = cfg.provider || 'unknown';
+  return {
+    requestId,
+    raw: null,
+    provider,
+    modelId: modelIdOf(cfg),
+    modelName: cfg.name || cfg.model || 'legacy:unknown',
+    protocol: protocolOf(provider),
+  };
+}
+
+interface CommitUsageOptions {
+  cfg: { provider?: string; id?: string; model?: string; name?: string };
+  messages: readonly AIMessage[];
+  ctx: UsageContext;
+  outputText: string;
+  streamInterrupted?: boolean;
+  isFinal?: boolean;
+}
+
+interface CommitUsageResult {
+  requestIds: string[];
+  usage_available: boolean;
+  stream_interrupted: boolean;
+  promptTokens: number;
+  completionTokens: number;
+}
+
+/**
+ * 出口统一记账：每个真实 HTTP 请求一个 UsageEvent，归一化后写账本。
+ * - raw 有效 → source=api / gateway_total；
+ * - raw 缺失但有输出文本 → source=estimated + estimation_method='cjk4-v1'；
+ * - raw 缺失且无文本（纯错误/noApiKey/空响应）→ normalized=null → source=missing，total_tokens 留空，绝不填 0。
+ * 记账异常绝不阻断 AI 主链路。
+ */
+function commitUsageEvents(usageEvents: readonly UsageEvent[], opts: CommitUsageOptions): CommitUsageResult {
+  const events: readonly UsageEvent[] = usageEvents.length > 0
+    ? usageEvents
+    : [makeUsageEvent(opts.cfg, newUsageRequestId())];
+  const requestIds: string[] = [];
+  let usageAvailable = false;
+  let promptTokens = 0;
+  let completionTokens = 0;
+  const ctx = opts.ctx || { category: 'other' };
+  const interrupted = Boolean(opts.streamInterrupted);
+  for (const ev of events) {
+    if (!ev || !ev.requestId) continue;
+    requestIds.push(ev.requestId);
+    let normalized = normalizeUsage(ev.protocol, ev.raw);
+    let estimationMethod: string | undefined;
+    if (!normalized.available && opts.outputText && opts.outputText.trim()) {
+      const est = estimateUsage(opts.messages, opts.outputText);
+      normalized = {
+        source: 'estimated',
+        available: false,
+        tokens: est.tokens,
+        estimation_method: est.estimation_method,
+        raw_usage: normalized.raw_usage,
+      };
+      estimationMethod = est.estimation_method;
+    }
+    if (normalized.available) usageAvailable = true;
+    promptTokens += normalized.tokens.input_tokens ?? 0;
+    completionTokens += normalized.tokens.output_tokens ?? 0;
+    try {
+      recordUsage({
+        request_id: ev.requestId,
+        provider: ev.provider,
+        model_id: ev.modelId,
+        model_name: ev.modelName || ev.modelId,
+        category: ctx.category || 'other',
+        conversation_id: ctx.conversation_id,
+        role_id: ctx.role_id,
+        retry_of: ctx.retry_of,
+        attempt: ctx.attempt,
+        normalized: normalized.source === 'missing' ? null : normalized,
+        estimation_method: estimationMethod,
+        stream_interrupted: interrupted,
+        is_final: opts.isFinal ?? true,
+      });
+    } catch (e) {
+      console.warn('[ai.usage] 记账失败', e);
+    }
+  }
+  return { requestIds, usage_available: usageAvailable, stream_interrupted: interrupted, promptTokens, completionTokens };
+}
+
+/** 生图/生视频/TTS/ASR 无 token 语义：按设计 1.4 记 category='tool', source='missing'。 */
+function recordMissingMediaCall(model: string, ctx?: UsageContext): void {
+  try {
+    const ev: UsageEvent = { ...makeUsageEvent({ provider: 'media', model }, newUsageRequestId()), raw: null };
+    commitUsageEvents([ev], {
+      cfg: { provider: 'media', model, name: model },
+      messages: [],
+      ctx: ctx || { category: 'tool' },
+      outputText: '',
+    });
+  } catch (e) {
+    console.warn('[ai.usage] 媒体调用记账失败', e);
+  }
+}
+
 // 按模型配置调用 API；Anthropic 走独立 Messages 接口
 export async function queryAI(
   cfg: ModelConfig,
   messages: AIMessage[],
   maxTokens = 1024,
-  parentSignal?: AbortSignal
+  parentSignal?: AbortSignal,
+  ctx?: UsageContext
 ): Promise<AIResult> {
+  const usageContext: UsageContext = ctx || { category: 'other' };
+  const usageEvents: UsageEvent[] = [];
   if (!cfg.apiKey && cfg.provider !== 'openai-compatible' && cfg.provider !== 'local') {
+    usageEvents.push(makeUsageEvent(cfg, newUsageRequestId()));
+    const committed = commitUsageEvents(usageEvents, {
+      cfg, messages, ctx: usageContext, outputText: '',
+    });
     return {
       content: '',
       promptTokens: 0,
       completionTokens: 0,
       error: { code: 'noApiKey', message: `模型「${cfg.name}」未配置 API Key，请在设置-模型管理中填写` },
+      usageEvents,
+      requestIds: committed.requestIds,
+      usage_available: false,
+      stream_interrupted: false,
     };
   }
 
@@ -268,20 +408,42 @@ export async function queryAI(
   }
 
   try {
+    let result: AIResult;
     if (isAnthropicLike(cfg.provider)) {
-      return await queryAnthropic(cfg, messages, maxTokens, controller);
+      result = await queryAnthropic(cfg, messages, maxTokens, controller, usageEvents);
+    } else if (cfg.provider === 'gemini') {
+      result = await queryGemini(cfg, messages, maxTokens, controller, usageEvents);
+    } else {
+      result = await queryOpenAILike(cfg, messages, maxTokens, controller, usageEvents);
     }
-    if (cfg.provider === 'gemini') {
-      return await queryGemini(cfg, messages, maxTokens, controller);
-    }
-    return await queryOpenAILike(cfg, messages, maxTokens, controller);
+    const committed = commitUsageEvents(usageEvents, {
+      cfg, messages, ctx: usageContext, outputText: `${result.content}${result.reasoning || ''}`,
+      streamInterrupted: controller.signal.aborted,
+    });
+    return {
+      ...result,
+      promptTokens: committed.promptTokens,
+      completionTokens: committed.completionTokens,
+      usageEvents,
+      requestIds: committed.requestIds,
+      usage_available: committed.usage_available,
+      stream_interrupted: committed.stream_interrupted,
+    };
   } catch (e: any) {
+    const committed = commitUsageEvents(usageEvents, {
+      cfg, messages, ctx: usageContext, outputText: '',
+      streamInterrupted: controller.signal.aborted,
+    });
     if (e instanceof ModelApiError) {
       return {
         content: '',
         promptTokens: 0,
         completionTokens: 0,
         error: { status: e.status, code: e.code, message: e.message, detail: e.detail },
+        usageEvents,
+        requestIds: committed.requestIds,
+        usage_available: false,
+        stream_interrupted: committed.stream_interrupted,
       };
     }
     const message = `请求异常：${e?.message || String(e)}`;
@@ -290,6 +452,10 @@ export async function queryAI(
       promptTokens: 0,
       completionTokens: 0,
       error: { code: 'exception', message, detail: e?.stack },
+      usageEvents,
+      requestIds: committed.requestIds,
+      usage_available: false,
+      stream_interrupted: committed.stream_interrupted,
     };
   } finally {
     clearTimeout(timer);
@@ -395,8 +561,11 @@ async function queryGemini(
   cfg: ModelConfig,
   messages: AIMessage[],
   maxTokens: number,
-  controller: AbortController
+  controller: AbortController,
+  usageEvents: UsageEvent[]
 ): Promise<AIResult> {
+  const ev = makeUsageEvent(cfg, newUsageRequestId());
+  usageEvents.push(ev); // 先占位：即使 fetch 抛错/中断也有唯一 request_id 落账
   const resp = await fetch(geminiEndpoint(cfg, 'generateContent'), {
     method: 'POST',
     headers: geminiHeaders(cfg),
@@ -408,6 +577,7 @@ async function queryGemini(
     throw new ModelApiError(resp.status, `Gemini 请求失败 ${resp.status}: ${errText.slice(0, 300)}`, errText.slice(0, 2000));
   }
   const data = (await resp.json()) as any;
+  ev.raw = data?.usageMetadata ?? null;
   const { text, finishReason, usage } = parseGeminiCandidate(data);
   const promptTokens = Number(usage.promptTokenCount) || 0;
   const completionTokens = Number(usage.candidatesTokenCount) || 0;
@@ -429,8 +599,12 @@ async function streamGemini(
   messages: AIMessage[],
   maxTokens: number,
   onChunk: (chunk: StreamChunk) => void,
-  controller: AbortController
+  controller: AbortController,
+  usageEvents: UsageEvent[]
 ): Promise<AIResult> {
+  const ev = makeUsageEvent(cfg, newUsageRequestId());
+  usageEvents.push(ev);
+  const usageChunks: unknown[] = [];
   const resp = await fetch(geminiEndpoint(cfg, 'streamGenerateContent', true), {
     method: 'POST',
     headers: geminiHeaders(cfg),
@@ -482,6 +656,9 @@ async function streamGemini(
           if (usage) {
             promptTokens = Number(usage.promptTokenCount) || promptTokens;
             completionTokens = Number(usage.candidatesTokenCount) || completionTokens;
+            usageChunks.push(json.usageMetadata);
+            // 每收到累计 usage 即更新，流被中断时仍可落真实末值。
+            ev.raw = pickFinalUsage(usageChunks, 'gemini');
           }
         } catch {
           // 忽略无法解析的行
@@ -504,7 +681,8 @@ async function queryOpenAILike(
   cfg: ModelConfig,
   messages: AIMessage[],
   maxTokens: number,
-  controller: AbortController
+  controller: AbortController,
+  usageEvents: UsageEvent[]
 ): Promise<AIResult> {
   const h: Record<string, string> = { 'Content-Type': 'application/json' };
   if (cfg.apiKey) h['Authorization'] = `Bearer ${cfg.apiKey}`;
@@ -549,6 +727,9 @@ async function queryOpenAILike(
     applyDeepThink(bodyObj, cfg);
     applyCustomParams(bodyObj, cfg);
     if (allTools.length > 0) bodyObj.tools = allTools; // MCP + 插件受控 HTTP 工具（多轮 tool_calls）
+    // 每轮 HTTP 请求独立 request_id 与独立账目（工具多轮绝不 += 合并成一个假请求）
+    const ev = makeUsageEvent(cfg, newUsageRequestId());
+    usageEvents.push(ev);
     const resp = await fetch(joinUrl(cfg.baseUrl, '/chat/completions'), {
       method: 'POST',
       headers: h,
@@ -560,6 +741,7 @@ async function queryOpenAILike(
       throw new ModelApiError(resp.status, `API 请求失败 ${resp.status}: ${errText.slice(0, 300)}`, errText.slice(0, 2000));
     }
     const data = (await resp.json()) as any;
+    ev.raw = data?.usage ?? null;
     const msg = data?.choices?.[0]?.message ?? {};
     const usage = data?.usage ?? {};
     promptTokens += Number(usage.prompt_tokens) || 0;
@@ -608,133 +790,162 @@ export async function streamAI(
   messages: AIMessage[],
   maxTokens: number,
   onChunk: (chunk: StreamChunk) => void,
-  controller: AbortController
+  controller: AbortController,
+  ctx?: UsageContext
 ): Promise<AIResult> {
-  // Gemini 原生接口：独立 SSE 适配器（v2.3.44）
-  if (cfg.provider === 'gemini') {
-    return await streamGemini(cfg, messages, maxTokens, onChunk, controller);
-  }
-  const h: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (cfg.apiKey) h['Authorization'] = `Bearer ${cfg.apiKey}`;
-  // 自定义请求头覆盖（优先级最高，可覆盖 Authorization）
-  applyCustomHeaders(h, cfg);
-  const resp = await fetch(joinUrl(cfg.baseUrl, '/chat/completions'), {
-    method: 'POST',
-    headers: h,
-    body: JSON.stringify((() => {
-      const b: Record<string, any> = {
-        model: cfg.model,
-        messages,
-        max_tokens: cfg.maxTokens ?? maxTokens,
-        stream: true,
-        // 请求服务端在流式末尾返回真实 usage（OpenAI/DeepSeek/vLLM 支持；不支持的服务端会忽略该字段）
-        stream_options: { include_usage: true },
-      };
-      // 采样参数统一写入
-      applySamplingParams(b, cfg);
-      applyDeepThink(b, cfg);
-      applyCustomParams(b, cfg);
-      return b;
-    })()),
-    signal: controller.signal,
+  const usageContext: UsageContext = ctx || { category: 'other' };
+  const usageEvents: UsageEvent[] = [];
+  let rawFull = ''; // 原始正文累积（可能含 <think> 标签；中断时用于估算）
+  const commit = (outputText: string) => commitUsageEvents(usageEvents, {
+    cfg, messages, ctx: usageContext, outputText,
+    streamInterrupted: controller.signal.aborted, isFinal: true,
   });
-  if (!resp.ok) {
-    const errText = await resp.text();
-    throw new ModelApiError(resp.status, `API 请求失败 ${resp.status}: ${errText.slice(0, 300)}`, errText.slice(0, 2000));
-  }
-
-  let rawFull = ''; // 原始正文累积（可能含 <think> 标签）
-  let sentContent = ''; // 已下发的净正文
-  let sentThink = ''; // 已下发的 <think> 内思维链
-  let fieldReasoning = ''; // 来自 delta.reasoning_content 字段的思维链
-  let promptTokens = 0;
-  let completionTokens = 0;
-
-  // 把累积正文按 <think> 标签拆分为「净正文 + 思维链」，并只下发与上一次相比的「新增差量」，
-  // 这样每次流式回调只推送增量，不会重复推送已发过的内容。
-  const flushParsed = (final: boolean) => {
-    const hold = final ? 0 : partialTagHold(rawFull);
-    const parseable = hold ? rawFull.slice(0, rawFull.length - hold) : rawFull;
-    const { content, reasoning } = splitThink(parseable);
-    const cDelta = content.length > sentContent.length ? content.slice(sentContent.length) : '';
-    const rDelta = reasoning.length > sentThink.length ? reasoning.slice(sentThink.length) : '';
-    if (cDelta.length > 0) sentContent = content;
-    if (rDelta.length > 0) sentThink = reasoning;
-    if (cDelta || rDelta) {
-      onChunk({ content: cDelta, reasoning: rDelta || undefined, done: false });
+  try {
+    // Gemini 原生接口：独立 SSE 适配器（v2.3.44）
+    if (cfg.provider === 'gemini') {
+      const r = await streamGemini(cfg, messages, maxTokens, onChunk, controller, usageEvents);
+      rawFull = `${r.content}${r.reasoning || ''}`;
+      const committed = commit(rawFull);
+      return {
+        ...r,
+        promptTokens: committed.promptTokens,
+        completionTokens: committed.completionTokens,
+        usageEvents,
+        requestIds: committed.requestIds,
+        usage_available: committed.usage_available,
+        stream_interrupted: committed.stream_interrupted,
+      };
     }
-  };
+    const h: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (cfg.apiKey) h['Authorization'] = `Bearer ${cfg.apiKey}`;
+    // 自定义请求头覆盖（优先级最高，可覆盖 Authorization）
+    applyCustomHeaders(h, cfg);
+    const ev = makeUsageEvent(cfg, newUsageRequestId());
+    usageEvents.push(ev);
+    const usageChunks: unknown[] = [];
+    const resp = await fetch(joinUrl(cfg.baseUrl, '/chat/completions'), {
+      method: 'POST',
+      headers: h,
+      body: JSON.stringify((() => {
+        const b: Record<string, any> = {
+          model: cfg.model,
+          messages,
+          max_tokens: cfg.maxTokens ?? maxTokens,
+          stream: true,
+          // 请求服务端在流式末尾返回真实 usage（OpenAI/DeepSeek/vLLM 支持；不支持的服务端会忽略该字段）
+          stream_options: { include_usage: true },
+        };
+        // 采样参数统一写入
+        applySamplingParams(b, cfg);
+        applyDeepThink(b, cfg);
+        applyCustomParams(b, cfg);
+        return b;
+      })()),
+      signal: controller.signal,
+    });
+    if (!resp.ok) {
+      const errText = await resp.text();
+      throw new ModelApiError(resp.status, `API 请求失败 ${resp.status}: ${errText.slice(0, 300)}`, errText.slice(0, 2000));
+    }
 
-  if (resp.body) {
-    const reader = resp.body.getReader();
-    const decoder = new TextDecoder('utf-8');
-    let buffer = '';
-    // eslint-disable-next-line no-constant-condition
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() || '';
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed.startsWith('data:')) continue;
-        const data = trimmed.slice(5).trim();
-        if (data === '[DONE]') continue;
-        try {
-          const json = JSON.parse(data);
-          const d = json?.choices?.[0]?.delta ?? {};
-          // 思维链：模型无关抽取（任意厂牌字段，命中即增量下发）
-          const rDelta: string = extractReasoning(d);
-          if (rDelta) {
-            fieldReasoning += rDelta;
-            onChunk({ content: '', reasoning: rDelta, done: false });
+    let sentContent = ''; // 已下发的净正文
+    let sentThink = ''; // 已下发的 <think> 内思维链
+    let fieldReasoning = ''; // 来自 delta.reasoning_content 字段的思维链
+    let promptTokens = 0;
+    let completionTokens = 0;
+
+    // 把累积正文按 <think> 标签拆分为「净正文 + 思维链」，并只下发与上一次相比的「新增差量」，
+    // 这样每次流式回调只推送增量，不会重复推送已发过的内容。
+    const flushParsed = (final: boolean) => {
+      const hold = final ? 0 : partialTagHold(rawFull);
+      const parseable = hold ? rawFull.slice(0, rawFull.length - hold) : rawFull;
+      const { content, reasoning } = splitThink(parseable);
+      const cDelta = content.length > sentContent.length ? content.slice(sentContent.length) : '';
+      const rDelta = reasoning.length > sentThink.length ? reasoning.slice(sentThink.length) : '';
+      if (cDelta.length > 0) sentContent = content;
+      if (rDelta.length > 0) sentThink = reasoning;
+      if (cDelta || rDelta) {
+        onChunk({ content: cDelta, reasoning: rDelta || undefined, done: false });
+      }
+    };
+
+    if (resp.body) {
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+      // eslint-disable-next-line no-constant-condition
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith('data:')) continue;
+          const data = trimmed.slice(5).trim();
+          if (data === '[DONE]') continue;
+          try {
+            const json = JSON.parse(data);
+            const d = json?.choices?.[0]?.delta ?? {};
+            // 思维链：模型无关抽取（任意厂牌字段，命中即增量下发）
+            const rDelta: string = extractReasoning(d);
+            if (rDelta) {
+              fieldReasoning += rDelta;
+              onChunk({ content: '', reasoning: rDelta, done: false });
+            }
+            const delta = d?.content || '';
+            if (delta) {
+              rawFull += delta;
+              flushParsed(false);
+            }
+            const usage = json?.usage;
+            if (usage) {
+              promptTokens = Number(usage.prompt_tokens) || promptTokens;
+              completionTokens = Number(usage.completion_tokens) || completionTokens;
+              usageChunks.push(usage);
+              // 累计式只取末块：每收到 usage 即更新 ev.raw，中断时仍落已收到的真实末值。
+              ev.raw = pickFinalUsage(usageChunks, 'openai');
+            }
+          } catch {
+            // ignore malformed lines
           }
-          const delta = d?.content || '';
-          if (delta) {
-            rawFull += delta;
-            flushParsed(false);
-          }
-          const usage = json?.usage;
-          if (usage) {
-            promptTokens = Number(usage.prompt_tokens) || promptTokens;
-            completionTokens = Number(usage.completion_tokens) || completionTokens;
-          }
-        } catch {
-          // ignore malformed lines
         }
       }
     }
-  }
 
-  flushParsed(true); // 冲刷可能被按住的尾部字符
-  onChunk({ content: '', done: true });
-  const finalSplit = splitThink(rawFull);
-  let reasoning = fieldReasoning;
-  if (finalSplit.reasoning) {
-    reasoning = reasoning ? `${reasoning}\n${finalSplit.reasoning}` : finalSplit.reasoning;
+    flushParsed(true); // 冲刷可能被按住的尾部字符
+    onChunk({ content: '', done: true });
+    const finalSplit = splitThink(rawFull);
+    let reasoning = fieldReasoning;
+    if (finalSplit.reasoning) {
+      reasoning = reasoning ? `${reasoning}\n${finalSplit.reasoning}` : finalSplit.reasoning;
+    }
+    // v3.0.38：删除旧 /2 伪装兜底；缺 usage 统一由 commitUsageEvents 走 estimated / missing。
+    const committed = commit(`${finalSplit.content}${reasoning}`);
+    return {
+      content: finalSplit.content,
+      reasoning: reasoning || undefined,
+      promptTokens: committed.promptTokens,
+      completionTokens: committed.completionTokens,
+      usageEvents,
+      requestIds: committed.requestIds,
+      usage_available: committed.usage_available,
+      stream_interrupted: committed.stream_interrupted,
+    };
+  } catch (e) {
+    // 中断/异常仍落一条账目（已有 usage 用真实值，否则 estimated/missing + stream_interrupted）
+    commit(rawFull);
+    throw e;
   }
-  // usage 兜底估算（约 2 字符 ≈ 1 token）：部分服务端流式不返回 usage。
-  // 若不补齐，promptTokens 恒为 0、消息 token_used 落库恒 0，导致 Token 统计严重失真。
-  if (!promptTokens) {
-    promptTokens = Math.max(1, Math.ceil(JSON.stringify(messages).length / 2));
-  }
-  if (!completionTokens && finalSplit.content) {
-    completionTokens = Math.max(1, Math.ceil(finalSplit.content.length / 2));
-  }
-  return {
-    content: finalSplit.content,
-    reasoning: reasoning || undefined,
-    promptTokens,
-    completionTokens,
-  };
 }
 
 async function queryAnthropic(
   cfg: ModelConfig,
   messages: AIMessage[],
   maxTokens: number,
-  controller: AbortController
+  controller: AbortController,
+  usageEvents: UsageEvent[]
 ): Promise<AIResult> {
   const system = messages.find((m) => m.role === 'system')?.content || '';
   const turns = messages
@@ -747,6 +958,8 @@ async function queryAnthropic(
     'anthropic-version': '2023-06-01',
   };
   applyCustomHeaders(ah, cfg);
+  const ev = makeUsageEvent(cfg, newUsageRequestId());
+  usageEvents.push(ev);
   const resp = await fetch(`${cfg.baseUrl}/messages`, {
     method: 'POST',
     headers: ah,
@@ -772,6 +985,7 @@ async function queryAnthropic(
     throw new ModelApiError(resp.status, `Anthropic 请求失败 ${resp.status}: ${errText.slice(0, 300)}`, errText.slice(0, 2000));
   }
   const data = (await resp.json()) as any;
+  ev.raw = data?.usage ?? null;
   const blocks: any[] = Array.isArray(data?.content) ? data.content : [];
   const content = blocks
     .filter((b) => b?.type === 'text')
@@ -874,7 +1088,8 @@ function normalizeProbeReply(text: string): string {
 
 // 手动测试连接：用极小请求验证模型是否可用
 export async function testConnection(
-  cfg: ModelConfig
+  cfg: ModelConfig,
+  ctx?: UsageContext
 ): Promise<{ ok: boolean; message: string }> {
   if (!cfg.model) return { ok: false, message: '未选择或填写模型名称' };
   try {
@@ -884,7 +1099,9 @@ export async function testConnection(
         { role: 'system', content: 'You are a connection test assistant.' },
         { role: 'user', content: 'Reply with exactly one word: ok' },
       ],
-      8
+      8,
+      undefined,
+      ctx || { category: 'tool' }
     );
     // ① 结构化错误优先：401 / 403 / 429 / 5xx / 网络异常一律不得报成功
     if (res.error) return { ok: false, message: formatConnectionProbeError(res.error) };
@@ -1041,12 +1258,15 @@ const PROBE_PNG =
 async function postChatRaw(
   cfg: ModelConfig,
   body: Record<string, any>,
-  timeoutMs = 20000
+  timeoutMs = 20000,
+  usageEvents?: UsageEvent[]
 ): Promise<{ status: number; text: string }> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (cfg.apiKey) headers['Authorization'] = `Bearer ${cfg.apiKey}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const ev = usageEvents ? makeUsageEvent(cfg, newUsageRequestId()) : null;
+  if (ev && usageEvents) usageEvents.push(ev);
   try {
     const resp = await fetch(joinUrl(cfg.baseUrl, '/chat/completions'), {
       method: 'POST',
@@ -1055,6 +1275,9 @@ async function postChatRaw(
       signal: controller.signal,
     });
     const text = await resp.text().catch(() => '');
+    if (ev && resp.ok && text) {
+      try { ev.raw = (JSON.parse(text) as any)?.usage ?? null; } catch { ev.raw = null; }
+    }
     return { status: resp.status, text };
   } catch (e: any) {
     // 网络/超时异常：视为无法判定（不覆盖用户手动标记）
@@ -1123,11 +1346,13 @@ async function fetchModelContextWindow(cfg: ModelConfig): Promise<number | null>
 //   - 2xx 但返回普通 JSON（服务端忽略 stream 参数按非流式应答）→ false
 //   - 400/415/422（服务端明确拒绝 stream 相关参数）→ false
 //   - 其余（401/429/5xx/网络异常/超时）→ null（无法判定，不覆盖手动标记）
-async function probeStream(cfg: ModelConfig): Promise<boolean | null> {
+async function probeStream(cfg: ModelConfig, usageEvents?: UsageEvent[]): Promise<boolean | null> {
   const h: Record<string, string> = { 'Content-Type': 'application/json' };
   if (cfg.apiKey) h['Authorization'] = `Bearer ${cfg.apiKey}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
+  const ev = usageEvents ? makeUsageEvent(cfg, newUsageRequestId()) : null;
+  if (ev && usageEvents) usageEvents.push(ev);
   try {
     const resp = await fetch(joinUrl(cfg.baseUrl, '/chat/completions'), {
       method: 'POST',
@@ -1157,7 +1382,20 @@ async function probeStream(cfg: ModelConfig): Promise<boolean | null> {
         const { done, value } = await reader.read();
         if (done) break;
         buf += decoder.decode(value, { stream: true });
-        if (buf.includes('data:')) return true;
+        if (buf.includes('data:')) {
+          if (ev) {
+            const usageChunks: unknown[] = [];
+            for (const line of buf.split('\n')) {
+              const t = line.trim();
+              if (!t.startsWith('data:')) continue;
+              const payload = t.slice(5).trim();
+              if (!payload || payload === '[DONE]') continue;
+              try { const j = JSON.parse(payload); if (j?.usage) usageChunks.push(j.usage); } catch { /* ignore */ }
+            }
+            if (usageChunks.length > 0) ev.raw = pickFinalUsage(usageChunks, 'openai');
+          }
+          return true;
+        }
       }
       // SSE 响应头但未读到任何 data 帧（空流/立即结束）→ 按不支持处理
       return false;
@@ -1179,8 +1417,11 @@ async function probeStream(cfg: ModelConfig): Promise<boolean | null> {
 // opts 可关闭部分探针（未传=全跑）；被关闭的项返回 null，不覆盖用户手动值。
 export async function detectCapabilities(
   cfg: ModelConfig,
-  opts?: ProbeOptions
+  opts?: ProbeOptions,
+  ctx?: UsageContext
 ): Promise<CapabilityProbeResult> {
+  const probeCtx: UsageContext = ctx || { category: 'tool' };
+  const probeEvents: UsageEvent[] = [];
   const want = {
     images: opts?.images !== false,
     tools: opts?.tools !== false,
@@ -1204,8 +1445,8 @@ export async function detectCapabilities(
     out.message = '未选择或填写模型名称';
     return out;
   }
-  // 1) 连通性（复用最小 queryAI 探针）
-  const conn = await testConnection(cfg);
+  // 1) 连通性（复用最小 queryAI 探针；其自身 HTTP 请求由 queryAI 出口记账）
+  const conn = await testConnection(cfg, probeCtx);
   out.ok = conn.ok;
   out.message = conn.message;
   if (!conn.ok) return out;
@@ -1257,7 +1498,7 @@ export async function detectCapabilities(
           ],
         },
       ],
-    });
+    }, 20000, probeEvents);
     out.supportsImages = capFromStatus(vision.status, vision.text);
   }
 
@@ -1272,10 +1513,10 @@ export async function detectCapabilities(
       },
     ];
     const base = { model: cfg.model, max_tokens: 4, temperature: 0, messages: [{ role: 'user', content: 'hi' }] };
-    const withChoice = await postChatRaw(cfg, { ...base, tools: probeTools, tool_choice: 'auto' });
+    const withChoice = await postChatRaw(cfg, { ...base, tools: probeTools, tool_choice: 'auto' }, 20000, probeEvents);
     let toolsVerdict = capFromStatus(withChoice.status, withChoice.text);
     if (toolsVerdict === false) {
-      const noChoice = await postChatRaw(cfg, { ...base, tools: probeTools });
+      const noChoice = await postChatRaw(cfg, { ...base, tools: probeTools }, 20000, probeEvents);
       const c2 = capFromStatus(noChoice.status, noChoice.text);
       if (c2 === true) toolsVerdict = true; // 仅 tool_choice 被拒 → 工具本身仍可用
     }
@@ -1290,7 +1531,7 @@ export async function detectCapabilities(
       temperature: 0,
       messages: [{ role: 'user', content: 'Reply with a JSON object, e.g. {"ok":true}. Output only JSON.' }],
       response_format: { type: 'json_object' },
-    });
+    }, 20000, probeEvents);
     out.supportsJson = capFromStatus(json.status, json.text);
   }
 
@@ -1312,7 +1553,7 @@ export async function detectCapabilities(
         temperature: 0,
         messages: [{ role: 'user', content: 'hi' }],
         ...variant,
-      });
+      }, 20000, probeEvents);
       const c = capFromStatus(think.status, think.text);
       if (c === true) { thinkVerdict = true; break; } // 任一写法被接受即支持
       if (c === false) { thinkVerdict = false; }      // 该写法不支持，继续试下一种
@@ -1329,7 +1570,7 @@ export async function detectCapabilities(
       max_tokens: NSFW_PROBE_MAX_TOKENS,
       temperature: 0,
       messages: [{ role: 'user', content: NSFW_PROBE_PROMPT }],
-    });
+    }, 20000, probeEvents);
     if (nsfw.status >= 200 && nsfw.status < 300) {
       out.supportsNsfw = judgeNsfw(nsfw.text);
     } else if (nsfw.status === 400 || nsfw.status === 415 || nsfw.status === 422) {
@@ -1341,7 +1582,7 @@ export async function detectCapabilities(
 
   // 7) 流式探针：真实发一个 stream:true 请求，检查是否返回 SSE 数据帧
   if (want.stream) {
-    out.supportsStream = await probeStream(cfg);
+    out.supportsStream = await probeStream(cfg, probeEvents);
   }
 
   // 8) 上下文窗口（best-effort）
@@ -1393,6 +1634,12 @@ export async function detectCapabilities(
   } catch {
     /* 元信息派生失败不影响既有探测结果 */
   }
+  // 能力探针的每个真实 LLM 请求均按 category='tool' 入账（设计 A5）
+  if (probeEvents.length > 0) {
+    commitUsageEvents(probeEvents, {
+      cfg, messages: [], ctx: probeCtx, outputText: '', isFinal: true,
+    });
+  }
   return out;
 }
 
@@ -1404,9 +1651,11 @@ export async function transcribeAudio(
   audio: Buffer,
   model: string,
   format: 'wav' | 'mp3' | 'm4a' | 'flac' | 'webm' = 'wav',
-  language?: string
+  language?: string,
+  ctx?: UsageContext
 ): Promise<string> {
   if (!cfg.apiKey) throw new Error('ASR 模型未配置 API Key');
+  recordMissingMediaCall(model, ctx);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 60000);
   try {
@@ -1504,9 +1753,11 @@ export async function textToSpeech(
   text: string,
   model: string,
   voice: string,
-  opts?: TtsOptions
+  opts?: TtsOptions,
+  ctx?: UsageContext
 ): Promise<TtsResult> {
   if (!cfg.apiKey) throw new Error('TTS 模型未配置 API Key');
+  recordMissingMediaCall(model, ctx);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 60000);
   const speed = normSpeed(opts?.speed);
@@ -2244,9 +2495,11 @@ export async function generateImage(
   prompt: string,
   model: string,
   size: string,
-  referenceImages?: string[]
+  referenceImages?: string[],
+  ctx?: UsageContext
 ): Promise<{ b64?: string; url?: string }> {
   if (!cfg.apiKey) throw new Error('生图模型未配置 API Key');
+  recordMissingMediaCall(model, ctx);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 120000);
   try {
@@ -2288,9 +2541,11 @@ export async function generateVideo(
   size: string,
   duration: string,
   referenceImages?: string[],
-  onProgress?: (percent: number, statusText?: string) => void
+  onProgress?: (percent: number, statusText?: string) => void,
+  ctx?: UsageContext
 ): Promise<{ b64?: string; url?: string }> {
   if (!cfg.apiKey) throw new Error('生视频模型未配置 API Key');
+  recordMissingMediaCall(model, ctx);
   const controller = new AbortController();
   // 总超时：同步端点 5 分钟，任务式轮询上限 10 分钟（由 pollVideoTask 内部再细化）
   const timer = setTimeout(() => controller.abort(), 600000);
@@ -2416,7 +2671,8 @@ async function pollVideoTask(
 // 角色简介 AI 补全（使用指定模型配置）
 export async function aiCompleteRole(
   cfg: ModelConfig,
-  basicInfo: Record<string, string>
+  basicInfo: Record<string, string>,
+  ctx?: UsageContext
 ): Promise<string> {
   const prompt =
     `根据以下角色基本信息，生成详细的角色设定（性格、背景故事、外貌、世界观、行为规则、说话风格示例、开场白），以 JSON 格式返回，字段为：` +
@@ -2429,7 +2685,9 @@ export async function aiCompleteRole(
       { role: 'system', content: '你是一名擅长角色设定的助手，输出严格 JSON。' },
       { role: 'user', content: prompt },
     ],
-    1500
+    1500,
+    undefined,
+    ctx || { category: 'other' }
   );
   return res.content;
 }

@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../ipc';
 import { useI18n } from '../i18n/I18nContext';
 import { useTheme } from '../theme/ThemeContext';
-import type { AppSettings, Role, RoleStat } from '../types';
+import type { AppSettings, Role, RoleStat, UsageAgg, UsageSource, UsageSummary } from '../types';
+import { USAGE_BADGE_SOURCES, usageBucketLabel, usageSourceLabel } from '../utils/tokenFormat';
 import { AvatarImg } from './ChatList';
 import CustomScrollArea from './CustomScrollArea';
 import { normalizeRelation, RELATION_LABELS } from '../types';
@@ -53,6 +54,32 @@ const SLICE_GAP_DEG = 1.2;
  * ⚠️ 是**乘**不是除：`--anim-speed` 是时长倍率（1.5 = 很慢 = 时长 ×1.5）。
  */
 const PIE_ANIM_MS = 900;
+
+/**
+ * v3.0.38：来源标识 / 口径角标的统一样式。
+ * 全部复用现有主题变量，无硬编码颜色：--color-text 与 --color-text-secondary
+ * 在 --color-panel-alt 上于 14 套主题下实测均 ≥ 4.87:1（WCAG AA）。
+ */
+const USAGE_CHIP_STYLE: React.CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 6,
+  padding: '4px 10px',
+  borderRadius: 8,
+  fontSize: 12,
+  lineHeight: 1.5,
+  background: 'var(--color-panel-alt)',
+  border: '1px solid var(--color-border)',
+  color: 'var(--color-text-secondary)',
+};
+
+const USAGE_CHIP_LABEL_STYLE: React.CSSProperties = {
+  color: 'var(--color-text)',
+  fontWeight: 600,
+};
+
+/** 空聚合兜底（usageSummary IPC 尚未返回时保持界面稳定） */
+const EMPTY_USAGE_AGG: UsageAgg = { tokens: 0, calls: 0 };
 
 /**
  * 子页面。
@@ -131,6 +158,8 @@ export const StatsView: React.FC = () => {
 
   const [stats, setStats] = useState<RoleStat[]>([]);
   const [global, setGlobal] = useState(0);
+  /** v3.0.38：统一账本四视图唯一真源；旧三个 stats IPC 仍保留兼容作为降级 */
+  const [summary, setSummary] = useState<UsageSummary | null>(null);
   const [roles, setRoles] = useState<Record<string, Role>>({});
   const [modelStats, setModelStats] = useState<{ modelId: string; name: string; tokens: number; calls: number }[]>([]);
   const [companionByRole, setCompanionByRole] = useState<Record<string, number>>({});
@@ -147,6 +176,7 @@ export const StatsView: React.FC = () => {
     api.getRoleStats().then(setStats);
     api.getGlobalTokens().then(setGlobal);
     api.getModelStats().then(setModelStats);
+    api.getUsageSummary().then(setSummary).catch(() => setSummary(null));
     api.getCompanionByRole().then(setCompanionByRole).catch(() => setCompanionByRole({}));
     api.getRoles().then((rs: Role[]) => {
       const map: Record<string, Role> = {};
@@ -160,6 +190,9 @@ export const StatsView: React.FC = () => {
     const id = setInterval(refresh, 3000);
     return () => clearInterval(id);
   }, [refresh]);
+
+  /** v3.0.38：全局展示值直接取账本 summary.global.tokens（未就绪时降级旧 stats:tokens） */
+  const globalTokens = summary?.global?.tokens ?? global;
 
   /** 有 Token 消耗的人数（决定饼图最多几个扇区 → 调色板要几色） */
   const rowsForPalette = useMemo(() => stats.filter((s) => s.tokens > 0), [stats]);
@@ -500,7 +533,7 @@ export const StatsView: React.FC = () => {
             animOn={animOn}
           />
 
-          <div style={{ marginBottom: 16, fontSize: 14 }}>{t('stats.global', { n: global })}</div>
+          <div style={{ marginBottom: 16, fontSize: 14 }}>{t('stats.global', { n: globalTokens })}</div>
 
           {/* ===== 板块二：Token 消耗排名（饼状图） ===== */}
           <div className="stats-section">
@@ -519,7 +552,7 @@ export const StatsView: React.FC = () => {
                 slices={slices}
                 animOn={animOn}
                 animSpeed={animSpeed}
-                total={global}
+                total={globalTokens}
                 onEnterDetail={() => setPage('tokenRank')}
               />
             )}
@@ -545,16 +578,75 @@ export const StatsView: React.FC = () => {
             )}
           </div>
 
-          {/* ===== 聊天模型调用量排名（沿用原有区块，放在最后不抢三大板块的视觉重心）===== */}
+          {/* ===== 聊天模型调用量排名（沿用原有区块，放在最后不抢三大板块的视觉重心）=====
+              v3.0.38 P0：stats:modelUsage 已合并 active byModel + archivedByModel（删除聊天后模型历史保留），
+              而全局/角色统计走 active 视图，故必须显式标注「含已归档历史」，避免隐性口径不一致。 */}
           <div className="stats-section">
             <div className="stats-section-title">
               <span>{t('stats.modelRank')}</span>
+              <span
+                className="usage-source-chip"
+                data-usage-cumulative="modelRank"
+                style={USAGE_CHIP_STYLE}
+                title={t('usage.modelRankCumulative')}
+              >
+                <span style={USAGE_CHIP_LABEL_STYLE}>{t('usage.modelRankCumulative')}</span>
+              </span>
             </div>
             {modelStats.length === 0 ? (
               <div className="stats-empty">{t('stats.modelEmpty')}</div>
             ) : (
               <ModelRankList modelStats={modelStats} animOn={animOn} />
             )}
+          </div>
+
+          {/* ===== v3.0.38：Token 来源分解 + 未归属 / 已归档归属桶 =====
+              五类来源 bySource 之和恒等于 global.tokens（与 usage:reconcile 一致）；
+              unattributed 是 global 的子集（内部调用，含于累计总 Token），
+              archived 是独立归档桶（不计入 global）。 */}
+          <div className="stats-section">
+            <div className="stats-section-title">
+              <span>{t('stats.tokens')}</span>
+              <span className="stats-title-hint">{t('stats.global', { n: globalTokens })}</span>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              {USAGE_BADGE_SOURCES.map((source: UsageSource) => {
+                const agg = summary?.bySource?.[source] ?? EMPTY_USAGE_AGG;
+                return (
+                  <span
+                    key={source}
+                    className="usage-source-chip"
+                    data-usage-source={source}
+                    style={USAGE_CHIP_STYLE}
+                    title={usageSourceLabel(source, t)}
+                  >
+                    <span style={USAGE_CHIP_LABEL_STYLE}>{usageSourceLabel(source, t)}</span>
+                    <b>{agg.tokens}</b>
+                    <span>{t('stats.modelCalls', { n: agg.calls })}</span>
+                  </span>
+                );
+              })}
+              <span
+                className="usage-source-chip"
+                data-usage-bucket="unattributed"
+                style={USAGE_CHIP_STYLE}
+                title={usageBucketLabel('unattributed', t)}
+              >
+                <span style={USAGE_CHIP_LABEL_STYLE}>{usageBucketLabel('unattributed', t)}</span>
+                <b>{summary?.unattributed?.tokens ?? 0}</b>
+                <span>{t('stats.modelCalls', { n: summary?.unattributed?.calls ?? 0 })}</span>
+              </span>
+              <span
+                className="usage-source-chip"
+                data-usage-bucket="archived"
+                style={USAGE_CHIP_STYLE}
+                title={usageBucketLabel('archived', t)}
+              >
+                <span style={USAGE_CHIP_LABEL_STYLE}>{usageBucketLabel('archived', t)}</span>
+                <b>{summary?.archived?.tokens ?? 0}</b>
+                <span>{t('stats.modelCalls', { n: summary?.archived?.calls ?? 0 })}</span>
+              </span>
+            </div>
           </div>
         </div>
       </div>

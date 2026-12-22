@@ -290,7 +290,9 @@ export const ChatList: React.FC<{
               title={t('chats.delete')}
               onClick={async (e) => {
                 e.stopPropagation();
-                if (await api.showConfirm!(t('chats.confirmDelete'))) onDelete(it);
+                // v3.0.38：与 ChatWindow 删除确认一致，显式说明账本归档口径
+                const confirmText = `${t('chats.confirmDelete')}\n\n${t('usage.deleteArchiveHint')}`;
+                if (await api.showConfirm!(confirmText)) onDelete(it);
               }}
             >
               🗑
