@@ -258,7 +258,7 @@ def main():
             log(f"❌ tag {tag} 创建失败: {st} {res}")
 
     # 8) 版权安全闸：校验远端 mp3 = 0
-    #    V3 起例外：public/sounds/themes/user/ 下的 5 个 mp3 是**用户自带并明确要求随软件分发**的音效，
+    #    V3 起例外：public/sounds/themes/user/ 下的 8 个 mp3 是**用户自带并明确要求随软件分发**的音效，
     #    已在《使用说明》与更新记录中标注来源为用户提供；其余位置出现 mp3 仍然报警。
     USER_SOUND_PREFIX = "public/sounds/themes/user/"
     st, tchk = req(token, "GET", f"/git/trees/{tree['sha']}?recursive=1")

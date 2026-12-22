@@ -72,6 +72,9 @@ function compileGate(src) {
     'ballDraggingRef',
     'document',
     'NATIVE_HIDDEN_CLASS',
+    // v3.0.34：App.tsx 本地门控新增字形可见判定；本闸门沿用「字形不可见」口径验原真值表，
+    // 字形可见的新增分支由 verify-app-glyph-gate-race.mjs 用真实 isDynamicGlyphVisible 覆盖。
+    'isDynamicGlyphVisible',
     js
   );
 }
@@ -169,7 +172,8 @@ for (const [label, src, channel] of [
       for (const covered of [false, true]) {
         for (const dragging of [false, true]) {
           set.clear();
-          const sync = factory({ current: enabled }, { current: covered }, { current: dragging }, doc, 'cursor-native-hidden');
+          const sync = factory({ current: enabled }, { current: covered }, { current: dragging }, doc,
+            'cursor-native-hidden', () => false);
           sync();
           const expected = enabled && (covered || dragging);
           const combo = `enabled=${enabled}/covered=${covered}/dragging=${dragging}`;

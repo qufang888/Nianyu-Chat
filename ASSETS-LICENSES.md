@@ -25,7 +25,7 @@
 **不含任何第三方采样素材**，因此不涉及任何第三方著作权。
 重新生成：`node scripts/gen-builtin-sounds.mjs`
 
-### 1.1.1 V3 起：「自定义（本地音效）」主题的 5 个 mp3
+### 1.1.1 V3 起：「自定义（本地音效）/轻吟」主题的 8 个 mp3
 
 | 文件 | 用途 | 来源 | 许可 |
 |---|---|---|---|
@@ -34,10 +34,13 @@
 | `public/sounds/themes/user/notification-a.mp3` | 消息通知（三选一随机） | 同上 | 同上 |
 | `public/sounds/themes/user/notification-b.mp3` | 同上 | 同上 | 同上 |
 | `public/sounds/themes/user/notification-c.mp3` | 同上 | 同上 | 同上 |
+| `public/sounds/themes/user/popup.mp3` | 弹窗提示（v3.0.35 补） | 同上 | 同上 |
+| `public/sounds/themes/user/miniPopup.mp3` | 小窗弹出（v3.0.35 补） | 同上 | 同上 |
+| `public/sounds/themes/user/messageSend.mp3` | 发送消息（v3.0.35 补） | 同上 | 同上 |
 
-这 5 个文件**不是**从第三方音效站下载的素材，而是项目作者自带并明确要求随软件分发；
+这 8 个文件**不是**从第三方音效站下载的素材，而是项目作者自带并明确要求随软件分发；
 发版脚本 `scripts/push-remote.py` 的「mp3 版权安全闸」已对 `public/sounds/themes/user/` 白名单放行，
-其余位置出现 mp3 仍会报警。若你二次分发本项目，请自行确认对这 5 个音频的使用权。
+其余位置出现 mp3 仍会报警。若你二次分发本项目，请自行确认对这 8 个音频的使用权。
 
 ### 1.2 v2.3.97 的安全处置记录（历史）
 

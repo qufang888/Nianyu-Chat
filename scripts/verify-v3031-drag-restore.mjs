@@ -121,7 +121,22 @@ ok('electron/cursorCoverState.ts 零 diff', gitDiff('electron/cursorCoverState.t
 for (const rel of ['src/App.tsx', 'src/components/ChatWindow.tsx', 'electron/floatingBall.ts', 'electron/preload.ts', 'src/ipc.ts', 'src/components/MiniChat.tsx']) {
   const d = gitDiff(rel);
   const cursorLines = d.split(/\r?\n/).filter((l) => /^[+-]/.test(l) && !/^\+\+\+|^---/.test(l) && /cursor|setCursor|lerp|缓动/i.test(l));
-  ok(`${rel} 无光标链路改动`, cursorLines.length === 0, cursorLines.slice(0, 2).join(' | '));
+  // v3.0.34 授权例外：App.tsx 本地门控初始化点的双光标竞态加固；其余链路文件零容忍。
+  const raceFix = [
+    /^-\s*import \{ applyCursorNeverBlankGuard, clearAllNativeSuppression \} from '\.\/cursor\/nativeCursorGuard';$/,
+    /^\+\s*(applyCursorNeverBlankGuard|clearAllNativeSuppression|isDynamicGlyphVisible),$/,
+    /^\+\} from '\.\/cursor\/nativeCursorGuard';$/,
+    /^\+\s*\/\/\s*v3\.0\.34：字形可见也必须压制原生/,
+    /^-\s*if \(cursorEnabledRef\.current && \(coveredRef\.current \|\| ballDraggingRef\.current\)\) \{$/,
+    /^\+\s*if \(cursorEnabledRef\.current && \(coveredRef\.current \|\| ballDraggingRef\.current \|\| isDynamicGlyphVisible\(document\)\)\) \{$/,
+    /^\+\s*\/\/\s*v3\.0\.34：guard 先摘除无字形的陈旧压制/,
+    /^\+\s*syncNativeCursorHidden\(\);$/,
+  ];
+  const effectiveLines = rel === 'src/App.tsx'
+    ? cursorLines.filter((l) => !raceFix.some((re) => re.test(l.trim())))
+    : cursorLines;
+  ok(`${rel} 无光标链路改动（App.tsx 仅授权竞态加固）`,
+    effectiveLines.length === 0, effectiveLines.slice(0, 2).join(' | '));
 }
 const allChanged = [titleSrc, mainSrc, preloadSrc, ipcSrc, S('src/utils/maxDragRestore.ts')].join('\n');
 ok('全链路无 getCursorScreenPoint', !allChanged.includes('getCursorScreenPoint'));

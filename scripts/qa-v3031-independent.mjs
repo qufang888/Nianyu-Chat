@@ -456,7 +456,23 @@ section('F. 拖动：3px 阈值 / 一次性 invoke / 首帧坐标 / 连续跟手
     const d = gitDiff(f);
     const changedLines = d.split('\n').filter((l) => /^[+-]/.test(l) && !l.startsWith('+++') && !l.startsWith('---'));
     const bad = changedLines.filter((l) => /cursor|lerp|ease|covered|getCursorScreenPoint|setCursor/i.test(l));
-    ok(`${f} 无光标/缓动链路改动`, bad.length === 0, bad.join(' | '));
+    // v3.0.34 授权例外：仅 App.tsx 本地门控初始化点（import / sync 判定 / guard 后补 sync）；
+    // nativeCursorGuard.ts 等共享仲裁设施与其它链路文件仍必须零改动。
+    const raceFix = [
+      /^-\s*import \{ applyCursorNeverBlankGuard, clearAllNativeSuppression \} from '\.\/cursor\/nativeCursorGuard';$/,
+      /^\+\s*(applyCursorNeverBlankGuard|clearAllNativeSuppression|isDynamicGlyphVisible),$/,
+      /^\+\} from '\.\/cursor\/nativeCursorGuard';$/,
+      /^\+\s*\/\/\s*v3\.0\.34：字形可见也必须压制原生/,
+      /^-\s*if \(cursorEnabledRef\.current && \(coveredRef\.current \|\| ballDraggingRef\.current\)\) \{$/,
+      /^\+\s*if \(cursorEnabledRef\.current && \(coveredRef\.current \|\| ballDraggingRef\.current \|\| isDynamicGlyphVisible\(document\)\)\) \{$/,
+      /^\+\s*\/\/\s*v3\.0\.34：guard 先摘除无字形的陈旧压制/,
+      /^\+\s*syncNativeCursorHidden\(\);$/,
+    ];
+    const effectiveBad = f === 'src/App.tsx'
+      ? bad.filter((l) => !raceFix.some((re) => re.test(l.trim())))
+      : bad;
+    ok(`${f} 无光标/缓动链路改动（App.tsx 仅授权竞态加固）`,
+      effectiveBad.length === 0, effectiveBad.join(' | '));
   }
   // v3.0.31 已含 MiniChat 主题兜底；相对当前发版 tag 本轮 bugfix 不应再触碰该文件。
   ok('MiniChat 相对发版 tag 零改动', gitDiff('src/components/MiniChat.tsx').trim() === '');

@@ -29,11 +29,12 @@ export const SOUND_THEME_LABEL_KEYS: Record<SoundTheme, string> = {
 };
 
 /**
- * 「用户音效」主题包（V3）：由用户提供的 5 个素材组成，放在 public/sounds/themes/user/。
+ * 「用户音效」主题包（V3）：由用户提供的 8 个素材组成，放在 public/sounds/themes/user/。
  * - error / click 各自一条；
  * - notification 提供 a/b/c 三条随机池；
- * - popup / miniPopup / messageSend 未提供 → 回退经典默认（见 pickBuiltin），
- *   因此选该主题不会出现「某类音效没声音」。
+ * - popup / miniPopup / messageSend 各一条（v3.0.34 补齐）；
+ * 现已覆盖全部 6 类音效，不再有「回退经典默认」的类别（pickBuiltin 的兜底分支
+ * 仅为脏数据/未来扩展保留）。
  * 素材来源：用户自行提供并声称为其拥有权利的素材（不随仓库内置任何来源不明的第三方音频）。
  */
 const USER_THEME: Partial<Record<SoundType, string | string[]>> = {
@@ -44,6 +45,9 @@ const USER_THEME: Partial<Record<SoundType, string | string[]>> = {
     'sounds/themes/user/notification-b.mp3',
     'sounds/themes/user/notification-c.mp3',
   ],
+  popup: 'sounds/themes/user/popup.mp3',
+  miniPopup: 'sounds/themes/user/miniPopup.mp3',
+  messageSend: 'sounds/themes/user/messageSend.mp3',
 };
 
 /** 6 类音效的文件名（不含目录；与 BUILTIN 的键一一对应） */
@@ -137,7 +141,7 @@ export function invalidateSoundCache(): void {
 }
 
 function pickBuiltin(type: SoundType, theme: SoundTheme = 'default'): string {
-  // V3：用户音效包 —— 部分类型覆盖 + 其余回退经典默认
+  // V3：用户音效包 —— 6 类全覆盖；下方兜底仅为脏数据/未来扩展保留
   if (theme === 'user') {
     const u = USER_THEME[type];
     if (Array.isArray(u)) return u[Math.floor(Math.random() * u.length)];

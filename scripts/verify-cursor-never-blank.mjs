@@ -221,24 +221,44 @@ function compileGate(src) {
   if (!fn) return null;
   return new Function(
     'cursorEnabledRef', 'coveredRef', 'ballDraggingRef', 'document', 'NATIVE_HIDDEN_CLASS',
+    'isDynamicGlyphVisible',
     `${transpile(`${fn}\nreturn syncNativeCursorHidden;`, 'gate-snippet.ts')}`
   );
 }
 const appGate = compileGate(app);
 const miniGate = compileGate(mini);
 check('主窗/小窗门控函数均可独立求值', typeof appGate === 'function' && typeof miniGate === 'function');
+/** v3.0.34：注入真实 isDynamicGlyphVisible（App.tsx 本地门控新增的字形可见判定） */
+function runGate(gate, dom, refs) {
+  return gate({ current: refs.enabled }, { current: refs.covered }, { current: refs.dragging },
+    dom, 'cursor-native-hidden', G.isDynamicGlyphVisible)();
+}
 
 // ===== 4. 场景驱动：八类路径的逐状态不变量 =====
 section('E. 场景闸门（关键：任何状态都不得三态同时成立）');
 function runScenario(name, factory, gates) {
   const dom = createDom(true);
   const engine = createEngine(dom);
+  // v3.0.34：DOM 桩必须与引擎同口径「字形可见 ⇔ 引擎未隐藏」，
+  // 否则会出现「引擎 hidden=true 但字形仍可见」的不可能态，误伤新门控判定。
+  const rawSetGlyph = dom.setGlyphVisible.bind(dom);
+  dom.setGlyphVisible = (v) => {
+    rawSetGlyph(v);
+    engine.hidden = !v;
+    if (v) dom.set('cursor-hidden');
+    else dom.body.classList.remove('cursor-hidden');
+  };
+  const rawHide = engine.hideCursorImmediate.bind(engine);
+  engine.hideCursorImmediate = () => {
+    rawHide();
+    dom.setGlyphVisible(false);
+  };
   const refs = { enabled: true, covered: false, dragging: false };
   const delivered = [];
   const state = { dom, engine, refs, delivered, steps: [] };
   const sync = () => {
     for (const gate of gates) {
-      gate({ current: refs.enabled }, { current: refs.covered }, { current: refs.dragging }, dom, 'cursor-native-hidden')();
+      runGate(gate, dom, refs);
     }
     // 真执行引擎引擎侧不变量（对应 1s 巡检 / focus / visibility 回调）
     engine.enforceNativeCursorFallback();
@@ -267,7 +287,7 @@ function runScenario(name, factory, gates) {
     refs.covered = false; refs.dragging = false;
     dom.body.classList.remove('cursor-gate-off');
     for (const gate of gates) {
-      gate({ current: refs.enabled }, { current: refs.covered }, { current: refs.dragging }, dom, 'cursor-native-hidden')();
+      runGate(gate, dom, refs);
     }
     G.clearAllNativeSuppression(dom);
     sync();
@@ -285,7 +305,7 @@ function runScenario(name, factory, gates) {
       dom.body.classList.remove('cursor-gate-off');
       G.clearAllNativeSuppression(dom);
       engine.cfg.enabled = false;
-      engine.hidden = true;
+      dom.setGlyphVisible(false);
     } else {
       engine.cfg.enabled = true;
       dom.setGlyphVisible(true);
@@ -294,7 +314,7 @@ function runScenario(name, factory, gates) {
   };
   const focusSwitch = () => {
     // 失焦 → 引擎隐藏字形；回到窗口 → 主进程 covered 权威重推 false
-    engine.hidden = true;
+    dom.setGlyphVisible(false);
     engine.enforceNativeCursorFallback();
     dom.set('cursor-native-hidden'); // 模拟陈旧压制层
     sync();

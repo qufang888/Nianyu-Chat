@@ -16,6 +16,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
 
 const ROOT = process.cwd();
 const SOUNDS = path.join(ROOT, 'public', 'sounds');
@@ -183,6 +186,66 @@ section('E. i18n：主题相关键 10 处齐备');
     const j = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'i18n', 'locales', `${l}.json`), 'utf8'));
     const miss = keys.filter((k) => typeof j[k] !== 'string' || !j[k].trim());
     check(`locales/${l}.json 含 9 个主题键且非空`, miss.length === 0, miss.join(', '));
+  }
+}
+
+// ---------- H. 用户主题（轻吟）：6 类音效全覆盖（v3.0.34 补齐 3 条） ----------
+section('H. 用户主题（轻吟）：6 类 8 个 MP3，无回退类别');
+{
+  const userFiles = [
+    'error.mp3', 'click.mp3',
+    'notification-a.mp3', 'notification-b.mp3', 'notification-c.mp3',
+    'popup.mp3', 'miniPopup.mp3', 'messageSend.mp3',
+  ];
+  for (const f of userFiles) {
+    const p = path.join(SOUNDS, 'themes', 'user', f);
+    const buf = fs.existsSync(p) ? fs.readFileSync(p) : null;
+    check(`user/${f} 存在且为 MP3（ID3 或 MPEG 帧头）`,
+      !!buf && buf.length > 1000 &&
+        (buf.subarray(0, 3).toString('ascii') === 'ID3' || buf[0] === 0xff),
+      buf ? `size=${buf.length}` : '缺失');
+    check(`USER_THEME 引用 sounds/themes/user/${f}`,
+      soundCode.includes(`'sounds/themes/user/${f}'`));
+  }
+  check('user 主题目录共 8 个 mp3（2 单音 + 3 通知池 + 3 新增）',
+    fs.readdirSync(path.join(SOUNDS, 'themes', 'user')).filter((f) => f.endsWith('.mp3')).length === 8);
+  check('sound.ts 注释已声明轻吟覆盖全部 6 类（无回退经典默认类别）',
+    /现已覆盖全部 6 类音效/.test(fs.readFileSync(SOUND_TS, 'utf8')));
+
+  // 行为级：真执行 sound.ts 的 USER_THEME + pickBuiltin，6 类都必须解析到用户主题文件
+  const soundSrc = fs.readFileSync(SOUND_TS, 'utf8');
+  const braceBlock = (marker) => {
+    const s = soundSrc.indexOf(marker);
+    const open = s >= 0 ? soundSrc.indexOf('{', s) : -1;
+    if (open < 0) return null;
+    let depth = 0;
+    for (let i = open; i < soundSrc.length; i++) {
+      if (soundSrc[i] === '{') depth++;
+      else if (soundSrc[i] === '}' && --depth === 0) return soundSrc.slice(s, i + 1);
+    }
+    return null;
+  };
+  const parts = [
+    braceBlock('const USER_THEME'),
+    braceBlock('const SOUND_FILE_NAMES'),
+    braceBlock('const BUILTIN'),
+    braceBlock('function pickBuiltin('),
+  ];
+  check('可从 sound.ts 抠出 USER_THEME / SOUND_FILE_NAMES / BUILTIN / pickBuiltin',
+    parts.every(Boolean));
+  if (parts.every(Boolean)) {
+    const ts = require('typescript');
+    const js = ts.transpileModule(parts.join('\n'), {
+      compilerOptions: { module: ts.ModuleKind.None, target: ts.ScriptTarget.ES2020 },
+      fileName: 'sound-pickbuiltin-snippet.ts',
+    }).outputText;
+    // eslint-disable-next-line no-new-func
+    const pick = new Function(`${js}\nreturn pickBuiltin;`)();
+    for (const ty of TYPES) {
+      const url = pick(ty, 'user');
+      check(`pickBuiltin('${ty}', 'user') 走用户主题而非经典默认`,
+        typeof url === 'string' && url.startsWith('sounds/themes/user/'), url);
+    }
   }
 }
 

@@ -79,7 +79,9 @@ check(
 );
 
 // D. 主窗/小窗覆盖门控（v3.0.22 收口为唯一函数：covered || dragging 且动态光标开启）
-const unifiedGate = /function syncNativeCursorHidden\(\): void \{\s*if \(cursorEnabledRef\.current && \(coveredRef\.current \|\| ballDraggingRef\.current\)\) \{[\s\S]{0,300}?classList\.add\(NATIVE_HIDDEN_CLASS\)[\s\S]{0,200}?classList\.remove\(NATIVE_HIDDEN_CLASS\)/;
+// v3.0.34：App.tsx 额外把「本窗有可绘制字形」纳入压制条件（双光标竞态加固），
+// MiniChat.tsx 仍为原 covered || dragging 语义；两者都必须受动态光标开关约束。
+const unifiedGate = /function syncNativeCursorHidden\(\): void \{[\s\S]{0,300}?if \(cursorEnabledRef\.current && \(coveredRef\.current \|\| ballDraggingRef\.current(?:\s*\|\|\s*isDynamicGlyphVisible\(document\))?\)\) \{[\s\S]{0,300}?classList\.add\(NATIVE_HIDDEN_CLASS\)[\s\S]{0,200}?classList\.remove\(NATIVE_HIDDEN_CLASS\)/;
 for (const [name, src] of [['App.tsx', app], ['MiniChat.tsx', mini]]) {
   check(`${name} 引入 NATIVE_HIDDEN_CLASS`, /NATIVE_HIDDEN_CLASS/.test(src));
   check(

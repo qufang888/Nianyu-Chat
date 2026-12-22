@@ -34,7 +34,11 @@ const CharacterCollection = React.lazy(() =>
 import { useToast, ToastView } from './components/Toast';
 import DynamicCursor from './cursor/DynamicCursor';
 import { CURSOR_FORCE_HIDE_EVENT, GATE_CLASS, NATIVE_HIDDEN_CLASS } from './cursor/types';
-import { applyCursorNeverBlankGuard, clearAllNativeSuppression } from './cursor/nativeCursorGuard';
+import {
+  applyCursorNeverBlankGuard,
+  clearAllNativeSuppression,
+  isDynamicGlyphVisible,
+} from './cursor/nativeCursorGuard';
 import VideoBubble from './components/VideoBubble';
 import ErrorBubble from './components/ErrorBubble';
 import QueueDock from './components/QueueDock';
@@ -63,7 +67,8 @@ export default function App() {
   const coveredRef = useRef(false);
   const ballDraggingRef = useRef(false);
   function syncNativeCursorHidden(): void {
-    if (cursorEnabledRef.current && (coveredRef.current || ballDraggingRef.current)) {
+    // v3.0.34：字形可见也必须压制原生（导入备份重启首帧 coveredRef=false 的双光标竞态加固）
+    if (cursorEnabledRef.current && (coveredRef.current || ballDraggingRef.current || isDynamicGlyphVisible(document))) {
       document.body.classList.add(NATIVE_HIDDEN_CLASS);
     } else {
       document.body.classList.remove(NATIVE_HIDDEN_CLASS);
@@ -77,6 +82,8 @@ export default function App() {
       clearAllNativeSuppression(document);
     } else {
       applyCursorNeverBlankGuard(document, coveredRef.current || ballDraggingRef.current);
+      // v3.0.34：guard 先摘除无字形的陈旧压制，再按 DOM 真值补回字形可见时的原生压制
+      syncNativeCursorHidden();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings?.customCursor?.enabled]);

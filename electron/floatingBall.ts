@@ -216,22 +216,24 @@ function rectsOverlap(a: Electron.Rectangle, b: Electron.Rectangle): boolean {
 }
 
 // 计算菜单窗放置位置：每个候选的 x/y 先 clamp 进工作区（反侧出界时拉回屏幕内边缘 = 球旁边，
-// 永不出屏、永不跑远），「不与面板窗矩形重叠」为优先项而非硬条件——存在不重叠候选则用之；
-// 全部候选均与面板重叠时取第一个候选（clamp 后紧靠球旁），接受与面板短暂共存（菜单窗创建序
-// 最后、由 reassertFloatingBallOnTop() 按球→面板→菜单依次 moveTop()；此时三窗均可见，
-// N1 的 isVisible() 守卫不会跳过，菜单 Z 序恒在面板之上，可见性有保障）——
-// 「菜单跑到很远」远比「与面板短暂共存」糟糕。
+// 永不出屏、永不跑远），「同时不与球窗 + 面板窗矩形重叠」为优先项而非硬条件——存在不重叠
+// 候选则用之；全部候选都重叠时取与球窗重叠面积最小者（贴边 clamp 后候选会压回球窗，必须避让
+// 球本体），接受与面板短暂共存（菜单窗创建序最后、由 reassertFloatingBallOnTop() 按球→面板→
+// 菜单依次 moveTop()；此时三窗均可见，N1 的 isVisible() 守卫不会跳过，菜单 Z 序恒在面板之上，
+// 可见性有保障）——「菜单跑到很远」远比「与面板短暂共存」糟糕。
 // 候选序列：
 //   面板可见：水平反侧（面板右弹→菜单在球左 / 左弹→球右）→ 垂直反侧（面板下弹→球上 / 上弹→球下）→ 兜底
-//   面板不可见：右 → 左 → 下 → 上 → 兜底
+//   面板不可见：按球心相对工作区中心选球的对侧（球偏右/下→左/上优先，反之右/下优先）→ 兜底
 //   兜底：球正下方（clamp 后取球下方最近可行位置，不再贴屏幕底缘——旧贴底兜底是
-//   「球在上部时菜单跑到屏幕最底缘」的根因）
+//   「球在上部时菜单跑到屏幕最底缘」的根因）；全重叠时取与球窗重叠面积最小的候选
 function calcMenuRect(): Electron.Rectangle {
   const wa = screen.getPrimaryDisplay().workArea;
   const clampX = (x: number) => Math.max(wa.x + 4, Math.min(x, wa.x + wa.width - MENU_W - 4));
   const clampY = (y: number) => Math.max(wa.y + 4, Math.min(y, wa.y + wa.height - MENU_H - 4));
   const panelRect =
     panelVisible && panelWindow && !panelWindow.isDestroyed() ? panelWindow.getBounds() : null;
+  // v3.0.34：球贴边被 DRAG_CLAMP 钳住时，反侧候选 clamp 后会压回球窗；避让判定必须纳入球窗
+  const ballRect = ballWindow && !ballWindow.isDestroyed() ? ballWindow.getBounds() : null;
   const cands: { x: number; y: number }[] = [];
   if (panelRect) {
     // 1. 水平反侧：与面板窗水平异侧（球体右缘 = ballX+64，左缘 = ballX+4）
@@ -241,17 +243,36 @@ function calcMenuRect(): Electron.Rectangle {
     if (panelVDir === 'down') cands.push({ x: ballX - 4, y: ballY - MENU_GAP - MENU_H });
     else cands.push({ x: ballX - 4, y: ballY + BALL_WIN + MENU_GAP });
   } else {
-    // 3. 面板不可见默认序：右 → 左 → 下 → 上
+    // 3. 面板不可见默认序：优先球的对侧（球心相对工作区中心），垂直同理；其余作为备选
+    const ballCx = ballRect ? ballRect.x + ballRect.width / 2 : ballX + BALL_WIN / 2;
+    const ballCy = ballRect ? ballRect.y + ballRect.height / 2 : ballY + BALL_WIN / 2;
+    const preferLeft = ballCx > wa.x + wa.width / 2;
+    const preferUp = ballCy > wa.y + wa.height / 2;
     cands.push(
-      { x: ballX + BALL_WIN + MENU_GAP, y: ballY },
-      { x: ballX + BALL_PAD - MENU_GAP - MENU_W, y: ballY },
-      { x: ballX - 4, y: ballY + BALL_WIN + MENU_GAP },
-      { x: ballX - 4, y: ballY - MENU_GAP - MENU_H },
+      preferLeft
+        ? { x: ballX + BALL_PAD - MENU_GAP - MENU_W, y: ballY }
+        : { x: ballX + BALL_WIN + MENU_GAP, y: ballY },
+      preferLeft
+        ? { x: ballX + BALL_WIN + MENU_GAP, y: ballY }
+        : { x: ballX + BALL_PAD - MENU_GAP - MENU_W, y: ballY },
+      preferUp
+        ? { x: ballX - 4, y: ballY - MENU_GAP - MENU_H }
+        : { x: ballX - 4, y: ballY + BALL_WIN + MENU_GAP },
+      preferUp
+        ? { x: ballX - 4, y: ballY + BALL_WIN + MENU_GAP }
+        : { x: ballX - 4, y: ballY - MENU_GAP - MENU_H },
     );
   }
   // 4. 兜底：球正下方（clamp 后取球下方最近可行位置）
   cands.push({ x: ballX - 4, y: ballY + BALL_WIN + MENU_GAP });
   let firstClamped: Electron.Rectangle | null = null; // 第一个候选 clamp 后的位置（球旁）
+  let bestRect: Electron.Rectangle | null = null; // 与球窗重叠面积最小的候选
+  let bestOverlap = Number.POSITIVE_INFINITY;
+  const overlapArea = (a: Electron.Rectangle, b: Electron.Rectangle): number => {
+    const ox = Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x));
+    const oy = Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+    return ox * oy;
+  };
   for (const c of cands) {
     const rect: Electron.Rectangle = {
       x: Math.round(clampX(c.x)),
@@ -260,10 +281,20 @@ function calcMenuRect(): Electron.Rectangle {
       height: MENU_H,
     };
     if (!firstClamped) firstClamped = rect;
-    // 优先不与面板重叠；全部重叠时取第一个候选（紧靠球）接受共存
-    if (!panelRect || !rectsOverlap(rect, panelRect)) return rect;
+    if (ballRect) {
+      const area = overlapArea(rect, ballRect);
+      if (area < bestOverlap) {
+        bestOverlap = area;
+        bestRect = rect;
+      }
+    }
+    // 优先同时不与球窗和面板窗重叠；全重叠时取与球窗重叠最小者，不遮挡球本体
+    if (
+      (!panelRect || !rectsOverlap(rect, panelRect)) &&
+      (!ballRect || !rectsOverlap(rect, ballRect))
+    ) return rect;
   }
-  return firstClamped as Electron.Rectangle;
+  return ballRect && bestRect ? bestRect : (firstClamped as Electron.Rectangle);
 }
 
 // 关闭菜单（带动画链路入口）：推送 menu:hide，渲染端播 160ms linear 缩入后回发

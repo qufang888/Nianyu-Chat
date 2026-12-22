@@ -258,13 +258,33 @@ section('F. 源码红线');
   ok('球窗 level true 不再 no-op', !/onBallCursorWindow\(\(inside[\s\S]{0,120}if \(inside\) return/.test(ballSrc));
   ok('共用纯函数 applyBallCursorLevel', /export function applyBallCursorLevel/.test(guardSrc) &&
     (ballSrc.match(/applyBallCursorLevel\(/g) || []).length >= 5);
-  ok('未改 covered 真源文件', gitDiffClean('electron/cursorCoverState.ts') && gitDiffClean('electron/floatingBall.ts'));
+  ok('covered 真源 cursorCoverState.ts 未改', gitDiffClean('electron/cursorCoverState.ts'));
+  ok('floatingBall.ts 仅 calcMenuRect 菜单定位区域变更（仲裁/拖拽零改动）',
+    outsideCalcMenuRectUnchanged('electron/floatingBall.ts'));
 }
 
 function gitDiffClean(rel) {
   try {
     const cp = require('node:child_process');
     return cp.execFileSync('git', ['diff', '--', rel], { cwd: ROOT, encoding: 'utf8' }).trim() === '';
+  } catch { return false; }
+}
+
+/** v3.0.34：菜单贴边避让允许改 calcMenuRect；其余主进程仲裁/拖拽逻辑必须与 HEAD 完全一致 */
+function outsideCalcMenuRectUnchanged(rel) {
+  try {
+    const cp = require('node:child_process');
+    const head = cp.execFileSync('git', ['show', `HEAD:${rel}`], { cwd: ROOT, encoding: 'utf8' });
+    const begin = '// 计算菜单窗放置位置';
+    const end = '// 关闭菜单';
+    const strip = (s) => {
+      const normalized = s.replace(/\r\n/g, '\n');
+      const b = normalized.indexOf(begin);
+      const e = normalized.indexOf(end, b);
+      return b >= 0 && e > b ? normalized.slice(0, b) + normalized.slice(e) : null;
+    };
+    const before = strip(head);
+    return before !== null && before === strip(S(rel));
   } catch { return false; }
 }
 

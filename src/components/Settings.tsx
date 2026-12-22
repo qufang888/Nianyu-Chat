@@ -1867,6 +1867,8 @@ export const Settings: React.FC<{
                       className="search-suggest-item"
                       onMouseDown={(e) => {
                         e.preventDefault();
+                        // 本事件即将打开 SearchSuggest，不能冒泡到 document 触发其「点击面板外关闭」
+                        e.stopPropagation();
                         cancelSearchBlur();
                         setSearchQ(term);
                         setSearchHistory(pushHistory(term));
