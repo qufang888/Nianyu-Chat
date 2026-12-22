@@ -26,15 +26,15 @@ ok('@property --color-primary 注册保留', /@property\s+--color-primary\s*\{/.
 ok('@property --color-primary-text 注册保留', /@property\s+--color-primary-text\s*\{/.test(vars));
 ok('@property --color-primary-ink 注册保留', /@property\s+--color-primary-ink\s*\{/.test(vars));
 const rootBlock = vars.slice(vars.indexOf(':root {'), vars.indexOf(':root {') + 2200);
-ok(':root transition 不再包含 --color-primary', !/transition:[^;]*--color-primary\b/.test(rootBlock));
-ok(':root transition 不再包含 --color-primary-text', !/transition:[^;]*--color-primary-text\b/.test(rootBlock));
-ok(':root transition 不再包含 --color-primary-ink', !/transition:[^;]*--color-primary-ink\b/.test(rootBlock));
+ok(':root transition 统一注册 --color-primary（A0 单点层）', /--color-primary var\(--transition\)/.test(rootBlock));
+ok(':root transition 统一注册 --color-primary-text（A0 单点层）', /--color-primary-text var\(--transition\)/.test(rootBlock));
+ok(':root transition 统一注册 --color-primary-ink（A0 单点层）', /--color-primary-ink var\(--transition\)/.test(rootBlock));
 ok(':root 保留三个 blur 令牌的 0.4s 过渡', (rootBlock.match(/--blur|window-bg-blur|titlebar-blur/g) || []).length >= 3);
 ok('--transition 仍为 0.3s × --anim-speed', /--transition:\s*calc\(0\.3s\s*\*\s*var\(--anim-speed/.test(vars));
 
 const css = read('src/styles/index.css');
 const obBlock = css.slice(css.indexOf('.ob-modal,'), css.indexOf('.modal-head {'));
-ok('向导 modal-body 内文字走 var(--transition)', /background var\(--transition\), color var\(--transition\), border-color var\(--transition\)/.test(obBlock));
+ok('向导 modal-body 不再叠加元素级 color（A0 根层单点过渡）', !/(^|[\s,])color var\(--transition\)/.test(obBlock));
 ok('.modal-head/.modal-close/.ob-modal-foot 纳入统一过渡', ['modal-head', 'modal-close', 'ob-modal-foot'].every((s) => obBlock.includes(s)));
 ok('按钮保留 opacity 的 var(--transition) 过渡', /opacity var\(--transition\)/.test(obBlock));
 const color015 = css.split('\n').filter((line) => {

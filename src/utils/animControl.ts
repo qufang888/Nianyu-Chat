@@ -265,12 +265,6 @@ export const ANIM_GROUPS: AnimGroupDef[] = [
       '.ob-modal .modal-head',
       '.ob-modal .modal-close',
       '.ob-modal-foot',
-      // v3.0.31：显式色文字的语义标记（替代通配选择器），三档开关一并门控
-      '[data-theme-text]',
-      // .ob-modal / .modal-body 上也挂着同节奏的主题色过渡，必须一并门控，
-      // 否则自定义档关 theme 组时它们仍会插值，后代文字跟着父级继续渐变。
-      '.ob-modal',
-      '.modal-body',
       '.ctb-btn',
       '.stories-tab',
       '.story-node',

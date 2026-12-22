@@ -78,15 +78,15 @@ section('A. 基线身份与用户数据现状（只读复核）');
 {
   const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
   const tree = spawnSync('git', ['rev-parse', 'HEAD^{tree}'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
-  // v3.0.32 已发版：基线口径改为「当前发版 tag」，commit/tree 从 tag 现算，
+  // v3.0.33 已发版：基线口径改为「当前发版 tag」，commit/tree 从 tag 现算，
   // 同时校验 tag/commit/tree 三者一致，强度不降低。
   const tag = spawnSync('git', ['describe', '--tags', '--exact-match'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
-  ok('HEAD 精确指向发版 tag v3.0.32', tag === 'v3.0.32', tag);
-  const tagCommit = spawnSync('git', ['rev-parse', 'v3.0.32^{commit}'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
-  const tagTree = spawnSync('git', ['rev-parse', 'v3.0.32^{tree}'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
+  ok('HEAD 精确指向发版 tag v3.0.33', tag === 'v3.0.33', tag);
+  const tagCommit = spawnSync('git', ['rev-parse', 'v3.0.33^{commit}'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
+  const tagTree = spawnSync('git', ['rev-parse', 'v3.0.33^{tree}'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
   ok('HEAD commit = 发版 tag commit', head === tagCommit, head);
   ok('HEAD tree = 发版 tag tree', tree === tagTree, tree);
-  ok('tag v3.0.32 指向同一 commit', tagCommit === head, tagCommit);
+  ok('tag v3.0.33 指向同一 commit', tagCommit === head, tagCommit);
   const key = 'C:/Users/Administrator/AppData/Roaming/nianyu-client/nianyu-master.key';
   ok('用户主密钥仍在且可读（只读 stat，不记录内容）', fs.existsSync(key) && fs.statSync(key).size > 0);
   const backupRoot = 'H:/NY/_backup-Nianyu-Chat-v3.0.30-20261222-112604';
@@ -104,7 +104,7 @@ section('B. 主题：单层 0.3s 过渡 / @property 保留 / 8 类文字 t90 一
     ok(`@property ${prop} 注册仍在`, new RegExp(`@property\\s+${prop.replace(/[-]/g, '\\-')}\\s*\\{`).test(vars));
   }
   const rootBlock = vars.slice(vars.indexOf(':root {'), vars.indexOf(':root {') + 2500);
-  ok(':root 未再对颜色变量做二次插值', !/transition\s*:[^;]*--color-(primary|text|ink)\b/.test(rootBlock), rootBlock.slice(0, 200));
+  ok(':root 统一注册颜色 token 过渡（A0 单点动画层）', /--color-text var\(--transition\)/.test(rootBlock) && /--color-primary var\(--transition\)/.test(rootBlock));
   ok('--transition = 0.3s × --anim-speed 单层', /--transition:\s*calc\(0\.3s\s*\*\s*var\(--anim-speed/.test(vars));
   ok('三个 blur 令牌仍保留 0.4s 过渡（动画未被简化/删除）', (rootBlock.match(/--blur|window-bg-blur|titlebar-blur/g) || []).length >= 3);
 
@@ -116,8 +116,7 @@ section('B. 主题：单层 0.3s 过渡 / @property 保留 / 8 类文字 t90 一
     '.ob-modal .modal-body .field,', '.ob-modal .modal-body input,',
   ];
   for (const selector of eight) ok(`统一过渡块覆盖 ${selector.trim()}`, unified.includes(selector));
-  ok('统一过渡块使用 background/color/border-color var(--transition)',
-    /background var\(--transition\), color var\(--transition\), border-color var\(--transition\)/.test(unified));
+  ok('统一过渡块不再叠加 color（A0 根层单点过渡）', !/(^|[\s,])color var\(--transition\)/.test(unified));
   ok('按钮 opacity 过渡仍保留（未简化动画）', /opacity var\(--transition\)/.test(unified));
   ok('transform/opacity 的 0.15s 交互反馈未被删除', (css.match(/transition:[^;]*(transform|opacity)[^;]*0\.15s/gi) || []).length > 0);
   ok('向导无 #e06c75 硬编码', !read('src/components/OnboardingWizard.tsx').includes('#e06c75'));
@@ -685,7 +684,7 @@ section('H. i18n 10 处覆盖（translations zh/en + 8 locales）');
     }
   }
   ok('v3.0.31 发版 29 键在 10 处持续齐全', added.length === 29, `actual=${added.length}`);
-  ok('本轮 bugfix 未新增 i18n 键（相对发版 tag 零 diff）', newlyAdded.length === 0, newlyAdded.join(','));
+  ok('本轮仅修改 theme.aura 文案、未新增 i18n 键', newlyAdded.every((k) => k === 'theme.aura'), newlyAdded.join(','));
   ok('zh/en 均含全部 29 键', added.every((k) => zhKeys.includes(k) && enKeys.includes(k)));
   ok('8 个 locale 无缺失键', missing.length === 0, missing.slice(0, 8).join(','));
   ok('8 个 locale 无空值', empty.length === 0, empty.slice(0, 8).join(','));

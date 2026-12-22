@@ -1283,7 +1283,7 @@ export const translations: Record<Lang, Dict> = {
     'theme.indigo': '深海靛蓝',
     'theme.sand': '暖米浅棕',
     // v2.3.108：琉璃幻境（aura / Liquid Aura，第 15 套主题，玻璃家族）
-    'theme.aura': '琉璃幻境',
+    'theme.aura': '琉璃幻境（有 bug 待修复）',
 
     'model.needName': '请填写显示名称',
     'model.needBaseUrl': '请填写 API Base URL',
@@ -3541,7 +3541,7 @@ export const translations: Record<Lang, Dict> = {
     'theme.indigo': 'Deep Indigo',
     'theme.sand': 'Warm Sand',
     // v2.3.108: Liquid Aura (aura, 15th theme, glass family)
-    'theme.aura': 'Liquid Aura',
+    'theme.aura': 'Liquid Aura (bug pending fix)',
 
     'model.needName': 'Please enter a display name',
     'model.needBaseUrl': 'Please enter API Base URL',

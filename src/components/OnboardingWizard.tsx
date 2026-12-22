@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { api } from '../ipc';
 import { useI18n } from '../i18n/I18nContext';
 import { useTheme } from '../theme/ThemeContext';
@@ -8,6 +8,7 @@ import { ModelEditor } from './ModelEditor';
 import { SelfRoleEditor } from './SelfRoleEditor';
 import { type ParsedCharacter } from '../utils/characterCard';
 import { backupBus } from '../utils/backupBus';
+import { hasUsableModel } from '../utils/modelConfig';
 import { useToast, ToastView } from './Toast';
 
 const TOTAL = 5;
@@ -102,7 +103,7 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
   };
 
   const finish = async () => {
-    if (models.length === 0) {
+    if (!hasUsableModel(models)) {
       showToast(t('onboarding.needModel'), { error: true });
       setStep(2);
       return;
@@ -118,6 +119,28 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
     });
     onDone();
   };
+
+  /** 关闭向导：有可用模型直接完成；没有则提示并回到模型步骤。遮罩点击仍不关闭。 */
+  const closeWizard = (): void => {
+    if (!hasUsableModel(models)) {
+      showToast(t('onboarding.needModel'), { error: true });
+      setStep(2);
+      return;
+    }
+    onDone();
+  };
+
+  // ESC 与关闭按钮走同一判定，避免出现第二条“永不关闭”路径。
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      closeWizard();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [models, onDone, t]);
 
   const canNext = step !== 2 || models.length > 0;
 
@@ -162,7 +185,7 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
               {t('onboarding.subtitle')}
             </div>
           </div>
-          <span className="modal-close" onClick={() => showToast(t('onboarding.needModel'), { error: true })} title={t('onboarding.needModel')}>
+          <span className="modal-close" onClick={closeWizard} title={t('onboarding.needModel')}>
             ×
           </span>
         </div>

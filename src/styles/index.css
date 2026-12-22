@@ -35,13 +35,13 @@ body {
      见 variables.css glass / aura 块注释）。 */
   background: transparent;
   overflow: hidden;
-  transition: background var(--transition), color var(--transition);
+  /* v3.0.32 A0：color 过渡已上移到 :root 的 @property token 单点插值；body 不再叠加。 */
+  transition: background var(--transition);
 }
-/* v3.0.31 主题文字同步：显式写 `color: var(--color-*)` 的文字不会随 body 的继承色动画，
-   必须单独登记同一条 var(--transition) 单层过渡。用语义属性而非 `*`，
-   避免覆盖 .btn-primary 等局部过渡；animControl 的 theme 组负责三档开关门控。 */
-[data-theme-text] {
-  transition: color var(--transition);
+/* v3.0.32 A0：三档动画门禁。根层变量过渡在 all-off 或自定义档关闭 theme 组时瞬时归零。 */
+html.anim-off,
+html[data-anim-off~="theme"] {
+  transition: none !important;
 }
 
 button {
@@ -171,7 +171,7 @@ input[type='range']::-moz-range-thumb {
   /* 强制创建独立合成层，让子元素滚动条被窗口圆角正确裁剪 */
   transform: translateZ(0);
   /* v2.3.101：换主题时根底色/文字/边框平滑渐变，不再生硬跳变 */
-  transition: background var(--transition), color var(--transition), border-color var(--transition);
+  transition: background var(--transition), border-color var(--transition);
 }
 /* ===== v2.3.122：毛玻璃效果开关——半透明承载面（当前主题配色不变）=====
    开关打开（html[data-glass='on']）时，下列承载面背景由各主题自身令牌经 color-mix
@@ -829,7 +829,7 @@ input[type='range']::-moz-range-thumb {
   user-select: none;
   flex: 0 0 auto;
   vertical-align: middle;
-  transition: border-color var(--transition), color var(--transition);
+  transition: border-color var(--transition);
 }
 .hint-icon:hover,
 .hint-icon:focus {
@@ -1218,7 +1218,7 @@ input[type='range']::-moz-range-thumb {
 
 /* v3.0.1：聊天气泡下方「本轮已注入 Skill」状态。
    配色走主题变量（15 套主题下均自适应可读）；背景为半透明面板，不与其他图层文字重叠。
-   淡出用 transition（非 @keyframes）：关动效档时 `transition:none` 直接拉到终值，
+   淡出用 transition（非 @keyframes）：关动效档时 `transition: none` 直接拉到终值，
    不会出现「关掉动效仍卡在透明」的坑（与 .msg-action-bar 同款范式）。 */
 .skill-call-status {
   display: inline-flex;
@@ -1303,9 +1303,14 @@ html[data-anim-off~="panel"] .skill-call-spinner {
   transition: opacity calc(0.2s * var(--anim-speed, 1)) linear, transform calc(0.2s * var(--anim-speed, 1)) linear;
 }
 .scroll-to-bottom.visible {
-  opacity: 0.95;
+  opacity: 1;
   pointer-events: auto;
   transform: translateX(-50%) translateY(0);
+}
+/* v3.0.32：隐藏必须瞬时——保留入场 0.2s，但取消退场过渡，杜绝半透明卡位残影。 */
+.scroll-to-bottom:not(.visible) {
+  visibility: hidden;
+  transition: none;
 }
 .scroll-to-bottom:hover {
   opacity: 1;
@@ -1444,7 +1449,7 @@ html[data-anim-off~="panel"] .skill-call-spinner {
   color: var(--color-text-secondary);
   cursor: pointer;
   flex-shrink: 0;
-  transition: color var(--transition), border-color var(--transition), background var(--transition);
+  transition: border-color var(--transition), background var(--transition);
 }
 .idle-toggle .idle-toggle-knob {
   width: 26px;
@@ -1754,13 +1759,12 @@ html[data-anim-off~="panel"] .skill-call-spinner {
 .ob-modal .modal-body label,
 .ob-modal .modal-body label *,
 .ob-modal .modal-body .hint-icon {
-  transition: background var(--transition), color var(--transition), border-color var(--transition);
+  transition: background var(--transition), border-color var(--transition);
 }
 /* 按钮保留原有 opacity 过渡（disabled 态），同时补齐主题色过渡 */
 .ob-modal .modal-body button,
 .ob-modal-foot button {
-  transition: background var(--transition), color var(--transition), border-color var(--transition),
-    opacity var(--transition);
+  transition: background var(--transition), border-color var(--transition), opacity var(--transition);
 }
 .modal-head {
   padding: 16px 20px;
@@ -3093,7 +3097,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   border: none;
   border-radius: 6px;
   cursor: pointer;
-  transition: background var(--transition), color var(--transition);
+  transition: background var(--transition);
 }
 .event-modal .event-close-top:hover {
   background: rgba(0,0,0,0.08);
@@ -3167,7 +3171,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
      否则底部 .mini-composer 方角会穿透圆角，在左下/右下角形成双层边框伪影 */
   transform: translateZ(0);
   /* v2.3.101：小窗换主题时根底色/文字/边框平滑渐变，不再生硬跳变 */
-  transition: background var(--transition), color var(--transition), border-color var(--transition);
+  transition: background var(--transition), border-color var(--transition);
 }
 .mini-titlebar {
   display: flex;
@@ -3486,7 +3490,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   cursor: pointer;
   color: var(--titlebar-icon);
   border-radius: 6px;
-  transition: background var(--transition), color var(--transition);
+  transition: background var(--transition);
   font-size: 14px;
 }
 .ctb-btn:hover {
@@ -4114,7 +4118,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   transform-origin: left center;
   transform: translateX(-6px) scale(0.92);
   visibility: hidden;
-  transition:
+  transition: 
     opacity calc(0.24s * var(--anim-speed, 1)) cubic-bezier(0.22, 0.61, 0.36, 1),
     transform calc(0.24s * var(--anim-speed, 1)) cubic-bezier(0.22, 0.61, 0.36, 1),
     visibility 0s linear calc(0.24s * var(--anim-speed, 1)),
@@ -4125,7 +4129,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   transform: none;
   visibility: visible;
   pointer-events: auto;
-  transition:
+  transition: 
     opacity calc(0.24s * var(--anim-speed, 1)) cubic-bezier(0.22, 0.61, 0.36, 1),
     transform calc(0.24s * var(--anim-speed, 1)) cubic-bezier(0.22, 0.61, 0.36, 1),
     visibility 0s linear 0s,
@@ -4671,7 +4675,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: background var(--transition), color var(--transition);
+  transition: background var(--transition);
 }
 .search-suggest-item.active {
   /* v3.0.26 QA Round 1：裸主色底 + primary-text 在 12/14 主题只有 2.38~4.49:1。
@@ -4752,7 +4756,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   line-height: 1;
   padding: 3px 5px;
   border-radius: var(--radius-sm);
-  transition: background var(--transition), color var(--transition);
+  transition: background var(--transition);
 }
 .list-search-clear:hover { background: var(--color-hover); color: var(--color-text); }
 .list-search-rowline { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -4790,7 +4794,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
-  transition: background var(--transition), color var(--transition);
+  transition: background var(--transition);
 }
 .inactive-folder-head:hover { background: var(--color-hover); }
 .inactive-folder-caret {
@@ -5185,7 +5189,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
         视觉上是「从图标边缘撑开」，而不是从软件窗口右缘滑入，也不是从面板自身中心淡入。
      2) 基态 = 收起态（transform + opacity 都写在基态里），展开态只写 none/1。
         这是 useRetract.ts 注释里强调的「基态陷阱」的正确写法：
-        动效被 .anim-off / data-anim-off~="queue" 门禁 kill 时（transition:none），
+        动效被 .anim-off / data-anim-off~="queue" 门禁 kill 时（transition: none），
         元素直接落到基态（收起），不会出现「停在动画末态、面板关不掉」。
         若反过来把「展开」写成基态、用 animation 播放，一旦动画被 kill 就会永远停在可见态。
      3) visibility 用「延时切换」参与过渡：收起时等动画播完再隐藏（否则立刻消失、没有缩回动画），
@@ -5197,7 +5201,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition:
+  transition: 
     transform calc(0.2s * var(--anim-speed, 1)) linear,
     opacity calc(0.2s * var(--anim-speed, 1)) linear,
     visibility 0s linear calc(0.2s * var(--anim-speed, 1));
@@ -5207,7 +5211,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  transition:
+  transition: 
     transform calc(0.2s * var(--anim-speed, 1)) linear,
     opacity calc(0.2s * var(--anim-speed, 1)) linear,
     visibility 0s linear 0s;
@@ -5743,7 +5747,7 @@ body.ny-drop-chat .quick-import-overlay {
      不会像 @keyframes 那样退回 opacity:0 的基态导致永久不可见。 */
   opacity: 0;
   transform: translateY(4px);
-  transition:
+  transition: 
     opacity calc(0.18s * var(--anim-speed, 1)) linear,
     transform calc(0.18s * var(--anim-speed, 1)) linear,
     border-color calc(0.15s * var(--anim-speed, 1)) linear;
@@ -5929,7 +5933,7 @@ html[data-anim-off~='theme'] .qip-item {
 
      ── 关键：必须用 transition，**绝对不能用 @keyframes** ──────────────
      这是本段最重要的技术约束，直接决定「动效开关关掉后会不会坏」：
-       · transition：基态 = 未就绪（opacity:0）。被 `transition:none !important` 抹掉后，
+       · transition：基态 = 未就绪（opacity:0）。被 `transition: none !important` 抹掉后，
          加 .is-in 就是**瞬间跳到 opacity:1** → 按钮照常可见，两档表现一致。
        · @keyframes：`animation:none !important` 会把关键帧**整个移除**，元素退回
          **基态样式**，而基态恰恰是 opacity:0 / translateY(-6px) → **按钮永久不可见**。
@@ -5966,7 +5970,7 @@ html[data-anim-off~='theme'] .qip-item {
   pointer-events: auto;
 }
 /* ===== v2.3.96：动效被关掉时的兜底（双保险，但**不是**唯一保障）=====
-   上面已论证：纯 transition 实现在 `transition:none` 下天然不会卡住。
+   上面已论证：纯 transition 实现在 `transition: none` 下天然不会卡住。
    但仍显式写死「关档时就绪态必须完全不透明」，理由有三：
      ① **可证伪**：把「关档后 opacity 是否为 1」变成一条能自动断言的 CSS 契约，
         而不依赖「transition 被 kill 一定跳到终值」这条隐含推理；
@@ -6005,7 +6009,7 @@ html[data-anim-off~="panel"] .msg-action-bar.is-in {
   background: var(--color-text-secondary);
   flex: none;
   vertical-align: middle;
-  /* ⚠️ 必须 transition（非 @keyframes）：关掉动效档时 `transition:none` 把元素直接拉到终值，
+  /* ⚠️ 必须 transition（非 @keyframes）：关掉动效档时 `transition: none` 把元素直接拉到终值，
      隔断线照常可见（仅不再有过渡），不会像 keyframes 那样退回基态导致消失。随 --anim-speed 缩放。*/
   transition: width calc(0.18s * var(--anim-speed, 1)) ease,
               margin calc(0.18s * var(--anim-speed, 1)) ease,
@@ -6510,7 +6514,7 @@ html[data-anim-off~='panel'] .msg-action-divider {
   background: var(--color-panel);
   color: var(--color-text-secondary);
   cursor: pointer;
-  transition: background var(--transition), color var(--transition);
+  transition: background var(--transition);
 }
 .stats-rank-switch button.active {
   background: var(--color-primary);
@@ -6606,7 +6610,7 @@ html[data-anim-off~='panel'] .msg-action-divider {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background var(--transition), color var(--transition), border-color var(--transition);
+  transition: background var(--transition), border-color var(--transition);
 }
 .stats-fav-edit-btn:hover {
   background: var(--color-hover);
@@ -6815,7 +6819,7 @@ html[data-anim-off~='panel'] .msg-action-divider {
   background: var(--color-panel);
   color: var(--color-text-secondary);
   cursor: pointer;
-  transition: background var(--transition), color var(--transition), border-color var(--transition);
+  transition: background var(--transition), border-color var(--transition);
 }
 .stats-fav-gender-pick button:hover {
   background: var(--color-hover);
@@ -7107,7 +7111,7 @@ html[data-anim-off~='panel'] .msg-action-divider {
   font-size: 15px;
   line-height: 1;
   cursor: pointer;
-  transition: color var(--transition), background var(--transition), border-color var(--transition);
+  transition: background var(--transition), border-color var(--transition);
 }
 .tr-seg-del:hover:not(:disabled) {
   color: var(--color-danger);
@@ -7317,7 +7321,7 @@ html[data-anim-off~='panel'] .msg-action-divider {
   font-size: calc(12px * var(--font-scale));
   font-family: inherit;
   cursor: pointer;
-  transition: background-color var(--transition), color var(--transition);
+  transition: background-color var(--transition);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

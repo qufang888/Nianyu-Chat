@@ -22,6 +22,7 @@ import {
   baseUrlPlaceholder,
   baseUrlOnProviderSwitch,
 } from '../utils/modelFieldHints';
+import { isModelConfigComplete } from '../utils/modelConfig';
 
 /** v3.0.32：按供应商选择 API Key 占位提示（i18n key，动态匹配协议）。 */
 function apiKeyPhKey(provider: Provider): string {
@@ -357,9 +358,13 @@ export const ModelEditor: React.FC<{
   };
 
   const save = () => {
-    if (!cfg.name.trim()) return setMsg(t('model.needName'));
-    if (!isHiddenBase && !cfg.baseUrl.trim()) return setMsg(t('model.needBaseUrl'));
-    if (!cfg.model.trim()) return setMsg(t('model.needModelId'));
+    // v3.0.32：完整性判定复用 src/utils/modelConfig.ts 单一真源；
+    // 仍保留逐项提示，确保用户知道缺哪一栏。
+    if (!isModelConfigComplete(cfg)) {
+      if (!cfg.name.trim()) return setMsg(t('model.needName'));
+      if (!isHiddenBase && !cfg.baseUrl.trim()) return setMsg(t('model.needBaseUrl'));
+      return setMsg(t('model.needModelId'));
+    }
     // 自定义参数（Body）：仅当非空时校验 JSON 合法性，非法则阻止保存并提示
     if (cfg.customParams && cfg.customParams.trim()) {
       try {

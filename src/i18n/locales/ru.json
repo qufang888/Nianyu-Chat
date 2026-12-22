@@ -2047,7 +2047,7 @@
   "stats.tokenRankHint": "Меньше 10% объединяется в «Прочее»",
   "stats.tokens": "Использовано токенов",
   "stats.viewAll": "Показать все",
-  "theme.aura": "Liquid Aura",
+  "theme.aura": "Liquid Aura (bug pending fix)",
   "theme.azure": "Спокойный лазурный",
   "theme.cyber": "Киберный лайм",
   "theme.dark": "Минимальная тёмная",

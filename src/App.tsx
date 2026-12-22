@@ -41,6 +41,7 @@ import QueueDock from './components/QueueDock';
 import { UpdatePopup } from './components/UpdatePopup';
 import { TutorialOverlay } from './components/TutorialOverlay';
 import { isGroupEnabled } from './utils/animControl';
+import { hasUsableModel } from './utils/modelConfig';
 import type { Role, QuickImportResult, QuickImportPreviewItem } from './types';
 
 type View = 'chats' | 'contacts' | 'compare' | 'settings' | 'stats' | 'library' | 'moments' | 'characters' | 'diary';
@@ -323,7 +324,7 @@ export default function App() {
 
   // 首次启动向导：未走过初始设置 或 没有配置模型时弹出，添加模型为必填。
   useEffect(() => {
-    if (!showSplash && settings && (!settings.firstRunDone || !settings.models?.length)) setShowOnboarding(true);
+    if (!showSplash && settings && (!settings.firstRunDone || !hasUsableModel(settings.models))) setShowOnboarding(true);
   }, [showSplash, settings]);
 
   // v2.3.111 需求 6（渲染层兜底）：设置异步到达后若「开屏欢迎语」动画组被关

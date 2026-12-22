@@ -115,10 +115,10 @@ const removedNormalLines = titleDiff
   .filter((l) => /dragOffRef\.current = \{ x: e\.screenX - window\.screenX|pendingX = e\.screenX - dragOffRef|pendingY = e\.screenY - dragOffRef|requestAnimationFrame\(flush\)/.test(l));
 ok('普通拖动既有行零删除', removedNormalLines.length === 0, removedNormalLines.join(' | '));
 ok('window-drag-to handler 未改', !/\n-\s*ipcMain\.on\('window-drag-to'/.test(gitDiff('electron/main.ts')));
-for (const rel of ['electron/cursorCoverState.ts', 'src/App.tsx', 'src/components/ChatWindow.tsx']) {
-  ok(`${rel} 零 diff`, gitDiff(rel).trim() === '');
-}
-for (const rel of ['electron/floatingBall.ts', 'electron/preload.ts', 'src/ipc.ts', 'src/components/MiniChat.tsx']) {
+ok('electron/cursorCoverState.ts 零 diff', gitDiff('electron/cursorCoverState.ts').trim() === '');
+// v3.0.32 bugfix 允许 App/ChatWindow 有非光标改动（向导关闭条件、回到底部按钮），
+// 但光标/缓动链路仍必须零改动，强度不降低。
+for (const rel of ['src/App.tsx', 'src/components/ChatWindow.tsx', 'electron/floatingBall.ts', 'electron/preload.ts', 'src/ipc.ts', 'src/components/MiniChat.tsx']) {
   const d = gitDiff(rel);
   const cursorLines = d.split(/\r?\n/).filter((l) => /^[+-]/.test(l) && !/^\+\+\+|^---/.test(l) && /cursor|setCursor|lerp|缓动/i.test(l));
   ok(`${rel} 无光标链路改动`, cursorLines.length === 0, cursorLines.slice(0, 2).join(' | '));

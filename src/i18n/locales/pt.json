@@ -2047,7 +2047,7 @@
   "stats.tokenRankHint": "Abaixo de 10% é agrupado em \"Outros\"",
   "stats.tokens": "Tokens usados",
   "stats.viewAll": "Ver tudo",
-  "theme.aura": "Liquid Aura",
+  "theme.aura": "Liquid Aura (bug pending fix)",
   "theme.azure": "Azure tranquilo",
   "theme.cyber": "Lima cibernética",
   "theme.dark": "Escuro minimalista",

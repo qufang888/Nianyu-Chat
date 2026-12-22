@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * 基线验证脚本：验证 HEAD 是否精确指向当前发版 tag v3.0.32、工作区相对该 tag
+ * 基线验证脚本：验证 HEAD 是否精确指向当前发版 tag v3.0.33、工作区相对该 tag
  * 的增量是否在已评审白名单内、且不含上一轮已回退的拖动补丁残留。
  *
- * T01 原口径锁死 v3.0.30（9611029b…）；v3.0.32 已正式发版（commit/tree 从 tag 现算），
+ * T01 原口径锁死 v3.0.30（9611029b…）；v3.0.33 已正式发版（commit/tree 从 tag 现算），
  * 故改为「相对当前发版 tag 的增量」口径，保留 tag/commit/tree/工作区/红线的全部强度。
  *
  * 用法：node scripts/verify-v3031-baseline.mjs [repoRoot]
@@ -31,13 +31,13 @@ function gitForExpected(args) {
   }).trim();
 }
 const EXPECTED = Object.freeze({
-  tag: 'v3.0.32',
-  commit: gitForExpected(['rev-parse', 'v3.0.32^{commit}']),
-  tree: gitForExpected(['rev-parse', 'v3.0.32^{tree}']),
+  tag: 'v3.0.33',
+  commit: gitForExpected(['rev-parse', 'v3.0.33^{commit}']),
+  tree: gitForExpected(['rev-parse', 'v3.0.33^{tree}']),
 });
 
 /**
- * 相对发版 tag v3.0.32 的已评审增量：仅这些已跟踪文件允许有未暂存修改。
+ * 相对发版 tag v3.0.33 的已评审增量：仅这些已跟踪文件允许有未暂存修改。
  * 空集合同样通过（发版后工作区干净）。此白名单只放宽「相对当前 tag 的增量」，
  * 不放宽暂存区、未白名单未跟踪文件、tag/commit/tree 或安全红线。
  */
@@ -48,20 +48,42 @@ const EXPECTED_DIRTY_TRACKED = Object.freeze([
   'scripts/verify-floating-native-cursor.mjs',
   'scripts/verify-launch-cursor.mjs',
   'scripts/verify-v3031-baseline.mjs',
+  'scripts/verify-portable-compat.mjs',
+  'scripts/verify-theme-surface-matrix.mjs',
+  'scripts/verify-v3031-theme-transition.mjs',
+  'scripts/verify-v3031-drag-restore.mjs',
+  'scripts/verify-v3031-theme-text-sync.mjs',
+  'src/App.tsx',
+  'src/components/ChatWindow.tsx',
+  'src/components/ModelEditor.tsx',
   'src/components/OnboardingWizard.tsx',
   'src/components/Settings.tsx',
+  'src/i18n/locales/de.json',
+  'src/i18n/locales/es.json',
+  'src/i18n/locales/fr.json',
+  'src/i18n/locales/ja.json',
+  'src/i18n/locales/ko.json',
+  'src/i18n/locales/pt.json',
+  'src/i18n/locales/ru.json',
+  'src/i18n/locales/zh-Hant.json',
+  'src/i18n/translations.ts',
   'src/cursor/cursorEngine.ts',
   'src/cursor/nativeCursorGuard.ts',
   'src/floating-ball.ts',
   'src/styles/index.css',
+  'src/theme/variables.css',
   'src/utils/animControl.ts',
 ]);
 
-/** 相对发版 tag v3.0.32 允许新增的未跟踪交付物。 */
+/** 相对发版 tag v3.0.33 允许新增的未跟踪交付物。 */
 const EXPECTED_DIRTY_UNTRACKED = Object.freeze([
   'docs/qa-v3031-bugfix-final.md',
+  'docs/design-v3.0.32-bugfix-spec.md',
+  'docs/qa-v30332-final.md',
   'scripts/verify-v3031-cursor-single.mjs',
   'scripts/verify-v3031-theme-text-sync.mjs',
+  'scripts/verify-v30332-bugfixes.mjs',
+  'src/utils/modelConfig.ts',
 ]);
 
 /** 上一轮已回退拖动补丁的特征串；基线中必须 0 命中。 */
@@ -112,6 +134,10 @@ const T01_ALLOWED_UNTRACKED = Object.freeze([
   'src/utils/fontRegistry.ts',
   'src/utils/maxDragRestore.ts',
   'src/utils/settingsSearchHistory.ts',
+  'docs/design-v3.0.32-bugfix-spec.md',
+  'docs/qa-v30332-final.md',
+  'scripts/verify-v30332-bugfixes.mjs',
+  'src/utils/modelConfig.ts',
 ]);
 
 /** 基线必须存在的关键文件。 */

@@ -57,6 +57,38 @@
   initial-value: 0px;
 }
 
+/* v3.0.32 A0 全量审计：纯色主题 token 统一注册为可动画 <color>，
+   由 :root 单点插值；渐变 token 不注册。已有 4 项（primary/primary-text/primary-ink/chat-scrim）不重复。 */
+@property --color-text { syntax: '<color>'; inherits: true; initial-value: #1a1a1a; }
+@property --color-text-secondary { syntax: '<color>'; inherits: true; initial-value: #6b6b6b; }
+@property --color-text-muted { syntax: '<color>'; inherits: true; initial-value: #8a8a8a; }
+@property --color-nav-icon { syntax: '<color>'; inherits: true; initial-value: #9a9a9a; }
+@property --color-nav-active { syntax: '<color>'; inherits: true; initial-value: #07c160; }
+@property --color-system-msg { syntax: '<color>'; inherits: true; initial-value: #6b6b6b; }
+@property --color-select-text { syntax: '<color>'; inherits: true; initial-value: #1a1a1a; }
+@property --color-bubble-ai-text { syntax: '<color>'; inherits: true; initial-value: #1a1a1a; }
+@property --color-bubble-user-text { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
+@property --color-input-fg { syntax: '<color>'; inherits: true; initial-value: #1a1a1a; }
+@property --color-success { syntax: '<color>'; inherits: true; initial-value: #10b981; }
+@property --color-warn { syntax: '<color>'; inherits: true; initial-value: #f59e0b; }
+@property --color-info { syntax: '<color>'; inherits: true; initial-value: #3b82f6; }
+@property --color-danger { syntax: '<color>'; inherits: true; initial-value: #ff4d4f; }
+@property --color-danger-text { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
+@property --color-panel { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
+@property --color-panel-alt { syntax: '<color>'; inherits: true; initial-value: #f7f7f7; }
+@property --color-chat-bg { syntax: '<color>'; inherits: true; initial-value: #f5f5f5; }
+@property --color-nav-bg { syntax: '<color>'; inherits: true; initial-value: #2e2e2e; }
+@property --color-input-bg { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
+@property --color-hover { syntax: '<color>'; inherits: true; initial-value: #ececec; }
+@property --color-border { syntax: '<color>'; inherits: true; initial-value: #e3e3e3; }
+@property --color-select-bg { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
+@property --color-bubble-ai { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
+@property --color-flash-bg { syntax: '<color>'; inherits: true; initial-value: color-mix(in srgb, #07c160 18%, #ffffff); }
+@property --color-flash-ring { syntax: '<color>'; inherits: true; initial-value: color-mix(in srgb, #07c160 55%, #ffffff); }
+@property --color-search-surface { syntax: '<color>'; inherits: true; initial-value: color-mix(in srgb, #07c160 14%, #ffffff); }
+@property --color-search-hl-bg { syntax: '<color>'; inherits: true; initial-value: color-mix(in srgb, #07c160 26%, #ffffff); }
+@property --color-search-active-bg { syntax: '<color>'; inherits: true; initial-value: color-mix(in srgb, #07c160 30%, #ffffff); }
+
 :root {
   --radius: 10px;
   --radius-sm: 6px;
@@ -68,13 +100,20 @@
   --line-height: 1.6;
   /* v2.3.97：跟随全局动画速度倍率（--anim-speed 由 animControl.applyAnimControl 写入各 document） */
   --transition: calc(0.3s * var(--anim-speed, 1)) ease;
-  /* v3.0.31 主题渐变同步：上方三个 @property 颜色注册**保留**（getComputedStyle 求值 /
-     自动对比度依赖它们），但 :root 不再对它们做二次动画。
-     旧实现同时让「变量在 :root 上 0.4s 插值」与「元素 color 在 0.3s 内追随移动目标」→
-     两次 ease 串联形成 ≈0.7s 长尾，与未注册变量（瞬时跳变 + 单次 0.3s）的文字不同步。
-     现在主题色变化只由元素层 color/background/border-color 的 var(--transition) 单层承担。
-     v2.3.122：三个模糊令牌没有后代二次过渡，保留 0.4s 平滑渐变。 */
-  transition: --blur calc(0.4s * var(--anim-speed, 1)) ease,
+  /* v3.0.32 A0：唯一主题色动画层。所有注册过的纯色 token 在 :root 统一 0.3s 插值；
+     元素层不再额外过渡 color，避免「变量 0.3s + 元素 0.3s」双缓动。
+     v2.3.122 三个模糊令牌没有后代二次过渡，保留 0.4s。 */
+  transition:
+    --color-text var(--transition), --color-text-secondary var(--transition), --color-text-muted var(--transition),
+    --color-primary var(--transition), --color-primary-text var(--transition), --color-primary-ink var(--transition),
+    --color-nav-icon var(--transition), --color-nav-active var(--transition), --color-system-msg var(--transition),
+    --color-select-text var(--transition), --color-bubble-ai-text var(--transition), --color-bubble-user-text var(--transition),
+    --color-input-fg var(--transition), --color-success var(--transition), --color-warn var(--transition), --color-info var(--transition),
+    --color-danger var(--transition), --color-danger-text var(--transition), --color-panel var(--transition), --color-panel-alt var(--transition),
+    --color-chat-bg var(--transition), --color-nav-bg var(--transition), --color-input-bg var(--transition), --color-hover var(--transition),
+    --color-border var(--transition), --color-select-bg var(--transition), --color-bubble-ai var(--transition), --color-flash-bg var(--transition),
+    --color-flash-ring var(--transition), --color-search-surface var(--transition), --color-search-hl-bg var(--transition), --color-search-active-bg var(--transition),
+    --blur calc(0.4s * var(--anim-speed, 1)) ease,
     --window-bg-blur calc(0.4s * var(--anim-speed, 1)) ease,
     --titlebar-blur calc(0.4s * var(--anim-speed, 1)) ease;
   /* v2.3.101：文字用主色默认 = 主色本身（未染色时渲染与旧版逐像素一致）。
@@ -721,34 +760,36 @@
     color-mix(in srgb, var(--aura-accent) 8%, #181a60) 68%,
     color-mix(in srgb, var(--aura-accent) 6%, #2a1257) 100%
   );
-  --color-panel: rgba(255, 255, 255, 0.14);
-  --color-panel-alt: rgba(255, 255, 255, 0.10);
-  --color-chat-bg: rgba(255, 255, 255, 0.07);
+  /* v3.0.32 修：承载面统一改为不透明深色，保留 accent 色相与玻璃观感；
+     浅色半透明底叠在浅色桌面/高亮背景上会让浅字跌破 WCAG AA。 */
+  --color-panel: color-mix(in srgb, var(--aura-accent) 8%, #0d2338);
+  --color-panel-alt: color-mix(in srgb, var(--aura-accent) 5%, #0a1b2e);
+  --color-chat-bg: color-mix(in srgb, var(--aura-accent) 5%, #0a1c2c);
   /* 文字为浅色，--color-bg 是深海靛渐变（无法用作 scrim），
      显式给深色遮罩，保证聊天背景图上浅字仍 ≥4.5:1。 */
   --color-chat-scrim: rgba(6, 20, 34, 0.72);
-  --color-nav-bg: rgba(8, 18, 34, 0.50);
+  --color-nav-bg: color-mix(in srgb, var(--aura-accent) 8%, #081626);
   --color-nav-icon: rgba(255, 255, 255, 0.72);
   --color-nav-active: color-mix(in srgb, var(--aura-accent) 50%, #b5fff0);
   --color-text: #eef7fb;
-  --color-text-secondary: rgba(226, 242, 248, 0.72);
-  --color-border: color-mix(in srgb, color-mix(in srgb, var(--aura-accent) 40%, #a0dceb) 22%, transparent);
+  --color-text-secondary: #b9d0db;
+  --color-border: color-mix(in srgb, var(--aura-accent) 22%, #2f5a70);
   --color-bubble-user: linear-gradient(
     135deg,
     color-mix(in srgb, var(--aura-accent) 60%, #04706c),
     #3f7fd6
   );
   --color-bubble-user-text: #ffffff;
-  --color-bubble-ai: rgba(255, 255, 255, 0.16);
+  --color-bubble-ai: color-mix(in srgb, var(--aura-accent) 8%, #10263b);
   --color-bubble-ai-text: #eef7fb;
-  --color-input-bg: rgba(255, 255, 255, 0.16);
+  --color-input-bg: color-mix(in srgb, var(--aura-accent) 8%, #0d2338);
   --color-hover: color-mix(in srgb, var(--aura-accent) 12%, transparent);
   --shadow-panel: 0 8px 32px rgba(2, 12, 28, 0.42), 0 2px 8px rgba(2, 12, 28, 0.30);
   --blur: 34px;
-  --color-system-msg: rgba(190, 230, 240, 0.75);
+  --color-system-msg: #a9c8d6;
   --color-select-bg: #0e2438;
   --color-select-text: #eef7fb;
-  --color-text-muted: rgba(220, 240, 248, 0.85);
+  --color-text-muted: #b9d0db;
   /* 琉璃幻境：标题栏半透明 + 磨砂；根容器半透明可透出桌面（同 glass 族范式）
      v2.3.110 需求 1：v2.3.109 起 body 透明化，「双层叠加 --app-bg」变「.app-root 单层」，
      有效不透明度从双层合成 1-(1-0.80)²≈0.96 回落到单层 0.80~0.82 → 观感太透。
@@ -756,7 +797,7 @@
      alpha 提高只会让底色更实，浅色文字对比度只增不减。 */
   --app-bg: linear-gradient(150deg, rgba(6, 46, 56, 0.96) 0%, rgba(11, 47, 85, 0.96) 38%, rgba(28, 42, 104, 0.96) 68%, rgba(44, 30, 94, 0.96) 100%);
   --window-bg-blur: 36px;
-  --titlebar-bg: rgba(10, 24, 40, 0.42);
+  --titlebar-bg: color-mix(in srgb, var(--aura-accent) 8%, #0a1828);
   --titlebar-text: #eef7fb;
   --titlebar-icon: rgba(255, 255, 255, 0.85);
   --titlebar-btn-hover: color-mix(in srgb, var(--aura-accent) 16%, transparent);

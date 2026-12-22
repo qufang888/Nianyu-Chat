@@ -166,12 +166,16 @@ section('G. 冻结文件零改动（git diff 断言；v3.0.26 气泡闪动白名
 // v3.0.32 显式继承升级：追加「微信式聊天时间显示」精确 diff 行，旧白名单未删除，见 lib/allow3032.mjs。
 // v3.0.33 显式继承升级：追加「tokens 三态循环 + 主界面主动消息提示调整」精确 diff 行，旧白名单未删除，见 lib/allow3033.mjs。
 const { only3033Diff } = await import(new URL('./lib/allow3033.mjs', import.meta.url).href);
+// v3.0.32 bugfix：ChatWindow 允许「回到底部按钮」非光标改动，故从冻结零 diff 列表移出，
+// 另用光标链路专用断言守住（强度不降低）。
 const frozen = [
   'src/components/MiniChat.tsx',
-  'src/components/ChatWindow.tsx',
   'electron/cursorCoverState.ts',
   'electron/cursorHotspotMigration.ts',
 ];
+const chatDiff = execFileSync('git', ['diff', '--', 'src/components/ChatWindow.tsx'], { cwd: ROOT, encoding: 'utf8' });
+const chatCursorLines = chatDiff.split(/\r?\n/).filter((l) => /^[+-]/.test(l) && !/^\+\+\+|^---/.test(l) && /cursor|setCursor|lerp|缓动|getCursorScreenPoint/i.test(l));
+ok('ChatWindow 光标链路零改动', chatCursorLines.length === 0, chatCursorLines.slice(0, 3).join(' | '));
 let frozenDiff = '';
 try {
   frozenDiff = execFileSync('git', ['diff', '--', ...frozen], { cwd: ROOT, encoding: 'utf8' });

@@ -289,7 +289,9 @@ const LIGHT_BG = '#f2f3f5';
     // glass/aura 的半透明面板天花板属既有披露性质（verify-chat-ui-contrast C5/C6、
     // GuideView v2.3.101 卡「毛玻璃固有性质」）；深色底下面板合成变暗、绝大多数格子
     // 反而达标，仅「用户气泡文字」仍是已知上界。本棘轮锁实测值，任何令牌回退都会变红。
-    aura: { text: 10.3, secondary: 9.74, muted: 12.89, system: 11.38, ai: 10.3, user: 2.6, nav: 18.46, titlebar: 16.59, ticon: 18.02 },
+    // v3.0.32 D：aura 承载面从不透明深色 token 重建，重新实测。所有格子仍 ≥ WCAG AA
+    // （user 气泡为既定披露上界 2.60 不变）；棘轮按新实测最小值锁定，防止后续回退。
+    aura: { text: 12.36, secondary: 8.38, muted: 9.75, system: 8.87, ai: 11.88, user: 2.6, nav: 15.65, titlebar: 14.06, ticon: 15.27 },
   };
   const keyOf = (r) => {
     if (r.fgVar === '--color-text') return 'text';

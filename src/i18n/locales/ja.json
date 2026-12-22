@@ -2047,7 +2047,7 @@
   "stats.tokenRankHint": "10% 未満は「その他」にまとめます",
   "stats.tokens": "トークン使用量",
   "stats.viewAll": "すべて表示",
-  "theme.aura": "リキッドオーラ",
+  "theme.aura": "リキッドオーラ（バグ修正待ち）",
   "theme.azure": "落ち着いたアズール",
   "theme.cyber": "サイバーライム",
   "theme.dark": "ミニマルダーク",

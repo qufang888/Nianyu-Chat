@@ -2047,7 +2047,7 @@
   "stats.tokenRankHint": "佔比低於 10% 的併入「其他」",
   "stats.tokens": "Token 用量",
   "stats.viewAll": "查看全部",
-  "theme.aura": "琉璃幻境",
+  "theme.aura": "琉璃幻境（有 bug 待修正）",
   "theme.azure": "靜謐青藍",
   "theme.cyber": "賽博青檸",
   "theme.dark": "極簡暗色",

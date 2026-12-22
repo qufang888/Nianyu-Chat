@@ -2047,7 +2047,7 @@
   "stats.tokenRankHint": "10% 미만은 \"기타\"로 합쳐집니다",
   "stats.tokens": "토큰 사용량",
   "stats.viewAll": "전체 보기",
-  "theme.aura": "리퀴드 오라",
+  "theme.aura": "리퀴드 오라 (버그 수정 예정)",
   "theme.azure": "차분한 Azure",
   "theme.cyber": "사이버 라임",
   "theme.dark": "미니멀 다크",

@@ -3896,7 +3896,9 @@ export const ChatWindow: React.FC<{
 
 
   const scrollToBottom = () => {
-
+    // v3.0.32：点击即隐藏按钮，不等 smooth 滚动触发 onScroll 再隐藏；
+    // 否则按钮会在淡出 0.2s 内以半透明状态停在输入框上沿，用户看到“卡位”。
+    setShowScrollBtn(false);
     // v3.0.1-beta.4：手动回底 → 恢复跟随（后续新内容继续自动跟随）
     stickRef.current?.resumeFollowing();
 
