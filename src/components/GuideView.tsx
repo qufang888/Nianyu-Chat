@@ -873,6 +873,19 @@ const GUIDE: GuideSection[] = [
       </>
     ),
   },
+  {
+    id: 'guide-v3037',
+    title: 'v3.0.37 验证闸门收尾修正',
+    kw: ['验证闸门', '悬浮球', '双光标', '假红', '干净工作区', '前方'],
+    body: (
+      <>
+        <ul>
+          <li><b>验证闸门修正</b>：悬浮球双光标验证脚本改为校验修复存在性与非球窗区域一致性，发版后干净工作区不再假红；产品代码零改动。</li>
+          <li>本版署名：前方。</li>
+        </ul>
+      </>
+    ),
+  },
 ];
 
 export function GuideView({ open, onClose }: { open: boolean; onClose: () => void }) {

@@ -93,10 +93,17 @@ ok('红线：本窗 mountCursor 与 HEAD 完全一致',
   sliceFunction(ballSrc, 'mountCursor') !== null &&
   sliceFunction(ballSrc, 'mountCursor') === sliceFunction(headSrc, 'mountCursor'));
 
-const CHANGED_FILES = git(['diff', '--name-only']).trim().split(/\r?\n/).filter(Boolean);
-ok('红线：悬浮球双光标修复所在文件 src/floating-ball.ts 已改（其非球窗区域已逐字比对，见上）',
-  CHANGED_FILES.includes('src/floating-ball.ts'),
-  JSON.stringify(CHANGED_FILES));
+// 发版后工作区干净时 git diff 为空属正常，不能用「文件在未提交 diff 中」当红线（会假红）。
+// 改为校验「修复确实存在于当前文件 + 非球窗区域与 HEAD 逐字一致」：
+// 一旦有人回退 ballInteractive 成对修复、或改了 makeInteractive/mountPanel/mountMenu/mountCursor，仍必然变红。
+ok('红线：悬浮球双光标修复存在于当前文件且非球窗区域与 HEAD 逐字一致（发版后干净工作区同样通过）',
+  /let ballInteractive = false;/.test(ballSrc) &&
+  /if \(inside && !ballInteractive\)/.test(ballSrc) &&
+  /ballOwnedInside && ballInteractive/.test(ballSrc) &&
+  sliceFunction(ballSrc, 'makeInteractive') === sliceFunction(headSrc, 'makeInteractive') &&
+  sliceFunction(ballSrc, 'mountPanel') === sliceFunction(headSrc, 'mountPanel') &&
+  sliceFunction(ballSrc, 'mountMenu') === sliceFunction(headSrc, 'mountMenu') &&
+  sliceFunction(ballSrc, 'mountCursor') === sliceFunction(headSrc, 'mountCursor'));
 
 // ============================================================================
 // B. 行为级 harness（真实模块 + DOM 桩）
