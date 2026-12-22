@@ -196,9 +196,10 @@ try {
 // v3.0.27 显式继承升级：原「仅允许 v3.0.26 气泡闪动增量」断言升级为
 // 「v3.0.26 增量 + v3.0.27 视频参数 UI 增量」，旧白名单未删除，见 lib/allow3027.mjs。
 // v3.0.31 显式继承升级：追加「自动随机事件信号订阅」白名单，旧白名单未删除，见 lib/allow3031.mjs。
-const { only3031Diff } = await import(new URL('./lib/allow3031.mjs', import.meta.url).href);
-const diffVerdict3029 = only3031Diff(diff);
-ok('冻结区 + App.tsx 相对新基线仅允许 v3.0.26 气泡闪动 + v3.0.27 视频参数 + v3.0.29 工具栏开关态 + v3.0.31 自动随机事件订阅增量（显式升级）', diffVerdict3029.ok,
+// v3.0.32 显式继承升级：追加「微信式聊天时间显示」精确 diff 行，旧白名单未删除，见 lib/allow3032.mjs。
+const { only3032Diff } = await import(new URL('./lib/allow3032.mjs', import.meta.url).href);
+const diffVerdict3029 = only3032Diff(diff);
+ok('冻结区 + App.tsx 相对新基线仅允许 v3.0.26 气泡闪动 + v3.0.27 视频参数 + v3.0.29 工具栏开关态 + v3.0.31 自动随机事件订阅 + v3.0.32 聊天时间显示增量（显式升级）', diffVerdict3029.ok,
   diffVerdict3029.bad.slice(0, 3).join(' | ') || diff.slice(0, 200));
 const app = read('src/App.tsx');
 ok('任务 #1 光标修复仍完整保留',

@@ -12,6 +12,8 @@ import { useI18n } from '../i18n/I18nContext';
 import { useTheme } from '../theme/ThemeContext';
 
 import type { ChatListItem, ChatMessage, ChatType, Role, SelfRole, UpdateStatus, WorldBook } from '../types';
+// v3.0.30：微信式聊天时间显示统一纯函数（阈值集中、位置/视觉不变）
+import { chatTimeThresholdMs, computeDateSeparators, formatClock, formatDateSeparatorParts, shouldShowTime } from '../utils/chatTime';
 // v3.0.27：生视频参数控件（主窗弹窗 + 图生视频共用）
 import VideoOptionsFields, { DEFAULT_VIDEO_OPTIONS, toVideoGenerateOptions, type VideoOptionsValue } from './VideoOptionsFields';
 
@@ -175,6 +177,8 @@ export const ChatWindow: React.FC<{
   // v3.0.1-beta.11：位置记忆统一走 ThemeContext 的 settings（与小窗同口径），
   // 在首次 render 就把 storiesDockTop 交给 Hook，不再渲染后异步回灌。
   const { settings: appSettings } = useTheme();
+  // v3.0.30：聊天时间分组阈值来自 settings，改动后立即重算（历史/实时/分页一致）
+  const chatTimeThreshold = chatTimeThresholdMs(appSettings?.chatTimeGroupMinutes);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
 
@@ -6061,9 +6065,12 @@ export const ChatWindow: React.FC<{
 
   )}
 
-  {allMessagesUnique.filter((m) => (collapsed ? expandedIds.has(m.id) : !expandedIds.has(m.id))).map((m, i) => {
-
-          const sid = (m as any).streamId || streamMsgIdRef.current[String(m.id)];
+  {(() => {
+    const visibleMsgs = allMessagesUnique.filter((m) => (collapsed ? expandedIds.has(m.id) : !expandedIds.has(m.id)));
+    const dateSepByIndex = computeDateSeparators(visibleMsgs);
+    return visibleMsgs.map((m, i) => {
+    const dateSepText = formatDateSeparatorParts(dateSepByIndex[i], t);
+    const sid = (m as any).streamId || streamMsgIdRef.current[String(m.id)];
 
           // 搜索结果优先取随消息持久化的 search_results（每条回复自己的资料，重启后历史消息仍可点击引用），
 
@@ -6079,6 +6086,8 @@ export const ChatWindow: React.FC<{
 
             <Fragment key={m.id}>
 
+              {dateSepText && <div className="chat-date-separator"><span>{dateSepText}</span></div>}
+
               <MessageRow
 
                 key={m.id}
@@ -6088,6 +6097,8 @@ export const ChatWindow: React.FC<{
                 onImage={setPreview}
 
                 prevTimestamp={i > 0 ? allMessagesUnique[i - 1].timestamp : undefined}
+
+                timeThresholdMs={chatTimeThreshold}
 
                 avatarPath={m.sender_type === 'ai' ? avatarMap[m.sender_name] : undefined}
 
@@ -6266,7 +6277,8 @@ export const ChatWindow: React.FC<{
 
           );
 
-        })}
+        });
+    })()}
 
         {genTyping && (
 
@@ -7539,6 +7551,8 @@ const MessageRow: React.FC<{
   onImage: (src: string) => void;
 
   prevTimestamp?: string;
+  /** v3.0.30：聊天时间分组阈值（毫秒），由 settings.chatTimeGroupMinutes 派生 */
+  timeThresholdMs?: number;
 
   avatarPath?: string;
 
@@ -7637,7 +7651,7 @@ const MessageRow: React.FC<{
 
 }> = ({
 
-  msg, onImage, prevTimestamp, avatarPath, userAvatarPath, showTts, ttsState, typing, streaming, hideReasoning, onSpeak, onReplayTts, onRegenerateTts, onReasoningCopied,
+  msg, onImage, prevTimestamp, timeThresholdMs, avatarPath, userAvatarPath, showTts, ttsState, typing, streaming, hideReasoning, onSpeak, onReplayTts, onRegenerateTts, onReasoningCopied,
 
   onQuickMemory, onSaveImageMemory, onViewPrompt, onForward, onEdit, onRollback, onCopy, onTranslate, onMarkNode, onForkFromHere, onSelectCopy, onDeleteMsg, onAiAction, showAiActions, aiActionBusy, onToggleCollapse, allCollapsed, roleMood, searchResults, onOpenSearch,
 
@@ -7738,27 +7752,9 @@ const MessageRow: React.FC<{
   // HH:MM 由 getHours()/getMinutes() 生成、与 locale 无关、恒为 ~28px，故统一采用。
 
   const timeAbove = (() => {
-
-    const d = new Date(msg.timestamp).getTime();
-
-    if (isNaN(d)) return null;
-
-    if (prevTimestamp) {
-
-      const pd = new Date(prevTimestamp).getTime();
-
-      if (!isNaN(pd) && Math.floor(d / 60000) === Math.floor(pd / 60000)) return null;
-
-    }
-
-    const dt = new Date(d);
-
-    const hh = String(dt.getHours()).padStart(2, '0');
-
-    const mm = String(dt.getMinutes()).padStart(2, '0');
-
-    return `${hh}:${mm}`;
-
+    // v3.0.30：统一走 src/utils/chatTime.ts（只看时间戳、不看发送者，阈值来自设置）
+    if (!shouldShowTime(prevTimestamp, msg.timestamp, timeThresholdMs)) return null;
+    return formatClock(msg.timestamp);
   })();
 
 

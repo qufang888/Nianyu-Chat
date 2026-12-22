@@ -302,11 +302,19 @@ export async function queryAI(
 // ===== MCP 工具调用支持 =====
 const MCP_TOOL_ROUNDS = 3; // tool_calls → 执行 → 回传 的最大轮数（防失控循环）
 let settingsProvider: (() => any) | null = null; // 由 main.ts 注入（读取 mcpServers 等设置）
+let pluginsProvider: (() => any[]) | null = null; // 由 main.ts 注入（读取已启用插件清单）
 export function setAiSettingsProvider(fn: () => any): void {
   settingsProvider = fn;
 }
+/** v3.0.30：注入插件清单提供者，把受控 HTTP 工具并入 AI tool_calls 链 */
+export function setAiPluginsProvider(fn: () => any[]): void {
+  pluginsProvider = fn;
+}
 function dmGetSettings(): any {
   return settingsProvider ? settingsProvider() : { mcpServers: {} };
+}
+function dmGetPlugins(): any[] {
+  return pluginsProvider ? pluginsProvider() : [];
 }
 
 // ===== 协议族判定（v2.3.44）=====
@@ -502,9 +510,12 @@ async function queryOpenAILike(
   if (cfg.apiKey) h['Authorization'] = `Bearer ${cfg.apiKey}`;
   // 自定义请求头覆盖（优先级最高，可覆盖 Authorization）：在所有请求发出前统一应用
   applyCustomHeaders(h, cfg);
-  // MCP 工具注入：仅 supportsTools 模型；AI 返回 tool_calls 时执行并回传结果，最多 MCP_TOOL_ROUNDS 轮
+  // MCP + 插件受控 HTTP 工具注入：仅 supportsTools 模型；AI 返回 tool_calls 时执行并回传结果，最多 MCP_TOOL_ROUNDS 轮
   let mcpTools: any[] = [];
   let mcpMgr: any = null;
+  let pluginToolSpecs: any[] = [];
+  let pluginBridge: any = null;
+  let pluginRuntime: any = null;
   if (cfg.supportsTools) {
     try {
       mcpMgr = await import('./mcpManager');
@@ -512,7 +523,17 @@ async function queryOpenAILike(
     } catch {
       mcpTools = [];
     }
+    try {
+      pluginRuntime = await import('./pluginRuntime');
+      pluginBridge = await import('./pluginBridge');
+      pluginToolSpecs = pluginRuntime
+        .collectPluginToolSpecs(dmGetPlugins(), dmGetSettings())
+        .map((r: any) => r.spec);
+    } catch {
+      pluginToolSpecs = [];
+    }
   }
+  const allTools = [...mcpTools, ...pluginToolSpecs];
   const chatMessages: any[] = [...messages];
   let promptTokens = 0;
   let completionTokens = 0;
@@ -527,7 +548,7 @@ async function queryOpenAILike(
     applySamplingParams(bodyObj, cfg);
     applyDeepThink(bodyObj, cfg);
     applyCustomParams(bodyObj, cfg);
-    if (mcpTools.length > 0) bodyObj.tools = mcpTools; // MCP 工具（支持多轮 tool_calls）
+    if (allTools.length > 0) bodyObj.tools = allTools; // MCP + 插件受控 HTTP 工具（多轮 tool_calls）
     const resp = await fetch(joinUrl(cfg.baseUrl, '/chat/completions'), {
       method: 'POST',
       headers: h,
@@ -543,13 +564,23 @@ async function queryOpenAILike(
     const usage = data?.usage ?? {};
     promptTokens += Number(usage.prompt_tokens) || 0;
     completionTokens += Number(usage.completionTokens) || Number(usage.completion_tokens) || 0;
-    // tool_calls：执行 MCP 工具并把结果回传给模型继续生成
-    if (Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0 && round < MCP_TOOL_ROUNDS && mcpMgr) {
+    // tool_calls：执行 MCP / 插件工具并把结果回传给模型继续生成
+    if (Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0 && round < MCP_TOOL_ROUNDS && (mcpMgr || pluginBridge)) {
       chatMessages.push({ role: 'assistant', content: msg.content || '', tool_calls: msg.tool_calls });
       for (const tc of msg.tool_calls) {
+        const name = tc.function?.name || '';
         let toolText = '';
         try {
-          toolText = await mcpMgr.callMcpToolByFullName(dmGetSettings(), tc.function?.name || '', tc.function?.arguments || '{}');
+          if (name.startsWith('plugin__') && pluginBridge && pluginRuntime) {
+            toolText = await pluginBridge.callPluginToolByFullName(name, tc.function?.arguments || '{}', {
+              getPlugins: dmGetPlugins,
+              getPolicy: dmGetSettings,
+            });
+          } else if (mcpMgr) {
+            toolText = await mcpMgr.callMcpToolByFullName(dmGetSettings(), name, tc.function?.arguments || '{}');
+          } else {
+            toolText = `工具调用失败：未找到工具 ${name}`;
+          }
         } catch (e: any) {
           toolText = `工具调用失败：${e?.message || String(e)}`;
         }

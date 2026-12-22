@@ -869,6 +869,22 @@ input[type='range']::-moz-range-thumb {
   color: var(--color-text-muted);
   user-select: none;
 }
+/* v3.0.30：微信式日期分隔线（仅用主题变量，不新增硬编码色值） */
+.chat-date-separator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 12px 0;
+  pointer-events: none;
+}
+.chat-date-separator span {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--color-bg-elevated, var(--color-bg));
+  color: var(--color-text-muted);
+  font-size: calc(11px * var(--font-scale));
+  line-height: 1.4;
+}
 /* 打断后「重发」按钮（v2.3.102 需求 1）：置于用户气泡 .msg-body 内、.msg-meta 之后。
    仅当末尾 AI 回复被标记为 interrupted 且锚定该条用户消息时渲染。
    .msg-body 是块级容器（非 flex 列），故用 display:block + margin-right:auto 让按钮独占一行并左对齐

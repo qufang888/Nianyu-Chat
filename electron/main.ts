@@ -42,6 +42,7 @@ import {
   generateVideo,
   setDeepThinkLevel,
   setAiSettingsProvider,
+  setAiPluginsProvider,
   AUTOCOMPLETE_SYS_PROMPT_IMAGE,
   AUTOCOMPLETE_SYS_PROMPT_VIDEO,
   AUTOCOMPLETE_MAX_TOKENS,
@@ -51,6 +52,32 @@ import {
 import { createBackup, restoreBackup, peekBackupVersion, convertLegacyBackup, BACKUP_EXTENSION, createPortableBackup, restorePortableBackup, peekBackupInfo } from './backup';
 // v3.0.18：对局归档 JSON 也纳入加密范围（dataDir/matches/*.json）。
 import { readBinary, writeBinary, writeText } from './secureStore';
+// v3.0.30：受控 HTTP 插件工具统一执行桥（IPC 与 AI tool_calls 共用同一安全链路）
+import { callPluginToolIpc, callPluginToolByFullName, listPluginInvocations, clearPluginInvocations } from './pluginBridge';
+// v3.0.30：狗头军师完整插件（专属知识库 / 工具 / 多步骤工作流 / 内置 Plugin 种子）
+import { BUILTIN_PLUGIN_SEEDS, GOUTOUJUNSHI_PLUGIN_ID, goutouPluginManifestJson } from './builtinPlugins';
+import { GOUTOUJUNSHI_MARKDOWN } from './builtinSkills';
+import {
+  importKnowledge,
+  listKnowledgeDocs,
+  deleteKnowledgeDoc,
+  rebuildKnowledgeIndexOnDisk,
+  searchKnowledgeInStore,
+  knowledgeStoreSummary,
+  normalizeKnowledgeScope,
+} from './goutouKnowledge';
+import {
+  GOUTOU_PLUGIN_TOOLS,
+  registerGoutouToolHandlers,
+  listProfiles,
+  deleteProfile,
+} from './goutouTools';
+import {
+  createWorkflowRun,
+  runWorkflow,
+  formatWorkflowSummary,
+  createWorkflowHistory,
+} from './goutouWorkflow';
 // v3.0.18：分册日记数据层 / 门控唯一真源 / 语气分类。
 import {
   buildDiaryContextBlock,
@@ -3776,7 +3803,8 @@ function buildMessagesForRole(
     const skillsPrompt = dm.buildSkillsPrompt(
       'single',
       chatId,
-      dm.resolveSingleRoleId('single', chatId)
+      dm.resolveSingleRoleId('single', chatId),
+      content
     );
     if (skillsPrompt) parts.push(skillsPrompt);
   }
@@ -3844,7 +3872,7 @@ function buildGroupMessages(
   // 前者避免技能文本覆盖角色人设；后者让「群聊规则」仍是最后一道约束
   // （技能若排在群聊规则之后，会以更靠后的指令姿态压制群聊身份与不代人发言的硬约束）。
   if (groupId) {
-    const skillsPrompt = dm.buildSkillsPrompt('group', groupId, role.id);
+    const skillsPrompt = dm.buildSkillsPrompt('group', groupId, role.id, userText);
     if (skillsPrompt) parts.push(skillsPrompt);
   }
   parts.push(
@@ -5645,6 +5673,102 @@ async function importPluginLogic(
   };
   dm.savePlugin(plugin);
   return { kind: 'rule', id: rule.id, name: rule.name };
+}
+
+// ===== v3.0.30：狗头军师完整插件初始化 =====
+// 1. 幂等种入内置 Plugin（不覆盖用户启停/配置）；2. 注册 4 个静态白名单本地工具处理器；
+// 3. 首次启动时用内置 SKILL.md 的核心原则与路由表生成 2 份种子知识，使知识检索开箱即用。
+const goutouWorkflowHistory = createWorkflowHistory();
+
+function seedBuiltinPlugins(): void {
+  for (const seed of BUILTIN_PLUGIN_SEEDS) {
+    const existing = dm.getPlugin(seed.id);
+    if (!existing) {
+      dm.savePlugin({
+        id: seed.id,
+        name: seed.name,
+        description: seed.description,
+        version: seed.version,
+        author: seed.author,
+        source: seed.source,
+        tools: seed.tools,
+        capabilities: seed.capabilities,
+        config: seed.config,
+        enabled: seed.enabled,
+        created_at: new Date().toISOString(),
+      });
+    } else {
+      // 只补齐缺失声明，绝不覆盖用户 enabled / config
+      const patch: Record<string, unknown> = {};
+      if (!Array.isArray(existing.tools) || existing.tools.length === 0) patch.tools = seed.tools;
+      if (!existing.capabilities) patch.capabilities = seed.capabilities;
+      if (!existing.config) patch.config = seed.config;
+      if (Object.keys(patch).length) dm.updatePlugin(seed.id, patch);
+    }
+  }
+  // 同步 settings.goutouPlugin.enabled 与插件记录（以 plugin.enabled 为准）
+  const plugin = dm.getPlugin(GOUTOUJUNSHI_PLUGIN_ID);
+  const cfg = dm.getSettings().goutouPlugin || {};
+  if (plugin && cfg.enabled !== plugin.enabled) {
+    dm.saveSettings({ goutouPlugin: { ...cfg, enabled: plugin.enabled } });
+  }
+}
+
+function seedGoutouStarterKnowledge(): void {
+  const docs = listKnowledgeDocs('global');
+  if (docs.length > 0) return;
+  const md = GOUTOUJUNSHI_MARKDOWN;
+  const coreStart = md.indexOf('## 核心原则');
+  const coreEnd = md.indexOf('## 首次使用与紧急例外');
+  const routeStart = md.indexOf('## 按需加载');
+  const routeEnd = md.indexOf('## 经典社交体系的使用边界');
+  if (coreStart >= 0 && coreEnd > coreStart) {
+    importKnowledge(md.slice(coreStart, coreEnd), '内置：核心原则.md', 'global');
+  }
+  if (routeStart >= 0 && routeEnd > routeStart) {
+    importKnowledge(md.slice(routeStart, routeEnd), '内置：按需加载路由表.md', 'global');
+  }
+}
+
+function initGoutouPlugin(): void {
+  seedBuiltinPlugins();
+  registerGoutouToolHandlers({
+    getSettings: () => dm.getSettings(),
+    getWorkflowStatus: () => {
+      const last = goutouWorkflowHistory.last();
+      return last ? formatWorkflowSummary(last) : '狗头军师工作流尚未执行（当前空闲）';
+    },
+  });
+  seedGoutouStarterKnowledge();
+}
+
+/** 工作流步骤复用同一套插件工具链（权限/参数/诊断/调用记录一致） */
+async function runGoutouWorkflow(query: string, mode: 'auto' | 'manual' = 'auto') {
+  const allSettings = dm.getSettings();
+  const cfg = allSettings.goutouPlugin || {};
+  const scope = normalizeKnowledgeScope(cfg.scope || 'global');
+  const callTool = async (toolName: string, args: Record<string, unknown> = {}): Promise<string> =>
+    callPluginToolByFullName(
+      `plugin__${GOUTOUJUNSHI_PLUGIN_ID}__${toolName}`,
+      JSON.stringify(args),
+      { getPlugins: () => dm.listPlugins(), getPolicy: () => dm.getSettings() }
+    );
+  const run = createWorkflowRun(query, scope, mode);
+  // 模型选择复用现有模型路由：显式 modelId 命中已启用模型时使用，否则跟随系统默认
+  const wantedModel = cfg.modelId
+    ? allSettings.models.find((m) => m.id === cfg.modelId && m.enabled !== false)
+    : undefined;
+  run.modelId = wantedModel?.id || allSettings.defaultModel;
+  run.modelName = wantedModel?.name || '跟随系统默认模型';
+  const result = await runWorkflow(run, {
+    knowledgeEnabled: cfg.knowledgeEnabled !== false,
+    toolsEnabled: cfg.tools !== undefined,
+    topK: cfg.topK || 3,
+    knowledgeSearch: async (q, topK) => callTool('knowledge_search', { query: q, topK: topK || cfg.topK || 3 }),
+    profileGet: async () => callTool('profile_get', {}),
+    now: () => new Date().toISOString(),
+  });
+  return goutouWorkflowHistory.push(result);
 }
 
 // AI 自动提炼记忆 / 手动总结记忆 共用核心：取最近对话，让模型总结 durable 事实，去重后写入记忆。
@@ -8722,31 +8846,155 @@ function registerIPC(): void {
   // 已被用户删除但仍可恢复的内置技能（设置页展示「恢复内置技能」入口）
   ipcMain.handle('skill:listDismissedBuiltins', () => dm.listDismissedBuiltinSkills());
 
-  // 受控 HTTP 工具调用：只发预设的请求，绝不执行任意代码（安全边界）
+  // 受控 HTTP 工具调用：统一走 pluginBridge（权限/白名单/参数校验/错误分类/诊断），绝不执行任意代码
   ipcMain.handle(
     'plugin:callTool',
-    async (_e, pluginId: string, toolName: string, arg: string) => {
-      const plugin = dm.getPlugin(pluginId);
-      const tool = plugin?.tools?.find((t) => t.name === toolName);
-      if (!plugin || !tool || !tool.url) throw new Error('插件或工具不存在');
-      const base = tool.url;
-      const url = tool.paramName
-        ? `${base}${base.includes('?') ? '&' : '?'}${encodeURIComponent(tool.paramName)}=${encodeURIComponent(arg || '')}`
-        : base;
-      const headers: Record<string, string> = tool.headers || {};
-      const body = tool.bodyTemplate
-        ? tool.bodyTemplate.replace(/\{\{arg\}\}/g, arg || '').replace(/\{\{query\}\}/g, arg || '')
-        : undefined;
-      const r = await fetch(url, {
-        method: tool.method,
-        headers: Object.keys(headers).length ? headers : undefined,
-        body: body || undefined,
-      });
-      if (!r.ok) throw new Error(`插件请求失败：${r.status}`);
-      const text = await r.text();
-      return { ok: true, text: text.slice(0, 8000) };
-    }
+    async (_e, pluginId: string, toolName: string, arg: string) =>
+      callPluginToolIpc(pluginId, toolName, typeof arg === 'string' ? arg : '', {
+        getPlugins: () => dm.listPlugins(),
+        getPolicy: () => dm.getSettings(),
+      })
   );
+
+  ipcMain.handle('plugin:invocations', () => listPluginInvocations());
+  ipcMain.handle('plugin:clearInvocations', () => {
+    clearPluginInvocations();
+    return { ok: true };
+  });
+
+  // 插件 manifest 解析预览（只解析与校验，不落库、不执行）
+  ipcMain.handle('plugin:parseManifest', async (_e, raw: string) => {
+    const rt = await import('./pluginRuntime');
+    return rt.parsePluginManifest(typeof raw === 'string' ? raw : '');
+  });
+
+  // ---------- 技能资源（v3.0.30：纯文本按引用按需注入，绝不执行脚本）----------
+  ipcMain.handle('skill:listResources', (_e, id: string) => dm.listSkillResources(id));
+  ipcMain.handle('skill:addResource', (_e, id: string, name: string, content: string) =>
+    dm.addSkillResource(id, String(name || ''), String(content || ''))
+  );
+  ipcMain.handle('skill:removeResource', (_e, id: string, name: string) => ({
+    ok: dm.removeSkillResource(id, String(name || '')),
+  }));
+  ipcMain.handle('skill:invocations', () => dm.listSkillInvocations());
+  ipcMain.handle('skill:clearInvocations', () => {
+    dm.clearSkillInvocations();
+    return { ok: true };
+  });
+
+  // ---------- 狗头军师完整插件（v3.0.30：知识库 / 工具 / 工作流 / 配置 / 执行记录）----------
+  const goutouScope = () => normalizeKnowledgeScope(dm.getSettings().goutouPlugin?.scope || 'global');
+  const goutouToolAllowed = (name: string) => GOUTOU_PLUGIN_TOOLS.some((t) => t.name === name);
+
+  ipcMain.handle('goutou:manifest', () => goutouPluginManifestJson());
+
+  ipcMain.handle('goutou:status', () => {
+    const settings = dm.getSettings();
+    const cfg = settings.goutouPlugin || {};
+    const scope = normalizeKnowledgeScope(cfg.scope || 'global');
+    const plugin = dm.getPlugin(GOUTOUJUNSHI_PLUGIN_ID);
+    return {
+      plugin,
+      config: cfg,
+      scope,
+      tools: GOUTOU_PLUGIN_TOOLS.map((t) => ({
+        name: t.name,
+        description: t.description,
+        enabled: plugin?.enabled !== false && cfg.tools?.[t.name] !== false,
+      })),
+      knowledge: knowledgeStoreSummary(scope),
+      docs: listKnowledgeDocs(scope).map((d) => ({
+        id: d.id,
+        fileName: d.fileName,
+        category: d.category,
+        tags: d.tags,
+        chunks: d.chunks.length,
+        size: d.size,
+        createdAt: d.createdAt,
+      })),
+      profiles: listProfiles(scope),
+      workflow: goutouWorkflowHistory.list().slice(-12).map((r) => ({ ...r, summary: formatWorkflowSummary(r) })),
+      toolInvocations: listPluginInvocations().filter((i) => i.pluginId === GOUTOUJUNSHI_PLUGIN_ID).slice(-20),
+      skillInvocations: dm.listSkillInvocations().slice(-20),
+    };
+  });
+
+  ipcMain.handle('goutou:config', (_e, patch: Record<string, unknown>) => {
+    const safe = patch && typeof patch === 'object' ? patch : {};
+    const prev = dm.getSettings().goutouPlugin || {};
+    const next = { ...prev, ...safe };
+    if (typeof next.topK === 'number') next.topK = Math.max(1, Math.min(8, Math.round(next.topK)));
+    if (next.scope) next.scope = normalizeKnowledgeScope(String(next.scope));
+    dm.saveSettings({ goutouPlugin: next });
+    if (typeof safe.enabled === 'boolean') {
+      dm.updatePlugin(GOUTOUJUNSHI_PLUGIN_ID, { enabled: !!safe.enabled });
+    }
+    return { ok: true, config: next };
+  });
+
+  ipcMain.handle('goutou:knowledgeImport', (_e, fileName: string, content: string, scope?: string) =>
+    importKnowledge(String(content || ''), String(fileName || ''), scope ? normalizeKnowledgeScope(scope) : goutouScope())
+  );
+
+  ipcMain.handle('goutou:knowledgeList', (_e, scope?: string) =>
+    listKnowledgeDocs(scope ? normalizeKnowledgeScope(scope) : goutouScope()).map((d) => ({
+      id: d.id,
+      fileName: d.fileName,
+      category: d.category,
+      tags: d.tags,
+      chunks: d.chunks.length,
+      size: d.size,
+      createdAt: d.createdAt,
+    }))
+  );
+
+  ipcMain.handle('goutou:knowledgeDelete', (_e, docId: string, scope?: string) => ({
+    ok: deleteKnowledgeDoc(String(docId || ''), scope ? normalizeKnowledgeScope(scope) : goutouScope()),
+  }));
+
+  ipcMain.handle('goutou:knowledgeRebuild', () => {
+    const store = rebuildKnowledgeIndexOnDisk();
+    return { ok: true, summary: knowledgeStoreSummary(goutouScope()), indexKeys: Object.keys(store.index).length };
+  });
+
+  ipcMain.handle('goutou:knowledgeSearch', async (_e, query: string, topK?: number, scope?: string) => {
+    const s = scope ? normalizeKnowledgeScope(scope) : goutouScope();
+    const text = await callPluginToolByFullName(
+      `plugin__${GOUTOUJUNSHI_PLUGIN_ID}__knowledge_search`,
+      JSON.stringify({ query: String(query || ''), topK: topK || dm.getSettings().goutouPlugin?.topK || 3 }),
+      { getPlugins: () => dm.listPlugins(), getPolicy: () => dm.getSettings() }
+    );
+    return { scope: s, text, result: searchKnowledgeInStore(s, String(query || ''), topK) };
+  });
+
+  ipcMain.handle('goutou:profileList', (_e, scope?: string) =>
+    listProfiles(scope ? normalizeKnowledgeScope(scope) : goutouScope())
+  );
+
+  ipcMain.handle('goutou:profileDelete', (_e, subject: string, scope?: string) => ({
+    ok: deleteProfile(scope ? normalizeKnowledgeScope(scope) : goutouScope(), String(subject || '')),
+  }));
+
+  ipcMain.handle('goutou:toolCall', async (_e, toolName: string, argsJson: string) => {
+    if (!goutouToolAllowed(String(toolName || ''))) return { ok: false, error: '未授权的狗头军师工具' };
+    const text = await callPluginToolByFullName(
+      `plugin__${GOUTOUJUNSHI_PLUGIN_ID}__${toolName}`,
+      typeof argsJson === 'string' ? argsJson : JSON.stringify(argsJson || {}),
+      { getPlugins: () => dm.listPlugins(), getPolicy: () => dm.getSettings() }
+    );
+    return { ok: !text.includes('失败') && !text.includes('已关闭'), text };
+  });
+
+  ipcMain.handle('goutou:workflowRun', async (_e, query: string, mode?: 'auto' | 'manual') => {
+    const run = await runGoutouWorkflow(String(query || ''), mode === 'manual' ? 'manual' : 'auto');
+    return { ...run, summary: formatWorkflowSummary(run) };
+  });
+
+  ipcMain.handle('goutou:workflowStatus', () => {
+    const list = goutouWorkflowHistory.list();
+    const last = list[list.length - 1];
+    return { state: last?.state || 'idle', last, summary: last ? formatWorkflowSummary(last) : '', count: list.length };
+  });
 
   // ---------- 窗口控制（最小化 / 最大化 / 还原 / 关闭） ----------
   ipcMain.on(
@@ -8998,8 +9246,10 @@ app.whenReady().then(() => {
   createWindow();
   createTray();
   applyMiniSettings();
-  // MCP：注入设置提供器（ai.ts 请求构造时读取 mcpServers）；应用退出时断开全部连接
+  // MCP + 插件：注入设置/插件提供器（ai.ts 请求构造时读取 mcpServers 与受控 HTTP 工具）
   setAiSettingsProvider(() => dm.getSettings());
+  setAiPluginsProvider(() => dm.listPlugins());
+  initGoutouPlugin();
   app.on('will-quit', () => {
     try {
       void import('./mcpManager').then((m) => m.disconnectAll());

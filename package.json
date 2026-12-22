@@ -67,6 +67,11 @@
     "verify:capability-probe": "node scripts/verify-capability-probe.mjs",
     "verify:param-compat": "node scripts/verify-param-compat.mjs",
     "verify:active-role-config": "node scripts/verify-active-role-config.mjs",
+    "verify:skill-runtime": "node scripts/verify-skill-runtime.mjs",
+    "verify:plugin-runtime": "node scripts/verify-plugin-runtime.mjs",
+    "verify:chat-time": "node scripts/verify-chat-time.mjs",
+    "verify:goutou-knowledge": "node scripts/verify-goutou-knowledge.mjs",
+    "verify:goutou-workflow": "node scripts/verify-goutou-workflow.mjs",
     "verify:behavior-model-router": "node scripts/verify-behavior-model-router.mjs",
     "verify:model-field-hints": "node scripts/verify-model-field-hints.mjs"
   },

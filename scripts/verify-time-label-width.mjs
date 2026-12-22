@@ -83,12 +83,19 @@ let cwT = timeAboveBody(cwC);
 const mcT = timeAboveBody(mcC);
 // 破坏：模拟「有人把本地化的『刚刚』加回时间标签」→ 分析体里注入 t('msg.justNow') → W2 必红
 if (BREAK) cwT = cwT + " if (oldBehavior) return t('msg.justNow');";
-const SAME_MIN = /Math\.floor\(\s*d\s*\/\s*60000\s*\)\s*===\s*Math\.floor\(\s*pd\s*\/\s*60000\s*\)/;
+// v3.0.30 显式升级：两窗不再各自复制「同一分钟」实现，统一调用 src/utils/chatTime.ts。
+// 断言强度只增不减：既查两窗的调用点，也查纯函数内部的阈值判定与 HH:mm 构造。
+const UNIFIED_SHOW = /shouldShowTime\(prevTimestamp,\s*msg\.timestamp,\s*timeThresholdMs\)/;
+const UNIFIED_CLOCK = /formatClock\(msg\.timestamp\)/;
+const CT = read('src/utils/chatTime.ts');
+const THRESHOLD_RULE = /Math\.abs\(cur - prev\)\s*>=\s*threshold/;
 const HHMM = /`\$\{hh\}:\$\{mm\}`/;
-const cwSame = SAME_MIN.test(cwT), cwHHMM = HHMM.test(cwT);
-const mcSame = SAME_MIN.test(mcT), mcHHMM = HHMM.test(mcT);
-check('主窗时间 = 同分钟隐藏 / 否则 HH:MM', cwSame && cwHHMM, `sameMinute=${cwSame} hhmm=${cwHHMM}`);
-check('小窗时间 = 同分钟隐藏 / 否则 HH:MM（与主窗同构）', mcSame && mcHHMM, `sameMinute=${mcSame} hhmm=${mcHHMM}`);
+const cwSame = UNIFIED_SHOW.test(cwT), cwHHMM = UNIFIED_CLOCK.test(cwT);
+const mcSame = UNIFIED_SHOW.test(mcT), mcHHMM = UNIFIED_CLOCK.test(mcT);
+check('主窗时间 = 统一纯函数分组 + HH:MM（阈值语义在 chatTime.ts）',
+  cwSame && cwHHMM && THRESHOLD_RULE.test(CT) && HHMM.test(CT),
+  `shouldShow=${cwSame} formatClock=${cwHHMM} rule=${THRESHOLD_RULE.test(CT)} hhmm=${HHMM.test(CT)}`);
+check('小窗时间 = 统一纯函数分组 + HH:MM（与主窗同构）', mcSame && mcHHMM, `shouldShow=${mcSame} formatClock=${mcHHMM}`);
 check('主窗时间串体内**无**本地化调用（无 t(...) / toLocaleString）',
   cwT.length > 0 && !/\bt\s*\(/.test(cwT) && !/toLocaleString/.test(cwT), cwT.replace(/\s+/g, ' ').slice(0, 90));
 check('小窗时间串体内**无**本地化调用（无 t(...) / toLocaleString）',

@@ -16,8 +16,18 @@
 import { app } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
-import type { Skill, SkillScope, SkillImportResult } from '../src/types';
+import type { Skill, SkillResource, SkillScope, SkillImportResult } from '../src/types';
 import { BUILTIN_SKILL_SEEDS, type BuiltinSkillSeed } from './builtinSkills';
+import {
+  buildSkillsPromptDetailed,
+  classifyResourcePath,
+  createSkillInvocationTracker,
+  normalizeResourcePath,
+  runSkillInjection,
+  SKILL_RESOURCE_BODY_MAX,
+  type ResourceLoadOptions,
+  type SkillInvocation,
+} from './skillRuntime';
 // v3.0.18：技能正文属结构化文本资料，落盘统一走加密读写（userData/skills.json）。
 import { readText, writeText } from './secureStore';
 
@@ -620,6 +630,82 @@ export function buildSkillsPrompt(skills: Skill[]): string {
     );
   }
   return lines.join('\n');
+}
+
+// ===== v3.0.30：资源按需加载 + 技能调用状态追踪（仍为纯指令注入，不执行脚本）=====
+const invocationTracker = createSkillInvocationTracker();
+
+export function listSkillInvocations(): SkillInvocation[] {
+  return invocationTracker.list();
+}
+
+export function clearSkillInvocations(): void {
+  invocationTracker.clear();
+}
+
+/**
+ * 构造含「按需加载资源」的技能提示词并记录每条技能的调用状态。
+ * 与 buildSkillsPrompt 的差异：当 SKILL.md 引用了 resources/、references/ 文件且已导入对应
+ * 纯文本资源时，按对话上下文挑最多 3 份追加 <skill-resources> 块（含来源与失败诊断）。
+ * query 为空且无资源引用时，输出与 buildSkillsPrompt 完全一致。
+ */
+export function buildSkillsPromptWithRuntime(
+  skills: Skill[],
+  query = '',
+  opts: ResourceLoadOptions = {}
+): string {
+  if (!Array.isArray(skills) || skills.length === 0) return '';
+  for (const s of skills) {
+    const { invocation } = runSkillInjection(s, query, opts);
+    invocationTracker.push(invocation);
+  }
+  return buildSkillsPromptDetailed(skills, query, opts);
+}
+
+/** 导入一份纯文本资源到指定技能（只接受用户选取的文件内容，不接受任意路径） */
+export function addSkillResource(
+  skillId: string,
+  name: string,
+  content: string
+): { ok: boolean; error?: string; resource?: SkillResource } {
+  ensureLoaded();
+  const skill = store.skills.find((s) => s.id === skillId);
+  if (!skill) return { ok: false, error: 'skillNotFound' };
+  const normalized = normalizeResourcePath(name);
+  const verdict = classifyResourcePath(normalized);
+  if (verdict !== 'ok') return { ok: false, error: verdict === 'script_extension' ? 'scriptBlocked' : 'invalidResourcePath' };
+  if (typeof content !== 'string' || !content.trim()) return { ok: false, error: 'errEmptyBody' };
+  if (content.length > SKILL_RESOURCE_BODY_MAX) return { ok: false, error: 'errTooLarge' };
+  const resource: SkillResource = {
+    name: normalized,
+    content,
+    size: content.length,
+    kind: normalized.toLowerCase().endsWith('.json') ? 'json' : normalized.toLowerCase().endsWith('.md') ? 'markdown' : 'text',
+    addedAt: new Date().toISOString(),
+  };
+  if (!Array.isArray(skill.resources)) skill.resources = [];
+  const idx = skill.resources.findIndex((r) => normalizeResourcePath(r.name) === normalized);
+  if (idx >= 0) skill.resources[idx] = resource;
+  else skill.resources.push(resource);
+  scheduleSave();
+  return { ok: true, resource };
+}
+
+export function removeSkillResource(skillId: string, name: string): boolean {
+  ensureLoaded();
+  const skill = store.skills.find((s) => s.id === skillId);
+  if (!skill || !Array.isArray(skill.resources)) return false;
+  const target = normalizeResourcePath(name);
+  const before = skill.resources.length;
+  skill.resources = skill.resources.filter((r) => normalizeResourcePath(r.name) !== target);
+  if (skill.resources.length === before) return false;
+  scheduleSave();
+  return true;
+}
+
+export function listSkillResources(skillId: string): SkillResource[] {
+  ensureLoaded();
+  return [...(store.skills.find((s) => s.id === skillId)?.resources || [])];
 }
 
 // ===== 供自测脚本使用的只读快照（生产代码无副作用）=====

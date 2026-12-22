@@ -71,6 +71,7 @@ import { FontSettings } from './FontSettings';
 import { GuideView } from './GuideView';
 import { SelfRoleSettings } from './SelfRoleSettings';
 import { useToast, ToastView } from './Toast';
+import GoutouPluginPanel from './GoutouPluginPanel';
 import SelectMenu from './SelectMenu';
 import ComboBox from './ComboBox';
 import SearchSuggest from './SearchSuggest';
@@ -304,6 +305,8 @@ const SETTING_SEARCH_INDEX: SettingSearchItem[] = [
   // 对应的静态搜索条目一并移除（否则会变成指向不存在 DOM 的死条目）。
   { id: 'sec-websearch', key: 'settings.webSearch', kw: ['联网', '搜索', 'web', 'search', '联网搜索'] },
   { id: 'sec-plugins', key: 'settings.plugins', kw: ['插件', 'plugin', '扩展'] },
+  { id: 'sec-goutou', key: 'goutou.title', kw: ['狗头军师', 'goutou', '知识库', '档案', '工作流', '专属插件', '插件能力'] },
+  { id: 'sec-chat-time', key: 'settings.chatTimeGroup', kw: ['时间显示', '时间分组', '聊天时间', '时间戳', '阈值', '分钟', 'time group', 'chat time'] },
   { id: 'sec-skills', key: 'skill.title', kw: ['技能', 'skill', '技能包', 'skill.md', '说明书', '注入'] },
   { id: 'sec-translation', key: 'settings.translation', kw: ['翻译', 'translation', '译文'] },
   { id: 'sec-sound', key: 'settings.sound', kw: ['音效', 'sound', '提示音', '通知音', '声音'] },
@@ -5098,6 +5101,32 @@ export const Settings: React.FC<{
             </div>
           )}
         </div>
+
+        {/* ===== 聊天时间显示设置（v3.0.30：微信式时间分组阈值）===== */}
+        <div id="sec-chat-time" className="section-title" style={{ marginTop: 18 }}>
+          {t('settings.chatTimeGroup')}<Hint text={t('settings.chatTimeGroupDesc')} />
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, maxWidth: 560, fontSize: 12 }}>
+          <span>{t('settings.chatTimeGroupThreshold')}</span>
+          <select
+            value={String(draft?.chatTimeGroupMinutes ?? 5)}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              patch({ chatTimeGroupMinutes: v });
+              api.saveSettings({ chatTimeGroupMinutes: v });
+            }}
+          >
+            {[1, 5, 10, 30, 60].map((n) => (
+              <option key={n} value={String(n)}>{t('settings.chatTimeGroupOption', { n })}</option>
+            ))}
+          </select>
+        </div>
+
+        {/* ===== 狗头军师完整插件（v3.0.30）===== */}
+        <div id="sec-goutou" className="section-title" style={{ marginTop: 18 }}>
+          {t('goutou.title')}<Hint text={t('goutou.desc')} />
+        </div>
+        <GoutouPluginPanel models={settings?.models || []} />
 
         {/* ===== 技能（Skill，v2.3.92）——纯指令注入，不执行脚本 ===== */}
         <div id="sec-skills" className="section-title" style={{ marginTop: 18 }}>

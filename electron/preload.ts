@@ -609,7 +609,12 @@ export interface NianyuAPI {
   listPlugins: () => Promise<import('../src/types').Plugin[]>;
   removePlugin: (id: string) => Promise<{ ok: boolean }>;
   togglePlugin: (id: string, enabled: boolean) => Promise<{ ok: boolean; plugin?: import('../src/types').Plugin }>;
-  callPluginTool: (pluginId: string, toolName: string, arg: string) => Promise<{ ok: boolean; text?: string }>;
+  callPluginTool: (pluginId: string, toolName: string, arg: string) => Promise<{ ok: boolean; text?: string; error?: string; category?: string }>;
+  /** v3.0.30：manifest 解析预览（只解析校验，不落库不执行） */
+  parsePluginManifest: (raw: string) => Promise<import('../src/types').PluginManifestParseResult>;
+  /** v3.0.30：插件工具最近调用诊断 */
+  listPluginInvocations: () => Promise<import('../src/types').PluginToolInvocationView[]>;
+  clearPluginInvocations: () => Promise<{ ok: boolean }>;
   // ===== 技能（v2.3.92；纯提示词注入，不执行脚本）=====
   importSkill: (content: string, fileName: string) => Promise<import('../src/types').SkillImportResult>;
   listSkills: () => Promise<import('../src/types').Skill[]>;
@@ -620,6 +625,27 @@ export interface NianyuAPI {
   listDismissedBuiltins: () => Promise<{ id: string; name: string; description: string }[]>;
   // v3.0.1：查询某场对话当前生效的技能名（聊天气泡下方「正在调用 Skill」状态展示用）
   getActiveSkillNames: (chatType: string, chatId: string, roleId?: string) => Promise<string[]>;
+  // v3.0.30：资源按需加载（纯文本，不执行脚本）与调用状态追踪
+  listSkillResources: (id: string) => Promise<import('../src/types').SkillResource[]>;
+  addSkillResource: (id: string, name: string, content: string) => Promise<import('../src/types').SkillResourceResult>;
+  removeSkillResource: (id: string, name: string) => Promise<{ ok: boolean }>;
+  listSkillInvocations: () => Promise<import('../src/types').SkillInvocationView[]>;
+  clearSkillInvocations: () => Promise<{ ok: boolean }>;
+
+  // v3.0.30：狗头军师完整插件（知识库 / 工具 / 工作流 / 配置 / 执行记录）
+  goutouManifest: () => Promise<string>;
+  goutouStatus: () => Promise<import('../src/types').GoutouStatusView>;
+  goutouConfig: (patch: Record<string, unknown>) => Promise<{ ok: boolean; config: import('../src/types').GoutouPluginConfig }>;
+  goutouKnowledgeImport: (fileName: string, content: string, scope?: string) => Promise<{ ok: boolean; error?: unknown; doc?: unknown }>;
+  goutouKnowledgeList: (scope?: string) => Promise<import('../src/types').GoutouKnowledgeDocView[]>;
+  goutouKnowledgeDelete: (docId: string, scope?: string) => Promise<{ ok: boolean }>;
+  goutouKnowledgeRebuild: () => Promise<{ ok: boolean; summary: unknown; indexKeys: number }>;
+  goutouKnowledgeSearch: (query: string, topK?: number, scope?: string) => Promise<{ scope: string; text: string; result: unknown }>;
+  goutouProfileList: (scope?: string) => Promise<unknown[]>;
+  goutouProfileDelete: (subject: string, scope?: string) => Promise<{ ok: boolean }>;
+  goutouToolCall: (toolName: string, argsJson: string) => Promise<{ ok: boolean; text?: string; error?: string }>;
+  goutouWorkflowRun: (query: string, mode?: 'auto' | 'manual') => Promise<import('../src/types').GoutouWorkflowView>;
+  goutouWorkflowStatus: () => Promise<{ state: string; last?: unknown; summary: string; count: number }>;
 
   // ===== 软件更新（v2.3.45）=====
   checkUpdate: (manual?: boolean) => Promise<UpdateStatus>;
@@ -1356,6 +1382,9 @@ const api: NianyuAPI = {
   togglePlugin: (id, enabled) => ipcRenderer.invoke('plugin:toggle', id, enabled),
   callPluginTool: (pluginId, toolName, arg) =>
     ipcRenderer.invoke('plugin:callTool', pluginId, toolName, arg),
+  parsePluginManifest: (raw) => ipcRenderer.invoke('plugin:parseManifest', raw),
+  listPluginInvocations: () => ipcRenderer.invoke('plugin:invocations'),
+  clearPluginInvocations: () => ipcRenderer.invoke('plugin:clearInvocations'),
 
   // ===== 技能（v2.3.92；SKILL.md 导入 / 列表 / 启停 / 删除；纯提示词注入，不执行脚本）=====
   importSkill: (content, fileName) => ipcRenderer.invoke('skill:import', content, fileName),
@@ -1368,6 +1397,26 @@ const api: NianyuAPI = {
   // v3.0.1：查询某场对话当前生效的技能名（聊天气泡下方「正在调用 Skill」状态展示用）
   getActiveSkillNames: (chatType, chatId, roleId) =>
     ipcRenderer.invoke('skill:active', chatType, chatId, roleId || ''),
+  listSkillResources: (id) => ipcRenderer.invoke('skill:listResources', id),
+  addSkillResource: (id, name, content) => ipcRenderer.invoke('skill:addResource', id, name, content),
+  removeSkillResource: (id, name) => ipcRenderer.invoke('skill:removeResource', id, name),
+  listSkillInvocations: () => ipcRenderer.invoke('skill:invocations'),
+  clearSkillInvocations: () => ipcRenderer.invoke('skill:clearInvocations'),
+
+  // v3.0.30：狗头军师完整插件
+  goutouManifest: () => ipcRenderer.invoke('goutou:manifest'),
+  goutouStatus: () => ipcRenderer.invoke('goutou:status'),
+  goutouConfig: (patch) => ipcRenderer.invoke('goutou:config', patch),
+  goutouKnowledgeImport: (fileName, content, scope) => ipcRenderer.invoke('goutou:knowledgeImport', fileName, content, scope),
+  goutouKnowledgeList: (scope) => ipcRenderer.invoke('goutou:knowledgeList', scope),
+  goutouKnowledgeDelete: (docId, scope) => ipcRenderer.invoke('goutou:knowledgeDelete', docId, scope),
+  goutouKnowledgeRebuild: () => ipcRenderer.invoke('goutou:knowledgeRebuild'),
+  goutouKnowledgeSearch: (query, topK, scope) => ipcRenderer.invoke('goutou:knowledgeSearch', query, topK, scope),
+  goutouProfileList: (scope) => ipcRenderer.invoke('goutou:profileList', scope),
+  goutouProfileDelete: (subject, scope) => ipcRenderer.invoke('goutou:profileDelete', subject, scope),
+  goutouToolCall: (toolName, argsJson) => ipcRenderer.invoke('goutou:toolCall', toolName, argsJson),
+  goutouWorkflowRun: (query, mode) => ipcRenderer.invoke('goutou:workflowRun', query, mode),
+  goutouWorkflowStatus: () => ipcRenderer.invoke('goutou:workflowStatus'),
 
   // ===== 确认对话框 =====
   // ===== 软件更新（v2.3.45）=====

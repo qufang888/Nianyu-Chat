@@ -25,6 +25,12 @@ import {
   listDismissedBuiltinSkills,
   getSkillsForChat,
   buildSkillsPrompt,
+  buildSkillsPromptWithRuntime,
+  addSkillResource,
+  removeSkillResource,
+  listSkillResources,
+  listSkillInvocations,
+  clearSkillInvocations,
 } from './skills';
 import type { Skill, SkillImportResult } from '../src/types';
 import { migrateCursorHotspot } from './cursorHotspotMigration';
@@ -801,9 +807,39 @@ class DataManager {
     return getSkillsForChat(chatType, chatId, roleId);
   }
 
-  /** 构造注入给 AI 的「可用技能」段；无技能时返回空串（调用方整段跳过） */
-  buildSkillsPrompt(chatType: string, chatId: string, roleId = ''): string {
-    return buildSkillsPrompt(this.getSkillsForChat(chatType, chatId, roleId));
+  /**
+   * 构造注入给 AI 的「可用技能」段；无技能时返回空串（调用方整段跳过）。
+   * 传入 query 时启用 v3.0.30 资源按需加载与调用状态追踪（仍为纯指令注入，不执行脚本）。
+   */
+  buildSkillsPrompt(chatType: string, chatId: string, roleId = '', query = ''): string {
+    const skills = this.getSkillsForChat(chatType, chatId, roleId);
+    if (query) return buildSkillsPromptWithRuntime(skills, query);
+    return buildSkillsPrompt(skills);
+  }
+
+  /** v3.0.30：带资源按需加载与调用状态追踪的技能提示词（query 为当前对话上下文） */
+  buildSkillsPromptWithRuntime(chatType: string, chatId: string, roleId = '', query = ''): string {
+    return buildSkillsPromptWithRuntime(this.getSkillsForChat(chatType, chatId, roleId), query);
+  }
+
+  addSkillResource(skillId: string, name: string, content: string) {
+    return addSkillResource(skillId, name, content);
+  }
+
+  removeSkillResource(skillId: string, name: string): boolean {
+    return removeSkillResource(skillId, name);
+  }
+
+  listSkillResources(skillId: string) {
+    return listSkillResources(skillId);
+  }
+
+  listSkillInvocations() {
+    return listSkillInvocations();
+  }
+
+  clearSkillInvocations(): void {
+    clearSkillInvocations();
   }
 
 

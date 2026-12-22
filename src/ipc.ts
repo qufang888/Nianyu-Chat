@@ -14,6 +14,15 @@ import type {
   Plugin,
   Skill,
   SkillImportResult,
+  SkillResource,
+  SkillResourceResult,
+  SkillInvocationView,
+  GoutouPluginConfig,
+  GoutouStatusView,
+  GoutouKnowledgeDocView,
+  GoutouWorkflowView,
+  PluginManifestParseResult,
+  PluginToolInvocationView,
   ProbeOptions,
   UpdateStatus,
   QueueSnapshot,
@@ -485,7 +494,10 @@ export interface NianyuAPI {
   listPlugins: () => Promise<Plugin[]>;
   removePlugin: (id: string) => Promise<{ ok: boolean }>;
   togglePlugin: (id: string, enabled: boolean) => Promise<{ ok: boolean; plugin?: Plugin }>;
-  callPluginTool: (pluginId: string, toolName: string, arg: string) => Promise<{ ok: boolean; text?: string }>;
+  callPluginTool: (pluginId: string, toolName: string, arg: string) => Promise<{ ok: boolean; text?: string; error?: string; category?: string }>;
+  parsePluginManifest: (raw: string) => Promise<PluginManifestParseResult>;
+  listPluginInvocations: () => Promise<PluginToolInvocationView[]>;
+  clearPluginInvocations: () => Promise<{ ok: boolean }>;
   // ===== 技能（v2.3.92；SKILL.md 形态，纯提示词注入，不执行任何脚本）=====
   importSkill: (content: string, fileName: string) => Promise<SkillImportResult>;
   listSkills: () => Promise<Skill[]>;
@@ -497,6 +509,25 @@ export interface NianyuAPI {
   listDismissedBuiltins: () => Promise<{ id: string; name: string; description: string }[]>;
   /** v3.0.1：查询某场对话当前生效的技能名（聊天气泡下方「本轮已注入 Skill」状态展示用） */
   getActiveSkillNames: (chatType: string, chatId: string, roleId?: string) => Promise<string[]>;
+  listSkillResources: (id: string) => Promise<SkillResource[]>;
+  addSkillResource: (id: string, name: string, content: string) => Promise<SkillResourceResult>;
+  removeSkillResource: (id: string, name: string) => Promise<{ ok: boolean }>;
+  listSkillInvocations: () => Promise<SkillInvocationView[]>;
+  clearSkillInvocations: () => Promise<{ ok: boolean }>;
+  // v3.0.30：狗头军师完整插件
+  goutouManifest: () => Promise<string>;
+  goutouStatus: () => Promise<GoutouStatusView>;
+  goutouConfig: (patch: Record<string, unknown>) => Promise<{ ok: boolean; config: GoutouPluginConfig }>;
+  goutouKnowledgeImport: (fileName: string, content: string, scope?: string) => Promise<{ ok: boolean; error?: unknown; doc?: unknown }>;
+  goutouKnowledgeList: (scope?: string) => Promise<GoutouKnowledgeDocView[]>;
+  goutouKnowledgeDelete: (docId: string, scope?: string) => Promise<{ ok: boolean }>;
+  goutouKnowledgeRebuild: () => Promise<{ ok: boolean; summary: unknown; indexKeys: number }>;
+  goutouKnowledgeSearch: (query: string, topK?: number, scope?: string) => Promise<{ scope: string; text: string; result: unknown }>;
+  goutouProfileList: (scope?: string) => Promise<unknown[]>;
+  goutouProfileDelete: (subject: string, scope?: string) => Promise<{ ok: boolean }>;
+  goutouToolCall: (toolName: string, argsJson: string) => Promise<{ ok: boolean; text?: string; error?: string }>;
+  goutouWorkflowRun: (query: string, mode?: 'auto' | 'manual') => Promise<GoutouWorkflowView>;
+  goutouWorkflowStatus: () => Promise<{ state: string; last?: unknown; summary: string; count: number }>;
 
   // ===== 软件更新（v2.3.45）=====
   checkUpdate: (manual?: boolean) => Promise<UpdateStatus>;

@@ -279,3 +279,9 @@ Action 会自动将代码与标签同步到 Gitee。
 ## 许可证
 
 本项目基于 MIT License 开源，版权归「前方」所有，详见 `LICENSE`。
+## v3.0.30 功能升级（未发版）
+
+- **Skills 资源按需加载**：SKILL.md 引用的 `resources/`、`references/` 纯文本可按对话相关性选择性注入；脚本字段仍一律拦截，不执行任意代码。调用状态与加载失败原因可观测。
+- **Plugins 工具调用链**：受控 HTTP 工具与 MCP tools 合并注入支持 function calling 的模型，复用既有 ≤3 轮 tool_calls 机制；权限、URL 白名单、参数校验、错误分类与执行记录统一收敛。JS 永远不执行。
+- **微信式时间显示**：主窗/小窗共用 `src/utils/chatTime.ts`，阈值可在设置页调整（默认 5 分钟），日期分隔线使用主题变量；时间标签位置与 44px 宽度契约不变。
+- **狗头军师完整插件**：内置 Skill 继续兼容，同时新增专属知识库（导入/索引/按需检索/来源追踪/scope 隔离）、4 个真实工具、多步骤工作流与设置页专属面板。知识库与档案分别落在独立加密文件 `goutou-knowledge.json`、`goutou-profiles.json`。

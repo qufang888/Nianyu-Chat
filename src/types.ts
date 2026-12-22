@@ -554,14 +554,25 @@ export type DeepThinkLevel = 'off' | 'low' | 'medium' | 'high';
 
 // ===== 插件（声明式 / 受控 HTTP；可含沙箱化 JS，默认关）=====
 // 工具型插件：声明一个受主进程白名单管控的 HTTP 调用，不执行任意 JS（除非 pluginAllowJs 开启）
+export interface PluginToolInputSchema {
+  properties?: Record<string, { type?: string; description?: string; default?: unknown }>;
+  required?: string[];
+}
 export interface PluginTool {
   name: string; // 工具名（英文标识）
   description: string; // 用途说明（给人/给模型看）
   method: 'GET' | 'POST';
-  url: string; // 目标 URL（须命中域名白名单）
+  /** 目标 URL（受控 HTTP 工具必填，须命中域名白名单；内置本地工具可省略） */
+  url?: string;
+  /** v3.0.30：内置插件的受控本地处理器标识（白名单枚举，绝不执行任意 JS） */
+  handler?: string;
   headers?: Record<string, string>;
   bodyTemplate?: string; // POST 请求体模板，可用 {{arg}} 占位
   paramName?: string; // GET 查询参数名（如 q）
+  /** v3.0.30：可选 JSON Schema 入参声明（缺省由运行时推导单 query 参数） */
+  inputSchema?: PluginToolInputSchema;
+  /** v3.0.30：单次调用超时（ms，1000~60000） */
+  timeoutMs?: number;
 }
 export interface Plugin {
   id: string;
@@ -580,6 +591,10 @@ export interface Plugin {
   promptSegments?: string[];
   // 本地 JS 扩展入口（仅当全局 pluginAllowJs 时由沙箱加载）
   jsEntry?: string; // 相对插件目录的 js 文件名
+  /** v3.0.30：能力声明（http / js / knowledge / workflow），供 UI 与权限诊断展示 */
+  capabilities?: { http?: boolean; js?: boolean; knowledge?: boolean; workflow?: boolean };
+  /** v3.0.30：插件级配置（内置插件持久化于独立配置） */
+  config?: Record<string, unknown>;
   enabled: boolean; // 是否启用
   created_at: string;
 }
@@ -588,6 +603,15 @@ export interface Plugin {
 // 与插件的关键区别：技能**只做纯提示词注入，绝不执行任何脚本**。
 // frontmatter 中若声明 scripts/exec/command 等可执行字段，解析时忽略并在 UI 显式标注。
 export type SkillScope = 'global' | 'role' | 'chat';
+
+/** 技能资源文件（v3.0.30）：按 SKILL.md 引用按需加载的纯文本，不执行 */
+export interface SkillResource {
+  name: string; // 相对路径：resources/... 或 references/...
+  content: string; // 纯文本内容
+  size?: number; // 字符数
+  kind?: 'text' | 'markdown' | 'json';
+  addedAt?: string;
+}
 
 export interface Skill {
   id: string;
@@ -606,6 +630,8 @@ export interface Skill {
   builtin?: boolean; // v2.3.93：随念语安装即带的内置技能（非用户手动导入），UI 标「内置」徽标
   builtinVersion?: number; // v2.3.93：内置内容版本号，用于升级时判断是否刷新正文
   builtinUpdateAvailable?: boolean; // v2.3.93：内置有新版但用户改过正文 → 保留用户版本并提示可恢复
+  /** v3.0.30：已导入的纯文本资源清单，仅按 SKILL.md 引用按需注入（不执行脚本） */
+  resources?: SkillResource[];
   importedAt: string;
 }
 
@@ -617,6 +643,110 @@ export interface SkillImportResult {
   error?: string;
   /** 提示类型：script=含脚本字段已忽略 / truncated=正文超限被截断 */
   warnings?: string[];
+}
+
+/** v3.0.30 技能调用状态（发现 → 选择 → 执行/注入 → 结果/错误；固定为纯指令注入） */
+export interface SkillInvocationView {
+  id: string;
+  skillId: string;
+  skillName: string;
+  scope: SkillScope;
+  state: 'discovered' | 'selected' | 'executing' | 'result' | 'error';
+  mode: 'prompt-injection';
+  startedAt: string;
+  updatedAt: string;
+  loadedResources: string[];
+  diagnostics: string[];
+  result?: string;
+  error?: string;
+  errorCategory?: string;
+}
+
+export interface SkillResourceResult {
+  ok: boolean;
+  error?: string;
+  resource?: SkillResource;
+}
+
+/** v3.0.30 插件工具调用诊断记录 */
+export interface PluginToolInvocationView {
+  id: string;
+  fullName: string;
+  pluginId: string;
+  toolName: string;
+  ok: boolean;
+  durationMs: number;
+  at: string;
+  error?: { code: string; category: string; message: string; retryable: boolean; status?: number };
+  outputPreview?: string;
+}
+
+/** v3.0.30 狗头军师插件状态视图（主进程 → 渲染层） */
+export interface GoutouKnowledgeDocView {
+  id: string;
+  fileName: string;
+  category: string;
+  tags: string[];
+  chunks: number;
+  size: number;
+  createdAt: string;
+}
+export interface GoutouToolView {
+  name: string;
+  description: string;
+  enabled: boolean;
+}
+export interface GoutouWorkflowView {
+  id: string;
+  scope: string;
+  query: string;
+  mode: 'auto' | 'manual';
+  state: string;
+  intent?: string;
+  steps: { id: string; label: string; state: string; output?: string; diagnostic?: string; error?: string; durationMs?: number }[];
+  knowledgeSearched: boolean;
+  knowledgeHits: string[];
+  toolsCalled: string[];
+  integratedResult?: string;
+  explanation?: string;
+  error?: string;
+  summary: string;
+}
+export interface GoutouStatusView {
+  plugin?: Plugin;
+  config: GoutouPluginConfig;
+  scope: string;
+  tools: GoutouToolView[];
+  knowledge: { docCount: number; chunkCount: number; categories: Record<string, number>; indexKeys: number };
+  docs: GoutouKnowledgeDocView[];
+  profiles: {
+    id: string;
+    scope: string;
+    subject: string;
+    fields: Record<string, string>;
+    notes: { at: string; text: string }[];
+    consent: boolean;
+    updatedAt: string;
+  }[];
+  workflow: GoutouWorkflowView[];
+  toolInvocations: PluginToolInvocationView[];
+  skillInvocations: SkillInvocationView[];
+}
+
+export interface PluginManifestParseResult {
+  ok: boolean;
+  manifest?: {
+    manifestVersion: number;
+    name: string;
+    description: string;
+    version?: string;
+    author?: string;
+    tools: PluginTool[];
+    promptSegments: string[];
+    capabilities?: { http?: boolean; js?: boolean; knowledge?: boolean; workflow?: boolean };
+  };
+  warnings?: string[];
+  error?: { code: string; category: string; message: string; retryable: boolean };
 }
 
 /**
@@ -855,6 +985,20 @@ export interface ActiveBehaviorRoleConfig {
   randomEventEnabled?: boolean; randomEventActivity?: number;
 }
 export type ActiveBehaviorModelsConfig = Record<ActiveBehaviorKindKey, ActiveBehaviorModelSel>;
+
+/** v3.0.30 狗头军师完整插件配置（持久化于 settings，重启保留） */
+export interface GoutouPluginConfig {
+  enabled?: boolean; // 插件总开关（与 plugin.enabled 同步）
+  knowledgeEnabled?: boolean; // 专属知识库按需检索开关（默认 true）
+  /** 用户明确同意长期记忆（唯一真源）；未同意时 profile_upsert 一律拒绝写入 */
+  memoryConsent?: boolean;
+  tools?: Record<string, boolean>; // 工具名 → 是否允许 AI 调用
+  workflowMode?: 'auto' | 'manual'; // 多步骤工作流：自动识别 / 仅手动触发
+  topK?: number; // 知识检索默认 top-k（1~8，默认 3）
+  modelId?: string; // 指定模型 id；空 = 跟随系统默认模型路由
+  /** 知识库隔离作用域：global / role:<roleId> / chat:<chatKey>（默认 global） */
+  scope?: string;
+}
 
 export interface AppSettings {
   apiKeys: ApiKeys;
@@ -1145,6 +1289,12 @@ export interface AppSettings {
   confirmBeforeAutoVideo: boolean; // 自动生视频（朋友圈自动配视频）调用模型前先弹确认框取得许可
   // ===== 插件系统 =====
   pluginAllowJs: boolean; // 允许本地 JS 插件（默认关；开启有 RCE 风险，需弹窗确认）
+  /** v3.0.30：受控 HTTP 工具额外放行的主机白名单（https 默认放行；http 仅回环+此表） */
+  pluginHttpWhitelist?: string[];
+  /** v3.0.30：聊天时间分组阈值（分钟），默认 5；选项 1/5/10/30/60 */
+  chatTimeGroupMinutes?: number;
+  /** v3.0.30：狗头军师完整插件配置 */
+  goutouPlugin?: GoutouPluginConfig;
   // ===== 联网搜索（类 DeepSeek，上下文注入式）=====
   webSearchChats: Record<string, boolean>; // 每对话独立开关：key="single:roleId"/"group:groupId" -> bool
   searchProvider: 'auto' | 'duckduckgo' | 'bing' | 'baidu' | 'tavily' | 'serpapi' | 'model-native'; // 搜索供应商（auto=多引擎免费回退；duckduckgo/bing/baidu=免费直爬；tavily/serpapi=需 Key）
@@ -1482,6 +1632,18 @@ export const DEFAULT_SETTINGS: AppSettings = {
   builtinContentVersion: 0,
   // ===== 插件系统默认值 =====
   pluginAllowJs: false,
+  pluginHttpWhitelist: [],
+  chatTimeGroupMinutes: 5,
+  goutouPlugin: {
+    enabled: true,
+    knowledgeEnabled: true,
+    memoryConsent: false,
+    tools: { knowledge_search: true, profile_upsert: true, profile_get: true },
+    workflowMode: 'auto',
+    topK: 3,
+    modelId: '',
+    scope: 'global',
+  },
   // ===== 联网搜索默认值 =====
   webSearchChats: {},
   searchProvider: 'auto',

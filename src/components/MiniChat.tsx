@@ -5,6 +5,8 @@ import { api } from '../ipc';
 import { useI18n } from '../i18n/I18nContext';
 import { useTheme } from '../theme/ThemeContext';
 import type { ChatListItem, ChatMessage, ChatType, Role, SelfRole, WorldBook } from '../types';
+// v3.0.30：微信式聊天时间显示统一纯函数（与主窗同口径，位置/视觉不变）
+import { chatTimeThresholdMs, computeDateSeparators, formatClock, formatDateSeparatorParts, shouldShowTime } from '../utils/chatTime';
 // v3.0.27：小窗图生视频与生视频弹窗共用同一受控参数组件
 import VideoOptionsFields, { DEFAULT_VIDEO_OPTIONS, toVideoGenerateOptions, type VideoOptionsValue } from './VideoOptionsFields';
 
@@ -85,6 +87,8 @@ import { computeInterruptedAnchorId } from './ChatWindow';
 export const MiniChat: React.FC = () => {
   const { t } = useI18n();
   const { settings, reloadSettings } = useTheme();
+  // v3.0.30：聊天时间分组阈值来自 settings，改动后立即重算
+  const chatTimeThreshold = chatTimeThresholdMs(settings?.chatTimeGroupMinutes);
   // v3.0.21：覆盖门控回调挂载时捕获了旧 settings，用 ref 始终保持最新动态光标开关值。
   const cursorEnabledRef = useRef(!!settings?.customCursor?.enabled);
   cursorEnabledRef.current = !!settings?.customCursor?.enabled;
@@ -2598,7 +2602,10 @@ export const MiniChat: React.FC = () => {
             {current ? t('chat.empty', { name: current.name }) : t('mini.empty')}
           </div>
         )}
-        {allMessagesUnique.map((m, i) => {
+        {(() => {
+          const dateSepByIndex = computeDateSeparators(allMessagesUnique);
+          return allMessagesUnique.map((m, i) => {
+          const dateSepText = formatDateSeparatorParts(dateSepByIndex[i], t);
           const sid = (m as any).streamId || streamMsgIdRef.current[String(m.id)];
           // 搜索结果优先取随消息持久化的 search_results（重启后历史消息仍可点击引用），
           // 否则回退到本次会话内存中按 streamId 分桶的结果
@@ -2611,6 +2618,7 @@ export const MiniChat: React.FC = () => {
           const skillCall = resolveSkillCallForMessage(skillCalls, m as any, msgReplyKeyRef.current);
           return (
             <Fragment key={m.id}>
+              {dateSepText && <div className="chat-date-separator"><span>{dateSepText}</span></div>}
               <MiniMessageRow
                 key={m.id}
                 msg={m}
@@ -2654,6 +2662,7 @@ export const MiniChat: React.FC = () => {
                 onOpenSearch={sr && sr.length > 0 ? () => setExpandedStreams((v) => ({ ...v, [expKey]: true })) : undefined}
                 // v2.3.102 需求 2：把「上一条消息的时间戳」传给行组件，复用主窗「同一分钟仅顶部显示」判定
                 prevTimestamp={i > 0 ? allMessagesUnique[i - 1].timestamp : undefined}
+                timeThresholdMs={chatTimeThreshold}
                 // v2.3.102 需求 1：打断后重发
                 interruptedAnchorId={interruptedAnchorId}
                 onResendInterrupted={handleResendInterrupted}
@@ -2698,7 +2707,8 @@ export const MiniChat: React.FC = () => {
               )}
             </Fragment>
           );
-        })}
+        });
+        })()}
         {genTyping && (
           <div className="msg-row ai" style={{ opacity: 0.85 }}>
             <div className="avatar">🤖</div>
@@ -3365,6 +3375,8 @@ const MiniMessageRow: React.FC<{
   // v2.3.110 需求 2：原 animEnter / enterDelayMs 入场动画 props 已随入场动画删除。
   // v2.3.102 需求 2：上一条消息的时间戳，用于「同一分钟仅顶部显示」判定（与主窗同口径）
   prevTimestamp?: string;
+  /** v3.0.30：聊天时间分组阈值（毫秒），由 settings.chatTimeGroupMinutes 派生 */
+  timeThresholdMs?: number;
   // v2.3.102 需求 1：若本条用户消息 id 等于唯一锚点 id，则在其 .msg-body 内渲染「重发」按钮
   interruptedAnchorId?: number | null;
   onResendInterrupted?: (m: ChatMessage) => void;
@@ -3373,7 +3385,7 @@ const MiniMessageRow: React.FC<{
 }> = ({
   msg, onImage, avatarPath, userAvatarPath, showTts, ttsState, onAiAction, showAiActions, aiActionBusy, hideReasoning, onSpeak, onReplayTts, onRegenerateTts, onReasoningCopied,
   onQuickMemory, onSaveImageMemory, onRollback, onDeleteMsg, onCopy, onTranslate, onMarkNode, onViewPrompt, onForkFromHere, onSelectCopy, failed, searchResults, onOpenSearch,
-  pseudoOn, pseudoSpeed, pseudoKey, prevTimestamp, interruptedAnchorId, onResendInterrupted, skillCall,
+  pseudoOn, pseudoSpeed, pseudoKey, prevTimestamp, timeThresholdMs, interruptedAnchorId, onResendInterrupted, skillCall,
 }) => {
   const { t } = useI18n();
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
@@ -3540,16 +3552,9 @@ const MiniMessageRow: React.FC<{
   // 在 10 个 locale 里有 5 个超过 44px（西语「Hace un momento」≈82px 最甚），溢出会左右对称串出、压到旁边的气泡上。
   // HH:MM 由 getHours()/getMinutes() 生成、与 locale 无关、恒为 ~28px，故统一采用。
   const timeAbove = (() => {
-    const d = new Date(msg.timestamp).getTime();
-    if (isNaN(d)) return null;
-    if (prevTimestamp) {
-      const pd = new Date(prevTimestamp).getTime();
-      if (!isNaN(pd) && Math.floor(d / 60000) === Math.floor(pd / 60000)) return null;
-    }
-    const dt = new Date(d);
-    const hh = String(dt.getHours()).padStart(2, '0');
-    const mm = String(dt.getMinutes()).padStart(2, '0');
-    return `${hh}:${mm}`;
+    // v3.0.30：统一走 src/utils/chatTime.ts（只看时间戳、不看发送者，阈值来自设置）
+    if (!shouldShowTime(prevTimestamp, msg.timestamp, timeThresholdMs)) return null;
+    return formatClock(msg.timestamp);
   })();
   // v2.3.102 需求 2：本行是否真的会渲染头像。用户消息未设本人头像（userAvatarPath 为空）时不算，
   // 否则恒渲染的 44px 列 + 6px 外边距会在 row-reverse 下凭空占 50px 空白侧栏、挤压用户气泡。
