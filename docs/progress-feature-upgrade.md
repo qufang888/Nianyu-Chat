@@ -18,8 +18,8 @@
 | 2 | Skills/Plugins 完善 | ✅ | verify:skill-runtime 34/0（BREAK 红）、verify:plugin-runtime 32/0（BREAK 红）；基线 5 脚本全绿 |
 | 3 | 聊天时间系统（统一纯函数+日期分隔） | ✅ | verify:chat-time 37/0（BREAK 红）；verify-time-label-width 11/0；冻结区三闸门全绿 |
 | 4 | 设置UI/持久化/i18n | ✅ | 44 键 × 10 处；verify:i18n / verify:i18n-coverage / verify:diary-i18n-10 全绿 |
-| 5 | 完整测试与回归 | ⏳ | — |
-| 6 | GitHub 提交推送+回读（含专项，统一处理） | ⏳ | — |
+| 5 | 完整测试与回归 | ✅ | QA独立223/223；61 verify全绿；build/typecheck绿；3处变异自证；红线diff=0 |
+| 6 | GitHub 提交推送+回读（含专项，统一处理） | ✅ | 远端main 1aaf949a20 tree 29f825cea7==本地；tag v3.0.29未移动 |
 | 7 | **新增专项：狗头军师完整重构** | ✅ | verify:goutou-knowledge 29/0、verify:goutou-workflow 33/0（四类机制区分，BREAK 红） |
 
 ## 新增专项 · 狗头军师（追加需求，不替换原任务）
@@ -44,3 +44,5 @@
 - 阶段 7：新增 `goutouKnowledge.ts` / `goutouTools.ts` / `goutouWorkflow.ts` / `builtinPlugins.ts`；设置页 `GoutouPluginPanel.tsx`；知识库与档案独立加密文件。
 - 阶段 3/4：新增 `src/utils/chatTime.ts`；ChatWindow/MiniChat 改调统一纯函数并插入日期分隔线；设置页阈值下拉 + 搜索索引；冻结区白名单升级到 `scripts/lib/allow3032.mjs`（旧并集 + 本版精确 diff 行），verify-diary-ui-v3022/v3023、verify-portable-compat 已改引用。
 - 变更日志：2026-12-22 完成三任务实现与局部验证；待 QA 全量验收与提交。
+
+- 2026-12-22 00:56 三任务+狗头军师专项全部完成，QA 223/223 PASS，已推送 GitHub 并回读验证。
