@@ -5,7 +5,12 @@
  * 复用 verify-v3031-theme-text-sync.mjs 的 Edge + CDP 真渲染范式：
  *   A. 14 主题静态终态与 HEAD e679a8d 基线全等（22 主题色 token 逐字符串全等 +
  *      48 代表元素 color / backgroundColor / backgroundImage / borderColor / box-shadow
- *      有效渲染色逐字符串全等；纯色主题等值四停靠点渐变归一化为纯色比对）；
+ *      有效渲染色逐字符串全等；纯色主题等值四停靠点渐变归一化为纯色比对）。
+ *      v3.0.40 后唯一有意修复例外：vibrant 的 --color-nav-bg 由非法 linear-gradient
+ *      （触发 @property syntax:'<color>' 回退 #2e2e2e 黑侧栏）改为合法粉色 #ff8fb1，
+ *      精确排除该 1 个 token + 该主题 .sidebar 的背景，其余全部逐字符串全等不放松；
+ *   A3. 专门断言：vibrant 侧栏真渲染为粉色（非 #2e2e2e）、图标对比度达 AA、
+ *      glass-on 下 72% 粉色系、其余 13 主题侧栏逐一与 HEAD 基线全等；
  *   A2. 文字色保护逐字 diff（19 条 :root 文字/图形色 transition、--transition、
  *      三个 blur 0.4s、index.css 6 处元素级文字色过渡，全部逐字保持 HEAD 原样）；
  *   B0. 文字色基准保持 HEAD 基线等价（t50 / t90 / 逐帧跨元素极差 / 零瞬跳）；
@@ -14,6 +19,8 @@
  *      ② 收敛 t90 ≤ 450ms，tail = t90/t50 ≤ 2.5；
  *      ③ 流畅 maxΔp ≤ 0.18，t∈[16,180]ms 连续停滞 ≤1 帧，不透明主题终态 alpha ≥0.99；
  *      ④ 文字色基准 t50 ≈118ms (100~140)、t90 ≈218ms (200~240)、跨元素极差 ≤0.01、零瞬跳。
+ *   C. 可证伪性变异（≥2 组，真渲染）：把 vibrant 改回非法渐变 / 改坏粉色值 /
+ *      改坏其它主题侧栏色，A3 的粉色与非回归判据必须全部判失败。
  *
  * 测量口径（HEAD 基线与当前副本完全一致，阈值一字不改）：
  *   - 逐帧读取浏览器 CSS 动画引擎的 AnimationEffect.getComputedTiming().progress
@@ -35,6 +42,13 @@ const THEMES = [
   'frost', 'rose', 'cyber', 'graphite', 'indigo', 'sand', 'aura',
 ];
 const OPAQUE_THEMES = THEMES.filter((t) => t !== 'aura');
+// v3.0.40 后唯一有意修复：vibrant 侧栏 --color-nav-bg 非法渐变 → 合法粉色 #ff8fb1
+const REPAIR_THEME = 'vibrant';
+const REPAIR_TOKEN = '--color-nav-bg';
+const REPAIR_SOLID = '#ff8fb1';
+const REPAIR_SIDEBAR_RGB = 'rgb(255, 143, 177)';
+const REPAIR_FALLBACK_RGB = 'rgb(46, 46, 46)'; // @property initial-value #2e2e2e
+const OTHER_THEMES = THEMES.filter((t) => t !== REPAIR_THEME);
 const PORT = 9411;
 if (!existsSync(EDGE)) { console.error('找不到 Edge：' + EDGE); process.exit(2); }
 
@@ -47,6 +61,14 @@ const ok = (name, cond, extra = '') => {
 };
 const section = (s) => console.log('\n=== ' + s + ' ===');
 const median = (arr) => { const s = [...arr].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
+const rgbLum = (rgb) => {
+  const c = rgb.map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+};
+const contrastOf = (a, b) => {
+  const la = rgbLum(a), lb = rgbLum(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+};
 const gitShow = (p) => execFileSync('git', ['show', `${BASELINE_COMMIT}:${p}`], { cwd: ROOT, encoding: 'utf8' }).replace(/\r/g, '');
 const readLocal = (p) => readFileSync(join(ROOT, p), 'utf8').replace(/\r/g, '');
 
@@ -390,11 +412,18 @@ try {
   // ---------------------------------------------------------------- 当前副本静态终态全等
   const curHandle = await launchWithProbe(curDir, 'current');
   let tokenExact = 0, colorExact = 0;
+  const ALL_DIFFS = [];
   for (const theme of THEMES) {
     const b = baseStatic[theme];
     const c = await settle(curHandle, theme);
+    const isRepair = theme === REPAIR_THEME;
     const tokenDiff = [];
     for (const [t, v] of Object.entries(b.tokens)) {
+      // 有意修复白名单：仅 vibrant 的 --color-nav-bg 一处允许与 HEAD 基线不同
+      if (isRepair && t === REPAIR_TOKEN) {
+        ALL_DIFFS.push(`token:${theme}.${t}`);
+        continue;
+      }
       if (v !== c.tokens[t]) tokenDiff.push(`${t}: ${v} != ${c.tokens[t]}`);
     }
     const styleDiff = [];
@@ -403,16 +432,24 @@ try {
       for (const p of ['color', 'borderColor', 'box-shadow']) {
         if (be[p] !== ce[p]) styleDiff.push(`${id}.${p}: ${be[p]} != ${ce[p]}`);
       }
+      // 有意修复白名单：仅 vibrant 的 .sidebar 背景允许变化（其 color/border/box-shadow 仍严格全等）
+      if (isRepair && id === 'sidebar') {
+        if (be.profile !== ce.profile) ALL_DIFFS.push(`background:${theme}.${id}`);
+        continue;
+      }
       if (be.profile !== ce.profile) styleDiff.push(`${id}.background: ${be.profile} != ${ce.profile}`);
     }
     if (tokenDiff.length === 0) tokenExact++;
     if (styleDiff.length === 0) colorExact++;
-    ok(`[${theme}] 终态全等（22 token + ${Object.keys(b.els).length} 元素 × 5 属性）`,
+    ok(`[${theme}] 终态全等（22 token + ${Object.keys(b.els).length} 元素 × 5 属性${isRepair ? '，排除 vibrant 侧栏/--color-nav-bg 一处有意修复' : ''}）`,
       tokenDiff.length === 0 && styleDiff.length === 0,
       [...tokenDiff, ...styleDiff].slice(0, 4).join(' | '));
   }
-  ok('14/14 主题色 token 逐字符串全等', tokenExact === 14, `exact=${tokenExact}/14`);
-  ok('14/14 元素有效终态逐字符串全等', colorExact === 14, `exact=${colorExact}/14`);
+  ok('14/14 主题色 token 逐字符串全等（排除 vibrant 侧栏一处有意修复）', tokenExact === 14, `exact=${tokenExact}/14`);
+  ok('14/14 元素有效终态逐字符串全等（排除 vibrant 侧栏一处有意修复）', colorExact === 14, `exact=${colorExact}/14`);
+  ok('相对 HEAD 基线仅存在 vibrant 的 --color-nav-bg 与 .sidebar 背景 2 处有意差异',
+    ALL_DIFFS.length === 2 && ALL_DIFFS.includes(`token:${REPAIR_THEME}.${REPAIR_TOKEN}`) &&
+    ALL_DIFFS.includes(`background:${REPAIR_THEME}.sidebar`), ALL_DIFFS.join(' | '));
 
   // A1：毛玻璃开关打开（data-glass='on'）下 14 主题终态全等（含 aura 88% alpha 精确对齐）
   let glassExact = 0;
@@ -425,14 +462,78 @@ try {
       for (const p of ['color', 'borderColor', 'box-shadow']) {
         if (be[p] !== ce[p]) styleDiff.push(`${id}.${p}: ${be[p]} != ${ce[p]}`);
       }
+      // 同 A 段：vibrant 侧栏 72% color-mix 随 --color-nav-bg 一并修复，仅此一处例外
+      if (theme === REPAIR_THEME && id === 'sidebar') continue;
       if (be.profile !== ce.profile) styleDiff.push(`${id}.background: ${be.profile} != ${ce.profile}`);
     }
     if (styleDiff.length === 0) glassExact++;
-    ok(`[glass-on][${theme}] 终态全等（${Object.keys(b.els).length} 元素 × 5 属性）`,
+    ok(`[glass-on][${theme}] 终态全等（${Object.keys(b.els).length} 元素 × 5 属性${theme === REPAIR_THEME ? '，排除 vibrant 侧栏一处有意修复' : ''}）`,
       styleDiff.length === 0, styleDiff.slice(0, 4).join(' | '));
   }
-  ok('14/14 毛玻璃态有效终态逐字符串全等', glassExact === 14, `exact=${glassExact}/14`);
+  ok('14/14 毛玻璃态有效终态逐字符串全等（排除 vibrant 侧栏一处有意修复）', glassExact === 14, `exact=${glassExact}/14`);
   await evalVal(curHandle, `window.__M.setGlass(false)`);
+
+  // A3：vibrant 侧栏修复专项判据（真渲染），同时作为 C 段变异证伪的统一 oracle
+  const sidebarOf = async (h, theme, glass = false) => {
+    const snap = glass ? await settleGlass(h, theme, true) : await settle(h, theme);
+    // 已注册 @property 的自定义属性，getComputedStyle 返回计算后的 <color> 序列化值（rgb(...)），而非源码 #hex
+    const token = await evalVal(h, `getComputedStyle(document.documentElement).getPropertyValue('${REPAIR_TOKEN}').trim()`);
+    return { token, ...snap.els.sidebar };
+  };
+  const isPinkToken = (s) => s.token === REPAIR_SIDEBAR_RGB;
+  const isPinkSidebar = (s) => isPinkToken(s) &&
+    s.backgroundColor === REPAIR_SIDEBAR_RGB && s.backgroundImage === 'none' &&
+    s.profile === 'solid(255,143,177,1)';
+  const othersUnchanged = (curMap, baseMap) =>
+    OTHER_THEMES.every((t) => curMap[t].token === baseMap[t].token &&
+      curMap[t].backgroundColor === baseMap[t].backgroundColor &&
+      curMap[t].backgroundImage === baseMap[t].backgroundImage &&
+      curMap[t].profile === baseMap[t].profile);
+
+  const curNav = {}, curNavGlass = {};
+  for (const theme of THEMES) curNav[theme] = await sidebarOf(curHandle, theme, false);
+  for (const theme of THEMES) curNavGlass[theme] = await sidebarOf(curHandle, theme, true);
+  await evalVal(curHandle, `window.__M.setGlass(false)`);
+  const baseNav = {}, baseNavGlass = {};
+  for (const theme of THEMES) {
+    baseNav[theme] = { token: baseStatic[theme].tokens[REPAIR_TOKEN], ...baseStatic[theme].els.sidebar };
+    baseNavGlass[theme] = { token: baseGlass[theme].tokens[REPAIR_TOKEN], ...baseGlass[theme].els.sidebar };
+  }
+  console.log('\n14 主题侧栏真渲染（HEAD 基线 → 当前）：');
+  for (const theme of THEMES) {
+    console.log(`  ${theme.padEnd(10)} ${baseNav[theme].backgroundColor.padEnd(20)} → ${curNav[theme].backgroundColor.padEnd(20)} | token: ${curNav[theme].token}`);
+  }
+  ok(`[vibrant] HEAD 基线侧栏确为 @property 非法值回退黑 ${REPAIR_FALLBACK_RGB}（修复锚点实证）`,
+    baseNav[REPAIR_THEME].backgroundColor === REPAIR_FALLBACK_RGB &&
+    baseNav[REPAIR_THEME].token === REPAIR_FALLBACK_RGB &&
+    /\[data-theme='vibrant'\][\s\S]*?--color-nav-bg:\s*linear-gradient\(160deg,\s*#ff8fb1,\s*#ffb86c\);/.test(gitShow('src/theme/variables.css')),
+    `token=${baseNav[REPAIR_THEME].token} bg=${baseNav[REPAIR_THEME].backgroundColor}`);
+  const vibrantVars = readLocal('src/theme/variables.css');
+  ok(`[vibrant] ${REPAIR_TOKEN} 源码为合法 <color> 粉色 ${REPAIR_SOLID}、计算值 ${REPAIR_SIDEBAR_RGB}（非渐变，参与 :root 统一插值）`,
+    isPinkToken(curNav[REPAIR_THEME]) &&
+    /\[data-theme='vibrant'\]\s*\{[\s\S]*?^\s*--color-nav-bg:\s*#ff8fb1;\s*$/m.test(vibrantVars) &&
+    vibrantVars.includes('@property ' + REPAIR_TOKEN + " { syntax: '<color>'; inherits: true; initial-value: #2e2e2e; }"),
+    `token=${curNav[REPAIR_THEME].token}`);
+  ok(`[vibrant] .sidebar 真渲染 backgroundColor=${REPAIR_SIDEBAR_RGB} 粉色（非 ${REPAIR_FALLBACK_RGB}）`,
+    isPinkSidebar(curNav[REPAIR_THEME]),
+    `bg=${curNav[REPAIR_THEME].backgroundColor} profile=${curNav[REPAIR_THEME].profile}`);
+  const iconContrast = contrastOf([74, 32, 40], [255, 143, 177]); // #4a2028 on #ff8fb1
+  const textContrast = contrastOf([58, 43, 52], [255, 143, 177]); // #3a2b34 on #ff8fb1
+  ok(`[vibrant] 侧栏图标/文字对比度达 WCAG AA（图标 ${iconContrast.toFixed(2)}:1 ≥4.5、正文 ${textContrast.toFixed(2)}:1 ≥4.5）`,
+    iconContrast >= 4.5 && textContrast >= 4.5,
+    `icon=${iconContrast.toFixed(3)} text=${textContrast.toFixed(3)}`);
+  const glassPink = curNavGlass[REPAIR_THEME];
+  const gm = glassPink.profile.match(/^solid\((\d+),(\d+),(\d+),([\d.]+)\)$/);
+  ok(`[vibrant] glass-on 侧栏 72% color-mix 呈粉色系（${glassPink.profile}）`,
+    !!gm && Number(gm[1]) >= 250 && Number(gm[2]) <= 180 && Number(gm[3]) >= 170 &&
+    Number(gm[3]) > Number(gm[2]) && Math.abs(Number(gm[4]) - 0.72) <= 0.002,
+    `profile=${glassPink.profile} bg=${glassPink.backgroundColor}`);
+  ok('其余 13 主题 --color-nav-bg 与 .sidebar 渲染色逐一与 HEAD 基线全等',
+    othersUnchanged(curNav, baseNav),
+    OTHER_THEMES.filter((t) => curNav[t].profile !== baseNav[t].profile || curNav[t].token !== baseNav[t].token).join(' | '));
+  ok('其余 13 主题 glass-on .sidebar 渲染色逐一与 HEAD 基线全等',
+    othersUnchanged(curNavGlass, baseNavGlass),
+    OTHER_THEMES.filter((t) => curNavGlass[t].profile !== baseNavGlass[t].profile).join(' | '));
 
   // A2：文字色保护逐字 diff（源码级）
   const headVars = gitShow('src/theme/variables.css'), curVars = readLocal('src/theme/variables.css');
@@ -572,6 +673,49 @@ try {
     `range=${worst.textT90Min}..${worst.textT90Max}ms`);
   ok('④ 文字色跨元素逐帧极差 ≤0.01', worst.textFrameSpreadMax <= 0.01, `max=${worst.textFrameSpreadMax.toFixed(5)}`);
   ok('④ 文字色零瞬跳（首帧进度 ≤0.01）', worst.textJumpMax <= 0.01, `max=${worst.textJumpMax.toFixed(4)}`);
+
+  // ---------------------------------------------------------------- C 段：变异证伪（真渲染）
+  section('C. 可证伪性变异（3 组，真渲染，A3 判据必须判失败）');
+  const mutate = async (tag, mutateVars) => {
+    stop();
+    const vars = readLocal('src/theme/variables.css');
+    const mutated = mutateVars(vars);
+    if (mutated === vars) throw new Error('变异未生效：' + tag);
+    const dir = buildStage('mut-' + tag, {
+      index: readLocal('src/styles/index.css'),
+      panel: readLocal('src/styles/character-panel.css'),
+      vars: mutated,
+    });
+    const h = await launchWithProbe(dir, 'mut-' + tag);
+    const nav = {};
+    for (const theme of THEMES) nav[theme] = await sidebarOf(h, theme, false);
+    return nav;
+  };
+  const MUT_LINE = `  --color-nav-bg: ${REPAIR_SOLID};`;
+  // M1：改回非法渐变 → Chromium 按 @property 回退 #2e2e2e，A3 粉色判据必须失败
+  {
+    const nav = await mutate('grad', (s) => s.replace(MUT_LINE,
+      '  --color-nav-bg: linear-gradient(160deg, #ff8fb1, #ffb86c);'));
+    ok('变异 M1（vibrant 改回非法渐变）真渲染回退 #2e2e2e 且 A3 粉色判据判失败',
+      nav[REPAIR_THEME].backgroundColor === REPAIR_FALLBACK_RGB && !isPinkSidebar(nav[REPAIR_THEME]),
+      `bg=${nav[REPAIR_THEME].backgroundColor} token=${nav[REPAIR_THEME].token}`);
+  }
+  // M2：改坏粉色值为深灰黑纯色 → A3 粉色判据必须失败
+  {
+    const nav = await mutate('badpink', (s) => s.replace(MUT_LINE, '  --color-nav-bg: #2e2e2e;'));
+    ok('变异 M2（vibrant 改坏粉色值）A3 粉色判据判失败',
+      !isPinkSidebar(nav[REPAIR_THEME]) && nav[REPAIR_THEME].backgroundColor === REPAIR_FALLBACK_RGB,
+      `bg=${nav[REPAIR_THEME].backgroundColor} token=${nav[REPAIR_THEME].token}`);
+  }
+  // M3：改坏其它主题侧栏色 → A3 其余 13 主题非回归判据必须失败
+  {
+    const nav = await mutate('other', (s) => s.replace(
+      '  --color-nav-bg: #2e2e2e;\n  --color-nav-icon: #9a9a9a;',
+      '  --color-nav-bg: #123456;\n  --color-nav-icon: #9a9a9a;'));
+    ok('变异 M3（改坏 wechat 侧栏色）A3 其余 13 主题非回归判据判失败',
+      !othersUnchanged(nav, baseNav), `wechat=${nav.wechat.backgroundColor}`);
+  }
+  stop();
 
   console.log('\n量化汇总：' + JSON.stringify(worst, null, 2));
   console.log(`\n${fail === 0 ? '✅' : '❌'} v3.0.40 主题矩阵：${pass} 通过 / ${fail} 失败`);

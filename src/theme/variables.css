@@ -406,7 +406,7 @@
   /* 活力多彩文字为深色，--color-bg 是粉蓝渐变（无法用作 scrim），
      故显式给浅色遮罩，衬深字。 */
   --color-chat-scrim: rgba(255, 248, 252, 0.72);
-  --color-nav-bg: linear-gradient(160deg, #ff8fb1, #ffb86c);
+  --color-nav-bg: #ff8fb1;
   --color-nav-icon: #4a2028;
   --color-nav-active: #ffffff;
   --color-text: #3a2b34;
