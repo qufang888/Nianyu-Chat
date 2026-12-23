@@ -3451,6 +3451,19 @@ export const ChatWindow: React.FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [collapsed, expandedIds]);
 
+  // v3.0.41：消息数骤减/清空/切到短会话时，若 scrollTop 已是 0，浏览器不产生 scroll 事件，
+  // 纯 UI 同步「返回底部」按钮状态；刻意不调用 onUserScroll，避免影响流式粘底跟随。
+  useLayoutEffect(() => {
+    const sync = () => {
+      const el = scrollRef.current;
+      if (!el) return;
+      setShowScrollBtn(!isNearBottom(el));
+    };
+    sync();
+    const raf = requestAnimationFrame(sync);
+    return () => cancelAnimationFrame(raf);
+  }, [chatType, chatId, messages.length]);
+
 
 
   // 清空当前聊天消息（可选是否连同自动记忆一起删除）

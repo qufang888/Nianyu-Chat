@@ -42,6 +42,14 @@ const ee = CHAT.indexOf(EFFECT_END, es);
 if (es < 0 || ee < 0) throw new Error('ChatWindow collapse effect not found — cannot verify real code');
 const EFFECT_CODE = CHAT.slice(es, ee + EFFECT_END.length);
 
+const EFFECT2_START = '// v3.0.41：消息数骤减/清空/切到短会话时';
+const EFFECT2_END = '}, [chatType, chatId, messages.length]);';
+const es2 = CHAT.indexOf(EFFECT2_START);
+const ee2 = CHAT.indexOf(EFFECT2_END, es2);
+if (es2 < 0 || ee2 < 0) throw new Error('ChatWindow message-count effect not found — cannot verify real code');
+const EFFECT2_CODE = CHAT.slice(es2, ee2 + EFFECT2_END.length);
+if (/\bonUserScroll\s*\(/.test(EFFECT2_CODE)) throw new Error('Message-count effect must not call onUserScroll');
+
 const ABS = ROOT.replace(/\\/g, '/');
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ny-collapse-scroll-'));
 
@@ -51,7 +59,9 @@ import { createRoot } from 'react-dom/client';
 import CustomScrollArea from '${ABS}/src/components/CustomScrollArea';
 import { createStickToBottom, isNearBottom, type StickToBottom } from '${ABS}/src/utils/stickToBottom';
 
-const ITEMS = Array.from({ length: 7 }, (_, i) => ({ id: i + 1, text: '消息 #' + (i + 1) + '：' + '内容'.repeat(8) }));
+const ITEMS = Array.from({ length: 40 }, (_, i) => ({ id: i + 1, text: '消息 #' + (i + 1) + '：' + '内容'.repeat(8) }));
+const chatType = 'single';
+const chatId = 1;
 
 function App() {
   const [collapsed, setCollapsed] = useState(false);
@@ -59,9 +69,12 @@ function App() {
   const [showScrollBtn, setShowScrollBtn] = useState(false);
   const [mainHeight, setMainHeight] = useState(300);
   const [miniShort, setMiniShort] = useState(false);
+  const [msgCount, setMsgCount] = useState(7);
+  const messages = ITEMS.slice(0, msgCount);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stickRef = useRef<StickToBottom | null>(null);
   if (!stickRef.current) stickRef.current = createStickToBottom(() => scrollRef.current);
+  (window as any).__stick = () => stickRef.current;
 
   // 主窗初始 messages 变化时由 followOnContentChange 贴底；此处等价直接落底
   useLayoutEffect(() => {
@@ -84,6 +97,8 @@ function App() {
 
 __INJECTED_EFFECT__
 
+__INJECTED_EFFECT2__
+
   const toggleCollapse = () => { setCollapsed((v) => !v); setExpandedIds(new Set()); };
   const toggleItem = () => setExpandedIds((prev) => {
     const next = new Set(prev);
@@ -104,13 +119,16 @@ __INJECTED_EFFECT__
         <button id="scroll-top" onClick={() => { if (scrollRef.current) scrollRef.current.scrollTop = 0; }}>滚到顶部</button>
         <button id="resize-main" onClick={() => setMainHeight((h) => h === 300 ? 900 : 300)}>调整容器高度</button>
         <button id="toggle-mini" onClick={() => setMiniShort((v) => !v)}>小窗内容伸缩</button>
+        <button id="msg-more" onClick={() => setMsgCount(40)}>消息骤增</button>
+        <button id="msg-few" onClick={() => setMsgCount(7)}>消息骤减</button>
+        <button id="msg-append" onClick={() => setMsgCount((c) => Math.min(40, c + 1))}>追加一条</button>
       </div>
       <div style={{ display: 'flex', gap: 12, flex: 1, minHeight: 0 }}>
         <div id="main-host" style={{ width: 420, height: mainHeight, flexShrink: 0 }}>
           <CustomScrollArea className="messages" scrollRef={scrollRef} style={{ height: '100%' }}>
             {collapsed ? (
               <div className="msg-collapsed-list">
-                {ITEMS.filter((m) => !expandedIds.has(m.id)).map((m) => (
+                {messages.filter((m) => !expandedIds.has(m.id)).map((m) => (
                   <div key={m.id} className="msg-collapsed-item" style={{ height: 28, boxSizing: 'border-box' }}>
                     {m.text}
                   </div>
@@ -123,7 +141,7 @@ __INJECTED_EFFECT__
               </div>
             ) : (
               <div className="msg-normal-list">
-                {ITEMS.map((m) => (
+                {messages.map((m) => (
                   <div key={m.id} className="msg-row" style={{ height: 350, boxSizing: 'border-box' }}>
                     {m.text}
                   </div>
@@ -177,7 +195,8 @@ async function buildVariant(name, mutation) {
   const dir = path.join(work, name);
   fs.mkdirSync(dir, { recursive: true });
   const effect = mutation === 'M2_no_btn_sync' ? '/* MUTATION: collapse effect removed */' : EFFECT_CODE;
-  const entry = HARNESS.replace('__INJECTED_EFFECT__', effect);
+  const effect2 = mutation === 'M5_no_msgcount_sync' ? '/* MUTATION: message-count effect removed */' : EFFECT2_CODE;
+  const entry = HARNESS.replace('__INJECTED_EFFECT__', effect).replace('__INJECTED_EFFECT2__', effect2);
   const plugin = {
     name: 'source-mutator',
     setup(b) {
@@ -335,6 +354,12 @@ async function installHelpers(send) {
       R.t6_afterSingleDrag = await window.__snap('main-host');
       await window.__click('toggle-item');
       R.t7_singleCollapse = await window.__snap('main-host');
+      // I1：折叠态 sh>ch 滚到顶部（按钮可见）→ 消息骤减使 sh<=ch 且 scrollTop 已为 0
+      await window.__click('msg-more');
+      await window.__setScrollTop('main-host', 0);
+      R.i1_before = await window.__snap('main-host');
+      await window.__click('msg-few');
+      R.i1_after = await window.__snap('main-host');
       await window.__click('toggle-collapse');
       R.t8_expanded = await window.__snap('main-host');
       await window.__click('scroll-to-bottom');
@@ -349,6 +374,24 @@ async function installHelpers(send) {
       R.t11_beforeResize = await window.__snap('main-host');
       await window.__click('resize-main');
       R.t11_containerResize = await window.__snap('main-host');
+      // T12：流式粘底跟随不受新 effect 影响
+      await window.__click('resize-main');
+      await window.__click('scroll-to-bottom');
+      R.t12_followStart = await window.__snap('main-host');
+      R.t12_followingBefore = window.__stick().isFollowing();
+      await window.__click('msg-append');
+      window.__stick().followOnContentChange();
+      await window.__frames(30);
+      R.t12_followAppend = await window.__snap('main-host');
+      R.t12_followingAfter = window.__stick().isFollowing();
+      await window.__setScrollTop('main-host', 0);
+      R.t12_scrolledUp = await window.__snap('main-host');
+      R.t12_followingUp = window.__stick().isFollowing();
+      await window.__click('msg-append');
+      window.__stick().followOnContentChange();
+      await window.__frames(30);
+      R.t12_upAppend = await window.__snap('main-host');
+      R.t12_followingUpAfter = window.__stick().isFollowing();
       return R;
     };
   `);
@@ -381,11 +424,15 @@ const CHECKS = {
     ['T10 共享组件（小窗/统计页）长内容拇指可拖', (R) => R.t10_miniLong.showBar && R.t10_miniDrag.dragged && R.t10_miniAfterDrag.scrollTop > 0 && R.t10_miniAfterDrag.scrollTop <= R.t10_miniDrag.maxScroll + 1],
     ['T10 共享组件短内容拇指消失', (R) => !R.t10_miniShort.showBar && R.t10_miniShort.sh <= R.t10_miniShort.ch],
     ['T11 外层容器尺寸变化仍重算拇指', (R) => R.t11_beforeResize.thumbHeight > 0 && R.t11_containerResize.ch > R.t11_beforeResize.ch + 100 && R.t11_containerResize.thumbHeight > R.t11_beforeResize.thumbHeight + 100],
+    ['I1 折叠态 sh>ch 滚到顶后消息骤减：按钮立即隐藏、拇指消失', (R) => R.i1_before.sh > R.i1_before.ch && R.i1_before.btnVisible && R.i1_after.sh <= R.i1_after.ch && R.i1_after.scrollTop === 0 && !R.i1_after.btnVisible && !R.i1_after.showBar],
+    ['T12 贴底追加继续跟随', (R) => R.t12_followingBefore && R.t12_followingAfter && R.t12_followAppend.scrollTop >= R.t12_followAppend.sh - R.t12_followAppend.ch - 5 && !R.t12_followAppend.btnVisible],
+    ['T12 上翻后追加不被拉回', (R) => !R.t12_followingUp && !R.t12_followingUpAfter && R.t12_upAppend.scrollTop < 5 && R.t12_upAppend.btnVisible],
   ],
   M1_no_content_observe: ['T4 折叠后拇指消失'],
   M2_no_btn_sync: ['T4 折叠后返回底部按钮立即隐藏'],
   M3_broken_sh_le_ch: ['T4 折叠后拇指消失'],
   M4_no_container_observe: ['T11 外层容器尺寸变化仍重算拇指'],
+  M5_no_msgcount_sync: ['I1 折叠态 sh>ch 滚到顶后消息骤减：按钮立即隐藏、拇指消失'],
 };
 
 const fmt = (s) => JSON.stringify(s);
@@ -398,6 +445,7 @@ const variants = [
   ['M2_no_btn_sync', 'M2_no_btn_sync'],
   ['M3_broken_sh_le_ch', 'M3_broken_sh_le_ch'],
   ['M4_no_container_observe', 'M4_no_container_observe'],
+  ['M5_no_msgcount_sync', 'M5_no_msgcount_sync'],
 ];
 
 let allPass = true;
@@ -424,12 +472,14 @@ for (const [name, mutation] of variants) {
       t8: R.t8_expanded, t9: R.t9_backToBottom, miniLong: R.t10_miniLong,
       miniLong: R.t10_miniLong, miniDrag: R.t10_miniDrag, miniAfterDrag: R.t10_miniAfterDrag,
       miniShort: R.t10_miniShort, beforeResize: R.t11_beforeResize, resize: R.t11_containerResize,
+      i1Before: R.i1_before, i1After: R.i1_after,
+      t12FollowAppend: R.t12_followAppend, t12UpAppend: R.t12_upAppend,
     }));
   }
 }
 
 if (allPass) {
-  console.log('\nCOLLAPSE_SCROLL_VERIFY=PASS (baseline 13/13, mutations 4/4 killed)');
+  console.log('\nCOLLAPSE_SCROLL_VERIFY=PASS (baseline 16/16, mutations 5/5 killed)');
 } else {
   console.error('\nCOLLAPSE_SCROLL_VERIFY=FAIL');
   process.exitCode = 1;
