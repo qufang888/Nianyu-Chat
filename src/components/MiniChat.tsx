@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, Fragment } fr
 import { useStoriesPanel } from '../hooks/useStoriesPanel';
 import { CtxMenuPortal } from './CtxMenuPortal';
 import { api } from '../ipc';
+import { TUTOR_ROLE_ID } from '../builtinIds';
 import { useI18n } from '../i18n/I18nContext';
 import { useTheme } from '../theme/ThemeContext';
 import type { ChatListItem, ChatMessage, ChatType, Role, SelfRole, UsageSource, WorldBook } from '../types';
@@ -129,6 +130,8 @@ export const MiniChat: React.FC = () => {
   }, []);
   const [chats, setChats] = useState<ChatListItem[]>([]);
   const [current, setCurrent] = useState<ChatListItem | null>(null);
+  // T03：小念会话（单聊 + 内置小念角色 id）隐藏其不可用的工具入口（后端同步拦截）
+  const isTutor = current?.chat_type === 'single' && current?.chat_id === TUTOR_ROLE_ID;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [streamingMsgs, setStreamingMsgs] = useState<Record<string, ChatMessage>>({});
   const [input, setInput] = useState('');
@@ -1288,7 +1291,7 @@ export const MiniChat: React.FC = () => {
       }
       setEventState(ev);
     } catch (e: any) {
-      showToast(t('toast.eventFail', { msg: e?.message || String(e) }));
+      showToast(e?.message === 'tutor_feature_disabled' ? t('chat.tutorFeatureOff') : t('toast.eventFail', { msg: e?.message || String(e) })); // T03 小念禁用随机事件
     } finally {
       setEventLoading(false);
     }
@@ -1324,7 +1327,7 @@ export const MiniChat: React.FC = () => {
       // 立即拉取最新消息，显示后端已写入的「好感/心情」系统消息
       api.getMessages(current.chat_type, current.chat_id).then(setMessages);
     } catch (e: any) {
-      showToast(t('toast.eventFail', { msg: e?.message || String(e) }));
+      showToast(e?.message === 'tutor_feature_disabled' ? t('chat.tutorFeatureOff') : t('toast.eventFail', { msg: e?.message || String(e) })); // T03 小念禁用随机事件
     }
   };
   const maybeRandomEvent = () => {
@@ -2797,29 +2800,33 @@ export const MiniChat: React.FC = () => {
         <button className="mini-btn" title={t('chat.sendImage')} onClick={pickImage}>
           🖼️
         </button>
-        <button className="mini-btn" title={t('chat.drawImage')} onClick={() => setGenOpen(true)}>
-          🎨
-        </button>
-        <button
-          className={`mini-btn${sceneImageOn ? ' active' : ''}`}
-          title={t('chat.sceneImageTip', { state: sceneImageOn ? t('common.on') : t('common.off') })}
-          onClick={() => toggleSceneImage(!sceneImageOn)}
-        >
-          🖼️
-        </button>
-        <button
-          className={`mini-btn${webSearchOn ? ' active' : ''}`}
-          title={
-            searchStatus === 'searching'
-              ? t('chat.searching')
-              : searchStatus === 'failed'
-              ? t('chat.searchFailed')
-              : t('chat.webSearchTip', { state: webSearchOn ? t('common.on') : t('common.off') })
-          }
-          onClick={() => toggleWebSearch(!webSearchOn)}
-        >
-          {searchStatus === 'searching' ? '⏳' : '🌐'}
-        </button>
+        {!isTutor && (
+          <>
+            <button className="mini-btn" title={t('chat.drawImage')} onClick={() => setGenOpen(true)}>
+              🎨
+            </button>
+            <button
+              className={`mini-btn${sceneImageOn ? ' active' : ''}`}
+              title={t('chat.sceneImageTip', { state: sceneImageOn ? t('common.on') : t('common.off') })}
+              onClick={() => toggleSceneImage(!sceneImageOn)}
+            >
+              🖼️
+            </button>
+            <button
+              className={`mini-btn${webSearchOn ? ' active' : ''}`}
+              title={
+                searchStatus === 'searching'
+                  ? t('chat.searching')
+                  : searchStatus === 'failed'
+                  ? t('chat.searchFailed')
+                  : t('chat.webSearchTip', { state: webSearchOn ? t('common.on') : t('common.off') })
+              }
+              onClick={() => toggleWebSearch(!webSearchOn)}
+            >
+              {searchStatus === 'searching' ? '⏳' : '🌐'}
+            </button>
+          </>
+        )}
         <button
           className={`mini-btn${searchOpen ? ' active' : ''}`}
           title={t('search.title')}

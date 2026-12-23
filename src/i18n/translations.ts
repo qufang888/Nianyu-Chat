@@ -470,6 +470,7 @@ export const translations: Record<Lang, Dict> = {
     'chat.longMemoryAutoHint': '已累计 {n}/{total} 轮，满 {total} 轮自动提炼记忆（需开启「AI 自动提炼记忆」）',
     'chat.summarizing': '正在总结记忆…',
     'chat.summarizeFail': '总结失败：{msg}',
+    'chat.tutorFeatureOff': '小念会话不提供此功能',
     'chat.unread': '未读',
     'chat.unreadTip': '你尚未查看此消息（类 IM 已读回执）',
     'chat.unreadDivider': '以下 {n} 条新消息',
@@ -561,6 +562,7 @@ export const translations: Record<Lang, Dict> = {
     'contacts.copyHint': '复制该数字人及全部配置',
     'contacts.confirmDelete': '确定删除「{name}」？该数字人的聊天记录和好感度也会一并清除，且不可恢复。',
     'contacts.deleteHint': '删除该数字人',
+    'roles.deleteProtected': '内置人物卡不可删除',
 
     'role.aiNeedName': '请先填写姓名或一句话简介，再使用 AI 补全',
     'role.aiGenerating': 'AI 正在生成角色设定…',
@@ -2784,6 +2786,7 @@ export const translations: Record<Lang, Dict> = {
     'chat.longMemoryAutoHint': 'Accumulated {n}/{total} rounds; auto-extract at {total} (requires "AI auto memory" on)',
     'chat.summarizing': 'Summarizing memory…',
     'chat.summarizeFail': 'Summarize failed: {msg}',
+    'chat.tutorFeatureOff': 'This feature is not available in the Tutor chat',
     'chat.unread': 'Unread',
     'chat.unreadTip': 'You have not viewed this message yet (IM-style read receipt)',
     'chat.unreadDivider': '{n} new messages below',
@@ -3783,6 +3786,7 @@ export const translations: Record<Lang, Dict> = {
     'contacts.copyHint': 'Duplicate this digital human and all its settings',
     'contacts.confirmDelete': 'Delete "{name}"? This will also remove its chat history and affinity, and cannot be undone.',
     'contacts.deleteHint': 'Delete this digital human',
+    'roles.deleteProtected': 'Built-in characters cannot be deleted',
 
     'settings.radius': 'UI radius',
     'settings.uiRadius': 'Global radius: {n} px',

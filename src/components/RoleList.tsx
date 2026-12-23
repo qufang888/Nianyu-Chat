@@ -4,9 +4,12 @@ import { useI18n } from '../i18n/I18nContext';
 import type { Role, RoleStat } from '../types';
 import { RoleEditor } from './RoleEditor';
 import { AvatarImg } from './ChatList';
+import { isProtectedRoleId } from '../builtinIds';
+import { useToast, ToastView } from './Toast';
 
 export const RoleList: React.FC<{ onStartChat: (role: Role) => void }> = ({ onStartChat }) => {
   const { t } = useI18n();
+  const { toast, showToast } = useToast();
   const [roles, setRoles] = useState<Role[]>([]);
   const [stats, setStats] = useState<Record<string, RoleStat>>({});
   const [editing, setEditing] = useState<Role | null | undefined>(undefined); // null=新建, Role=编辑, undefined=关闭
@@ -109,10 +112,21 @@ export const RoleList: React.FC<{ onStartChat: (role: Role) => void }> = ({ onSt
                   </button>
                   <button
                     className="btn-ghost"
-                    style={{ padding: '5px 12px', fontSize: 13, color: '#e06c75' }}
-                    title={t('contacts.deleteHint')}
+                    style={{
+                      padding: '5px 12px',
+                      fontSize: 13,
+                      color: '#e06c75',
+                      opacity: isProtectedRoleId(r.id) ? 0.45 : 1,
+                      cursor: isProtectedRoleId(r.id) ? 'not-allowed' : 'pointer',
+                    }}
+                    title={isProtectedRoleId(r.id) ? t('roles.deleteProtected') : t('contacts.deleteHint')}
                     onClick={async (e) => {
                       e.stopPropagation();
+                      // T03：内置人物卡（小念等）禁止删除，与后端 roles:delete 保护双保险
+                      if (isProtectedRoleId(r.id)) {
+                        showToast(t('roles.deleteProtected'), { error: true });
+                        return;
+                      }
                       if (await api.showConfirm!(t('contacts.confirmDelete', { name: r.name }))) {
                         await api.deleteRole(r.id);
                         refresh();
@@ -140,6 +154,8 @@ export const RoleList: React.FC<{ onStartChat: (role: Role) => void }> = ({ onSt
           }}
         />
       )}
+
+      <ToastView toast={toast} />
     </div>
   );
 };

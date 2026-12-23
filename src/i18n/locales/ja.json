@@ -2208,8 +2208,7 @@
   "settings.searchHistoryEmpty": "No search history yet",
   "settings.searchHistoryHint": "Click a history entry to search again; type to see fuzzy matches.",
   "settings.searchExpandAll": "Show all candidates ({count} more)",
-  "settings.searchCollapseAll": "Collapse"
-,
+  "settings.searchCollapseAll": "Collapse",
   "settings.backupFormatGuide": "Restore new-format backups (.ny) with a one-time passphrase. Legacy ZIPs are parsed item by item, or can be converted first. Original files are never modified.",
   "settings.backupImportV2Btn": "Import new-format backup",
   "settings.backupImportZipBtn": "Import legacy ZIP",
@@ -2219,5 +2218,7 @@
   "settings.legacyConvertFailed": "Conversion failed: {err}",
   "settings.legacyImportConfirm": "This legacy ZIP will be parsed and converted to the new format, then restored. Current data will be overwritten and the app restarted. Continue?",
   "settings.legacyImportFailed": "Legacy backup import failed: {err}",
-  "settings.backupConvertImport": "Import the just-converted backup"
+  "settings.backupConvertImport": "Import the just-converted backup",
+  "chat.tutorFeatureOff": "小念のチャットではこの機能は利用できません",
+  "roles.deleteProtected": "内蔵キャラクターは削除できません"
 }
