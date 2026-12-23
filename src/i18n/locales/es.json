@@ -2222,7 +2222,6 @@
   "chat.tutorFeatureOff": "Esta función no está disponible en el chat del Tutor",
   "roles.deleteProtected": "Los personajes integrados no se pueden eliminar",
   "model.preset.title": "Ajustes preestablecidos",
-  "model.preset.natural": "Natural",
   "model.preset.immersion": "Inmersión",
   "model.preset.gentle": "Suave",
   "model.preset.creative": "Creativo",
@@ -2232,5 +2231,5 @@
   "model.preset.applied": "Preajuste aplicado: {name}",
   "ball.tooltip": "Clic izquierdo para abrir Nianyu · clic derecho para el menú",
   "model.preset.entryHint": "Aplica una combinación de Temperatura / Top-P / Top-K con un clic; se encuentra en la parte superior del diálogo Editar de cada modelo (encima de la sección Ajustes avanzados)",
-  "model.preset.entryDesc": "5 preajustes integrados: Natural 0,75/0,90/40, Inmersión 0,90/0,95/50, Suave 0,75/0,90/40, Creativo 1,00/0,95/60, Riguroso 0,50/0,85/30 (orden: Temperatura/Top-P/Top-K); cambiar cualquier parámetro de muestreo vuelve a Personalizado, haz clic en un preajuste para volver en cualquier momento"
+  "model.preset.entryDesc": "4 preajustes integrados: Inmersión 0,90/0,95/50, Suave 0,75/0,90/40, Creativo 1,00/0,95/60, Riguroso 0,50/0,85/30 (orden: Temperatura/Top-P/Top-K); cambiar cualquier parámetro de muestreo vuelve a Personalizado, haz clic en un preajuste para volver en cualquier momento"
 }

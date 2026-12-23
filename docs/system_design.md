@@ -327,7 +327,7 @@ sequenceDiagram
 
 ### 7.3 模型参数预设状态机（T04）
 
-`src/components/ModelPresetSelector.tsx` 定义 5 组预设（自然 0.75/0.90/40、沉浸 0.90/0.95/50、温柔 0.75/0.90/40、创作 1.00/0.95/60、严谨 0.50/0.85/30；登记见《硬编码清单》五十(十四) #491，与教学世界书 wb-tutor-13 交叉引用）。
+`src/components/ModelPresetSelector.tsx` 定义 4 组预设（沉浸 0.90/0.95/50、温柔 0.75/0.90/40、创作 1.00/0.95/60、严谨 0.50/0.85/30；登记见《硬编码清单》五十(十四) #491，与教学世界书 wb-tutor-13 交叉引用）。
 
 `ModelEditor` 内 `presetStatus`（`ModelPresetStatus = 'natural' | 'immersion' | 'gentle' | 'creative' | 'rigorous' | 'custom'`）状态机：
 

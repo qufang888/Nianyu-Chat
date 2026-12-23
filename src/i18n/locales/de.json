@@ -2222,7 +2222,6 @@
   "chat.tutorFeatureOff": "Diese Funktion ist im Tutor-Chat nicht verfügbar",
   "roles.deleteProtected": "Eingebaute Charaktere können nicht gelöscht werden",
   "model.preset.title": "Parameter-Presets",
-  "model.preset.natural": "Natürlich",
   "model.preset.immersion": "Eintauchen",
   "model.preset.gentle": "Sanft",
   "model.preset.creative": "Kreativ",
@@ -2232,5 +2231,5 @@
   "model.preset.applied": "Preset angewendet: {name}",
   "ball.tooltip": "Linksklick öffnet Nianyu · Rechtsklick für Menü",
   "model.preset.entryHint": "Kombination aus Temperatur / Top-P / Top-K mit einem Klick anwenden; zu finden oben im Bearbeiten-Dialog jedes Modells (über dem Bereich „Erweiterte Einstellungen“)",
-  "model.preset.entryDesc": "5 integrierte Presets: Natürlich 0,75/0,90/40, Eintauchen 0,90/0,95/50, Sanft 0,75/0,90/40, Kreativ 1,00/0,95/60, Streng 0,50/0,85/30 (Reihenfolge: Temperatur/Top-P/Top-K); jede manuelle Änderung eines Sampling-Parameters wechselt zu „Benutzerdefiniert“, Klick auf ein Preset wechselt jederzeit zurück"
+  "model.preset.entryDesc": "4 integrierte Presets: Eintauchen 0,90/0,95/50, Sanft 0,75/0,90/40, Kreativ 1,00/0,95/60, Streng 0,50/0,85/30 (Reihenfolge: Temperatur/Top-P/Top-K); jede manuelle Änderung eines Sampling-Parameters wechselt zu „Benutzerdefiniert“, Klick auf ein Preset wechselt jederzeit zurück"
 }

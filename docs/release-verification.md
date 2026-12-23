@@ -58,6 +58,7 @@ EXE=$(ls release/*.exe | grep -m1 "$VERSION" || ls release/*.exe | head -1)
 if [ -z "$EXE" ]; then echo "ERROR: no exe found in release/"; exit 1; fi
 HASH=$(certutil -hashfile "$EXE" SHA256 | sed -n '2p' | tr -d '\r' | tr -d ' ')
 echo "$HASH  $(basename "$EXE")" > "$EXE.sha256"
+echo "wrote $(basename "$EXE.sha256") ($HASH)"
 ```
 
 即：Windows `certutil` 计算 SHA-256 → 取第二行的纯哈希（去回车去空格）→ 按

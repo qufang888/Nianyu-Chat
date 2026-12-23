@@ -10,9 +10,8 @@ export interface ModelPreset {
   topK: number;
 }
 
-/** 五种内置预设 */
+/** 四种内置预设 */
 export const MODEL_PRESETS: ModelPreset[] = [
-  { id: 'natural', nameKey: 'model.preset.natural', temperature: 0.75, topP: 0.90, topK: 40 },
   { id: 'immersion', nameKey: 'model.preset.immersion', temperature: 0.90, topP: 0.95, topK: 50 },
   { id: 'gentle', nameKey: 'model.preset.gentle', temperature: 0.75, topP: 0.90, topK: 40 },
   { id: 'creative', nameKey: 'model.preset.creative', temperature: 1.00, topP: 0.95, topK: 60 },
@@ -20,7 +19,7 @@ export const MODEL_PRESETS: ModelPreset[] = [
 ];
 
 /** 预设选择器的当前状态 */
-export type ModelPresetStatus = 'natural' | 'immersion' | 'gentle' | 'creative' | 'rigorous' | 'custom';
+export type ModelPresetStatus = 'immersion' | 'gentle' | 'creative' | 'rigorous' | 'custom';
 
 /** 根据当前参数值推断所属预设；不匹配任何预设则返回 'custom' */
 export function inferPresetStatus(
@@ -60,7 +59,7 @@ export interface ModelPresetSelectorProps {
 /**
  * 模型参数预设选择器（T05 基础框架）。
  *
- * 渲染五种内置预设按钮与「自定义」状态提示。
+ * 渲染四种内置预设按钮与「自定义」状态提示。
  * - 点击预设按钮 → 通过 onPresetSelect 回调把 Temperature/Top-P/Top-K 写回父组件
  * - 父组件若在外部手动改动任一参数 → 通过 onCustomChange 通知，状态置为 'custom'
  * - 所有可见文本均通过 i18n 读取，不硬编码

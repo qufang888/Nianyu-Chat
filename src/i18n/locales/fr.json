@@ -2222,7 +2222,6 @@
   "chat.tutorFeatureOff": "Cette fonctionnalité n'est pas disponible dans la conversation du Tuteur",
   "roles.deleteProtected": "Les personnages intégrés ne peuvent pas être supprimés",
   "model.preset.title": "Préréglages de paramètres",
-  "model.preset.natural": "Naturel",
   "model.preset.immersion": "Immersion",
   "model.preset.gentle": "Doux",
   "model.preset.creative": "Créatif",
@@ -2232,5 +2231,5 @@
   "model.preset.applied": "Préréglage appliqué : {name}",
   "ball.tooltip": "Clic gauche pour ouvrir Nianyu · clic droit pour le menu",
   "model.preset.entryHint": "Applique une combinaison Température / Top-P / Top-K en un clic ; accès en haut de la fenêtre d'édition de chaque modèle (au-dessus de la section Paramètres avancés)",
-  "model.preset.entryDesc": "5 préréglages intégrés : Naturel 0,75/0,90/40, Immersion 0,90/0,95/50, Doux 0,75/0,90/40, Créatif 1,00/0,95/60, Rigoureux 0,50/0,85/30 (ordre : Température/Top-P/Top-K) ; toute modification manuelle d'un paramètre d'échantillonnage repasse en « Personnalisé », cliquez sur un préréglage pour revenir à tout moment"
+  "model.preset.entryDesc": "4 préréglages intégrés : Immersion 0,90/0,95/50, Doux 0,75/0,90/40, Créatif 1,00/0,95/60, Rigoureux 0,50/0,85/30 (ordre : Température/Top-P/Top-K) ; toute modification manuelle d'un paramètre d'échantillonnage repasse en « Personnalisé », cliquez sur un préréglage pour revenir à tout moment"
 }
