@@ -196,6 +196,9 @@ import type {
 } from '../src/types';
 import { initUsageLedger, getUsageLedger, getUsageSummary, bindMessageToUsage } from './usageLedger';
 import { applyMigration } from './migrateUsage';
+// v3.0.43-local（T01/T03）：内置卡 id 判定真源 + 结构化拒绝结果构造器。
+import { isProtectedRoleId, isTutorChatId } from '../src/builtinIds';
+import { rejectProtected, rejectTutorFeature } from './builtinGuard';
 import { normalizeRelation } from '../src/types';
 import { RELATION_TYPES, RELATION_LABELS } from '../src/types';
 import {
@@ -6604,7 +6607,16 @@ function registerIPC(): void {
   ipcMain.handle('roles:list', () => dm.listRoles());
   ipcMain.handle('roles:get', (_e, id) => dm.getRole(id));
   ipcMain.handle('roles:save', (_e, role) => dm.createRole(role));
-  ipcMain.handle('roles:delete', (_e, id) => { dm.deleteRole(id); abOnRoleDeleted(id); });
+  ipcMain.handle('roles:delete', (_e, id) => {
+    // T01：内置人物卡受保护——结构化拒绝（不 throw），前端按 error 映射 roles.deleteProtected 提示。
+    if (isProtectedRoleId(id)) {
+      console.warn('[builtin] IPC roles:delete 拒绝删除内置人物卡', id);
+      return { ok: false, error: 'protected' };
+    }
+    dm.deleteRole(id);
+    abOnRoleDeleted(id);
+    return { ok: true };
+  });
   ipcMain.handle('roles:aiComplete', async (_e, basic, modelId) => {
     const settings = dm.getSettings();
     // v2.3.94 需求 5：此前取裸 cfg，绕过 effectiveModel → 全局采样参数不生效。

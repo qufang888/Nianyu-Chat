@@ -92,7 +92,8 @@ export interface NianyuAPI {
   getRoles: () => Promise<Role[]>;
   getRole: (id: string) => Promise<Role | undefined>;
   saveRole: (role: Role) => Promise<void>;
-  deleteRole: (id: string) => Promise<void>;
+  // T01：删除内置人物卡会被主进程结构化拒绝（error:'protected'），不再是无返回值
+  deleteRole: (id: string) => Promise<{ ok: boolean; error?: string }>;
   aiCompleteRole: (basic: Record<string, string>, modelId?: string) => Promise<string>;
 
   getChatList: () => Promise<ChatListItem[]>;
