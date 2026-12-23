@@ -2229,5 +2229,8 @@
   "model.preset.rigorous": "Riguroso",
   "model.preset.custom": "Personalizado",
   "model.preset.customHint": "Parámetros personalizados; haz clic en un preajuste arriba para volver en cualquier momento",
-  "model.preset.applied": "Preajuste aplicado: {name}"
+  "model.preset.applied": "Preajuste aplicado: {name}",
+  "ball.tooltip": "Clic izquierdo para abrir Nianyu · clic derecho para el menú",
+  "model.preset.entryHint": "Aplica una combinación de Temperatura / Top-P / Top-K con un clic; se encuentra en la parte superior del diálogo Editar de cada modelo (encima de la sección Ajustes avanzados)",
+  "model.preset.entryDesc": "5 preajustes integrados: Natural 0,75/0,90/40, Inmersión 0,90/0,95/50, Suave 0,75/0,90/40, Creativo 1,00/0,95/60, Riguroso 0,50/0,85/30 (orden: Temperatura/Top-P/Top-K); cambiar cualquier parámetro de muestreo vuelve a Personalizado, haz clic en un preajuste para volver en cualquier momento"
 }

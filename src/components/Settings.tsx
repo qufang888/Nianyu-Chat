@@ -262,6 +262,8 @@ const SETTING_SEARCH_INDEX: SettingSearchItem[] = [
   { id: 'sec-update', key: 'settings.updateTitle', kw: ['更新', '升级', '版本', '检查更新', '自动更新', '下载更新', 'github', 'update', 'upgrade', 'version', 'release'] },
   // ===== 模型管理（二级页 sub='models'）=====
   { id: 'sec-globalparams', key: 'settings.globalModelParams', sub: 'models', kw: ['全局参数', '全局模型参数', '默认参数', '温度', 'temperature', 'top p', 'topp', 'top k', 'topk', '采样', '流式', 'stream', '打字机'] },
+  // T05：模型参数预设（预设本体在各模型的「编辑」弹窗内，此条目定位到模型管理页的预设入口说明锚点）
+  { id: 'sec-model-presets', key: 'model.preset.title', sub: 'models', kw: ['预设', '参数预设', '模型预设', '一键套用', '一键预设', '自然', '沉浸', '温柔', '创作', '严谨', 'preset', 'model preset'] },
   { id: 'sec-pseudostream', key: 'settings.pseudoStream', sub: 'models', kw: ['伪流式', '伪流式输出', '打字机', '动画速度', '渐显', 'pseudo', 'fake stream', 'typewriter', 'animation speed'] },
   { id: 'sec-modelmanage', key: 'settings.modelManage', sub: 'models', kw: ['模型', 'model', 'baseurl', 'base url', 'api key', 'apikey', '接口', 'provider', '模型列表', '添加模型', '新建模型', '默认模型', 'deepseek', 'openai', 'anthropic', '本地模型', '深度思考', '推理', 'qps', '限速', '分组', 'group', '标签', 'tags'] },
   { id: 'sec-modeldetect', key: 'settings.modelCapability', sub: 'models', kw: ['能力', '检测', '探针', 'capability', 'detect', '视觉', '工具', 'json', 'nsfw', '上下文', '流式检测'] },
@@ -1198,8 +1200,13 @@ export const Settings: React.FC<{
   if (!draft) return <div className="panel">{t('common.loading')}</div>;
 
   const loc = localeOf(lang);
-  const providerLabel = (p: string) =>
-    PROVIDER_DEFAULTS[p as keyof typeof PROVIDER_DEFAULTS]?.label || p;
+  // T05：兼容/本地提供方显示名走 i18n（types.ts 的 label 仅作兜底，已改英文），与模型编辑器下拉同口径。
+  const providerLabel = (p: string) => {
+    if (p === 'anthropic-compatible') return t('model.providerAnthropicComp');
+    if (p === 'openai-compatible') return t('model.providerOaiComp');
+    if (p === 'local') return t('model.providerLocal');
+    return PROVIDER_DEFAULTS[p as keyof typeof PROVIDER_DEFAULTS]?.label || p;
+  };
 
   // ===== 模型管理页搜索：匹配 名称 / 模型 ID / 提供方 / 标签 / 分组名 / BaseURL =====
   // v2.3.107：改为把**完整模型列表**交给 SearchSuggest，由它内部排序/截断（与设置搜索同口径）。
@@ -4057,6 +4064,15 @@ export const Settings: React.FC<{
             </div>
           );
         })}
+
+        {/* ===== 模型参数预设入口说明（T05）：预设本体在各模型的「编辑」弹窗内，此处为搜索锚点与入口提示 ===== */}
+        <div id="sec-model-presets" className="section-title" style={{ marginTop: 16 }}>
+          {t('model.preset.title')}
+          <Hint text={t('model.preset.entryHint')} />
+        </div>
+        <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', lineHeight: 1.6, marginBottom: 4 }}>
+          {t('model.preset.entryDesc')}
+        </div>
 
         {/* ===== 伪流式输出（v2.3.39：由常规设置移入模型管理；与流式输出互斥）===== */}
         <div id="sec-pseudostream" className="section-title" style={{ marginTop: 16 }}>{t('settings.pseudoStream')}</div>

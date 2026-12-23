@@ -60,9 +60,14 @@ export const ChatModelPicker: React.FC<{ chatType: string; chatId: string }> = (
     return off;
   }, [reload]);
 
-  // 提供方显示名（与设置页 providerLabel 一致）
-  const providerLabel = (p: string) =>
-    PROVIDER_DEFAULTS[p as keyof typeof PROVIDER_DEFAULTS]?.label || p;
+  // 提供方显示名（与设置页 providerLabel 一致）。
+  // T05：兼容/本地提供方显示名走 i18n（types.ts 的 label 仅作兜底，已改英文），与模型编辑器下拉同口径。
+  const providerLabel = (p: string) => {
+    if (p === 'anthropic-compatible') return t('model.providerAnthropicComp');
+    if (p === 'openai-compatible') return t('model.providerOaiComp');
+    if (p === 'local') return t('model.providerLocal');
+    return PROVIDER_DEFAULTS[p as keyof typeof PROVIDER_DEFAULTS]?.label || p;
+  };
 
   // 勾选=删除覆盖记录（回退人物绑定模型）；取消勾选=本聊天固定用自选模型
   const save = async (nextFollow: boolean, nextId?: string) => {

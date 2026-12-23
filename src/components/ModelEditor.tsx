@@ -546,7 +546,7 @@ export const ModelEditor: React.FC<{
               step={1000}
               onChange={(v) => set('maxContext', v)}
               presets={[
-                { label: '不限制', value: 0 },
+                { label: t('model.unlimited'), value: 0 },
                 { label: '64K', value: 64000 },
                 { label: '128K', value: 128000 },
                 { label: '256K', value: 256000 },

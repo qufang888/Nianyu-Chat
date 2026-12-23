@@ -341,7 +341,7 @@ function mountBall(): void {
 
   const ball = document.createElement('div');
   ball.className = 'fb-ball';
-  ball.title = '左键打开念语 · 右键菜单';
+  ball.title = tr('ball.tooltip');
   ball.innerHTML = ballSVG();
   const badge = document.createElement('div');
   badge.className = 'fb-badge';
@@ -367,7 +367,7 @@ function mountBall(): void {
       prog.classList.remove('show');
       progTxt.classList.remove('show');
       ball.classList.remove('gen');
-      ball.title = '左键打开念语 · 右键菜单';
+      ball.title = tr('ball.tooltip');
       return;
     }
     const p = Math.max(0, Math.min(100, Math.round(percent)));
