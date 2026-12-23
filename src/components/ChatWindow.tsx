@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState, Fragment } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, Fragment } from 'react';
 import { useStoriesPanel } from '../hooks/useStoriesPanel';
 
 import { createPortal } from 'react-dom';
@@ -3433,6 +3433,23 @@ export const ChatWindow: React.FC<{
     return flat.length > 60 ? flat.slice(0, 60) + '…' : flat;
 
   };
+
+  // v3.0.41：折叠/展开与单条展开会改变内容高度，但不一定触发 scroll 事件，
+  // 导致「返回底部」按钮残留或该出现时不出现。布局提交后按真实 scrollHeight 重算。
+  useLayoutEffect(() => {
+    const sync = () => {
+      const el = scrollRef.current;
+      if (!el) return;
+      setShowScrollBtn(!isNearBottom(el));
+      stickRef.current?.onUserScroll();
+    };
+    sync();
+    // 内容高度可能在提交后的下一帧才最终稳定（图片/CSS 布局），再校准一次
+    const raf = requestAnimationFrame(sync);
+    return () => cancelAnimationFrame(raf);
+    // 刻意不依赖 messages：流式输出由 followOnContentChange + scroll 监听负责，避免打断粘底跟随
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [collapsed, expandedIds]);
 
 
 

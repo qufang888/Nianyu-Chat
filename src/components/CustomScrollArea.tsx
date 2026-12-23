@@ -56,11 +56,15 @@ const CustomScrollArea: React.FC<{
   }, [thumbMinHeight]);
 
   // 内容滚动或尺寸变化时更新拇指位置
+  // 同时观察外层容器与内容节点：折叠/展开消息等内容高度骤变时容器尺寸不变，
+  // 必须靠观察 contentRef 才能触发 updateThumb 重算（无滚动空间时隐藏拇指）。
   useEffect(() => {
     const c = containerRef.current;
+    const content = contentRef.current;
     if (!c) return;
     const ro = new ResizeObserver(() => updateThumb());
     ro.observe(c);
+    if (content) ro.observe(content);
     c.addEventListener('scroll', updateThumb, { passive: true });
     updateThumb();
     return () => {
@@ -89,8 +93,12 @@ const CustomScrollArea: React.FC<{
     const dy = e.clientY - dragStartY.current;
     const ch = c.clientHeight;
     const sh = c.scrollHeight;
-    const ratio = (sh - ch) / (ch - thumbHeight);
-    c.scrollTop = dragStartScroll.current + dy * ratio;
+    const maxScroll = Math.max(0, sh - ch);
+    // 分母防除零：thumbHeight 接近 ch 时不能除以 0
+    const ratio = maxScroll / Math.max(1, ch - thumbHeight);
+    const next = dragStartScroll.current + dy * ratio;
+    // 钳制到合法滚动区间，避免内容变短后拖拽越界
+    c.scrollTop = Math.min(maxScroll, Math.max(0, next));
   }, [thumbHeight]);
 
   const onDocMouseUp = useCallback(() => {
