@@ -2220,5 +2220,14 @@
   "settings.legacyImportFailed": "Legacy backup import failed: {err}",
   "settings.backupConvertImport": "Import the just-converted backup",
   "chat.tutorFeatureOff": "샤오녠 채팅에서는 이 기능을 사용할 수 없습니다",
-  "roles.deleteProtected": "내장 캐릭터는 삭제할 수 없습니다"
+  "roles.deleteProtected": "내장 캐릭터는 삭제할 수 없습니다",
+  "model.preset.title": "파라미터 프리셋",
+  "model.preset.natural": "내추럴",
+  "model.preset.immersion": "이머전",
+  "model.preset.gentle": "젠틀",
+  "model.preset.creative": "크리에이티브",
+  "model.preset.rigorous": "리저러스",
+  "model.preset.custom": "커스텀",
+  "model.preset.customHint": "파라미터가 사용자 지정되었습니다. 언제든 위의 프리셋을 클릭하여 되돌릴 수 있습니다",
+  "model.preset.applied": "프리셋 적용됨: {name}"
 }

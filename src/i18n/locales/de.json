@@ -2220,5 +2220,14 @@
   "settings.legacyImportFailed": "Legacy backup import failed: {err}",
   "settings.backupConvertImport": "Import the just-converted backup",
   "chat.tutorFeatureOff": "Diese Funktion ist im Tutor-Chat nicht verfügbar",
-  "roles.deleteProtected": "Eingebaute Charaktere können nicht gelöscht werden"
+  "roles.deleteProtected": "Eingebaute Charaktere können nicht gelöscht werden",
+  "model.preset.title": "Parameter-Presets",
+  "model.preset.natural": "Natürlich",
+  "model.preset.immersion": "Eintauchen",
+  "model.preset.gentle": "Sanft",
+  "model.preset.creative": "Kreativ",
+  "model.preset.rigorous": "Streng",
+  "model.preset.custom": "Benutzerdefiniert",
+  "model.preset.customHint": "Parameter angepasst; oben auf ein Preset klicken, um jederzeit zurückzuwechseln",
+  "model.preset.applied": "Preset angewendet: {name}"
 }

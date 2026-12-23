@@ -353,6 +353,8 @@ const SOUND_ROWS: { type: SoundType; labelKey: string }[] = [
 
 export const Settings: React.FC<{
   onRerunWizard?: () => void;
+  // T04：重跑新手引导后一键直达小念对话（引导的核心是教用户与小念互动）
+  onOpenTutorChat?: () => void;
   onAbout?: () => void;
   // 跳到「通讯录」（人物音色绑定已迁移到角色卡编辑器，设置页只留跳转入口）
   onGoToContacts?: () => void;
@@ -364,6 +366,7 @@ export const Settings: React.FC<{
   focusSelfRoleTick?: number;
 }> = ({
   onRerunWizard,
+  onOpenTutorChat,
   onAbout,
   onGoToContacts,
   modelsOnly,
@@ -2236,6 +2239,8 @@ export const Settings: React.FC<{
             style={{ marginLeft: 8 }}
             onClick={async () => {
               await api.saveSettings({ tutorialDone: false });
+              // T04：重跑引导的同时一键直达小念对话（无回调环境如小窗设置页则只重置开关）
+              if (onOpenTutorChat) onOpenTutorChat();
               showToast(t('tutorial.rerunDone'));
             }}
           >

@@ -2220,5 +2220,14 @@
   "settings.legacyImportFailed": "Legacy backup import failed: {err}",
   "settings.backupConvertImport": "Import the just-converted backup",
   "chat.tutorFeatureOff": "Este recurso não está disponível no chat do Tutor",
-  "roles.deleteProtected": "Personagens integrados não podem ser excluídos"
+  "roles.deleteProtected": "Personagens integrados não podem ser excluídos",
+  "model.preset.title": "Predefinições de parâmetros",
+  "model.preset.natural": "Natural",
+  "model.preset.immersion": "Imersão",
+  "model.preset.gentle": "Gentil",
+  "model.preset.creative": "Criativo",
+  "model.preset.rigorous": "Rigoroso",
+  "model.preset.custom": "Personalizado",
+  "model.preset.customHint": "Parâmetros personalizados; clique numa predefinição acima para voltar a qualquer momento",
+  "model.preset.applied": "Predefinição aplicada: {name}"
 }

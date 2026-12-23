@@ -2220,5 +2220,14 @@
   "settings.legacyImportFailed": "Legacy backup import failed: {err}",
   "settings.backupConvertImport": "Import the just-converted backup",
   "chat.tutorFeatureOff": "小念のチャットではこの機能は利用できません",
-  "roles.deleteProtected": "内蔵キャラクターは削除できません"
+  "roles.deleteProtected": "内蔵キャラクターは削除できません",
+  "model.preset.title": "パラメータプリセット",
+  "model.preset.natural": "ナチュラル",
+  "model.preset.immersion": "イマージョン",
+  "model.preset.gentle": "ジェントル",
+  "model.preset.creative": "クリエイティブ",
+  "model.preset.rigorous": "リゴラス",
+  "model.preset.custom": "カスタム",
+  "model.preset.customHint": "パラメータをカスタマイズしました。上のプリセットをクリックすればいつでも戻せます",
+  "model.preset.applied": "プリセットを適用：{name}"
 }
