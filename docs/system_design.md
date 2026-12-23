@@ -346,7 +346,7 @@ sequenceDiagram
 
 `scripts/i18n-audit.py`（纯标准库，无第三方依赖）两类检查：
 
-1. **硬编码中文扫描**：遍历 `src/**/*.{ts,tsx}`（排除 `src/i18n/**`、`*.d.ts`、`electron/`、`src/components/GuideView.tsx`），检测 JSX 文本节点、`title/placeholder/aria-label/alt/label` 属性、toast/alert 类调用中的中文字面量；内置注释/console/import/type 字段白名单与逐行去注释状态机。`GuideView.tsx` 为《使用说明.md》的镜像组件（文件头有同步铁律），刻意豁免。
+1. **硬编码中文扫描**：遍历 `src/**/*.{ts,tsx}`（排除 `src/i18n/**`、`src/guide/**`、`*.d.ts`、`electron/`），检测 JSX 文本节点、`title/placeholder/aria-label/alt/label` 属性、toast/alert 类调用中的中文字面量；内置注释/console/import/type 字段白名单与逐行去注释状态机。`src/guide/` 为使用指南多语言内容数据（结构化翻译数据，随语言整文件切换，非待 i18n 化的 UI 短文案）整目录豁免；`GuideView.tsx` 已完成 i18n 化（标题/正文/搜索关键词/弹窗文案全部来自 `src/guide/` 内容文件），不再豁免、纳入正常审计。
 2. **键一致性**：以 `translations.ts` zh 块为基准，与其余语言块及 8 个 locale JSON（de/es/fr/ja/ko/pt/ru/zh-Hant）两两比对：缺失键、多出键、空值、`{xxx}` 占位符集合不一致均报告。
 
 用法与退出码：
@@ -365,7 +365,7 @@ python scripts/i18n-audit.py --json out.json  # 追加 JSON 输出
 
 1. `electron/builtinContent.ts`：功能落入教学世界书描述范围的，更新对应 `wb-tutor-*` 条目并 **`BUILTIN_VERSION` 递增**（文件头有提醒注释）；
 2. `使用说明.md`：功能入口 / 行为变化的用户文档（**权威源**）；
-3. `src/components/GuideView.tsx`：与《使用说明.md》**逐字保持一致**（文件头铁律），不受 i18n 管辖；
+3. `src/guide/guideContent.zh.ts` + `GuideView.tsx`：指南 zh 内容与《使用说明.md》**逐字保持一致**（zh 内容文件头部有同步铁律，md 为权威源）；`GuideView.tsx` 只含渲染器与语言接线，其余 9 种语言为 `src/guide/guideContent.<lang>.ts`（结构逐节对齐 zh），切换软件语言即切换指南内容，搜索在当前语言内容上进行；
 4. `版本更新记录.md`：本地开发变更小节追加条目（已发版章节只读）；
 5. `硬编码清单.md`：新增的一切魔法值 / 阈值 / 预设值登记（编号递增）；
 6. i18n 10 处：`translations.ts` zh + en 两块 + 8 个 locale JSON（de/es/fr/ja/ko/pt/ru/zh-Hant）同步增改，禁止只改部分；

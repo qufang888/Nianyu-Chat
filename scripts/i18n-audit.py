@@ -49,14 +49,17 @@ from typing import Dict, List, Optional, Set, Tuple
 ROOT = Path(__file__).resolve().parent.parent
 SRC_DIR = ROOT / "src"
 I18N_DIR = SRC_DIR / "i18n"
+GUIDE_DIR = SRC_DIR / "guide"
 TRANSLATIONS_TS = I18N_DIR / "translations.ts"
 LOCALES_DIR = I18N_DIR / "locales"
 LOCALE_LANGS = ["de", "es", "fr", "ja", "ko", "pt", "ru", "zh-Hant"]
 
-# 排除文件（按相对路径）。GuideView.tsx 是「软件内使用指南」：文件头同步约定写明
-# 其内容必须与根目录《使用说明.md》保持一致（文档为权威源），本身就是中文文档镜像，
-# 不走 i18n 体系——对该文件做硬编码审计没有意义，故整文件排除。
-EXCLUDED_FILES = {"src/components/GuideView.tsx"}
+# src/guide/ 为「软件内使用指南」的多语言内容数据（结构化翻译数据，非 UI 短文案）：
+# 每语言一个 guideContent.<lang>.ts，随软件语言整文件切换、由 GuideView 懒加载，
+# 其中 zh 版按同步约定与根目录《使用说明.md》镜像（md 为权威源）。这类文件不是
+# 待 i18n 化的 UI 硬编码，故整目录排除。GuideView.tsx 已完成 i18n 化（标题/正文/
+# 搜索关键词/弹窗文案全部来自 src/guide/ 内容文件），不再豁免、纳入正常审计。
+EXCLUDED_FILES: set = set()
 
 # CJK 统一表意文字（含扩展 A 区；不含日文假名/谚文——纯假名文本不视为「硬编码中文」，
 # 但日文 UI 文案通常夹杂汉字，仍会被命中，符合预期）
@@ -121,7 +124,7 @@ def strip_comments_line(line: str, in_block_comment: bool) -> Tuple[str, bool]:
 
 
 def iter_source_files() -> List[Path]:
-    """收集待扫描文件：src/**/*.ts|tsx，排除 src/i18n/**、*.d.ts 与 EXCLUDED_FILES。"""
+    """收集待扫描文件：src/**/*.ts|tsx，排除 src/i18n/**、src/guide/**、*.d.ts 与 EXCLUDED_FILES。"""
     files: List[Path] = []
     for p in sorted(SRC_DIR.rglob("*")):
         if not p.is_file():
@@ -129,6 +132,8 @@ def iter_source_files() -> List[Path]:
         if p.suffix not in (".ts", ".tsx"):
             continue
         if I18N_DIR in p.parents:
+            continue
+        if GUIDE_DIR in p.parents:
             continue
         if p.name.endswith(".d.ts"):
             continue
