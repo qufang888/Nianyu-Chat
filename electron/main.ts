@@ -196,9 +196,9 @@ import type {
 } from '../src/types';
 import { initUsageLedger, getUsageLedger, getUsageSummary, bindMessageToUsage } from './usageLedger';
 import { applyMigration } from './migrateUsage';
-// v3.0.43-local（T01/T03）：内置卡 id 判定真源 + 结构化拒绝结果构造器。
+// v3.0.43-local（T01/T03）：内置卡 id 判定真源。
+// （各拦截点按各自 handler 的既有返回形状直接落拒绝值，未用到 builtinGuard 构造器）
 import { isProtectedRoleId, isTutorChatId } from '../src/builtinIds';
-import { rejectProtected, rejectTutorFeature } from './builtinGuard';
 import { normalizeRelation } from '../src/types';
 import { RELATION_TYPES, RELATION_LABELS } from '../src/types';
 import {
