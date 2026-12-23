@@ -63,7 +63,6 @@ select {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   outline: none;
-  transition: border var(--transition);
 }
 input:focus,
 textarea:focus,
@@ -159,7 +158,7 @@ input[type='range']::-moz-range-thumb {
   flex-direction: column;
   height: 100vh;
   width: 100vw;
-  background: var(--app-bg);
+  background: var(--app-bg-gradient);
   /* v2.3.109 需求 2a：为 aura 背景流动的 ::before 叠层提供定位上下文。
      .app-root 是 100vw×100vh、位于页面原点 —— 与原先绝对定位子元素回退到的
      初始包含块（视口）几何完全一致，故加 relative 不改变任何既有布局。 */
@@ -170,8 +169,6 @@ input[type='range']::-moz-range-thumb {
   border-radius: var(--window-radius);
   /* 强制创建独立合成层，让子元素滚动条被窗口圆角正确裁剪 */
   transform: translateZ(0);
-  /* v2.3.101：换主题时根底色/文字/边框平滑渐变，不再生硬跳变 */
-  transition: background var(--transition), border-color var(--transition);
 }
 /* ===== v2.3.122：毛玻璃效果开关——半透明承载面（当前主题配色不变）=====
    开关打开（html[data-glass='on']）时，下列承载面背景由各主题自身令牌经 color-mix
@@ -187,12 +184,14 @@ input[type='range']::-moz-range-thumb {
 [data-glass='on'] .main-pane { background: color-mix(in srgb, var(--color-chat-bg) 72%, transparent); }
 /* 根容器：实色主题走通用规则；渐变背景主题（vibrant / aura）的 --app-bg 是渐变，
    color-mix 遇渐变为非法值，故按主题显式给半透明渐变。 */
-[data-glass='on'] .app-root { background: color-mix(in srgb, var(--app-bg) 86%, transparent); }
+[data-glass='on'] .app-root {
+  background: linear-gradient(var(--app-bg-angle), color-mix(in srgb, var(--app-bg-s1) 86%, transparent) 0%, color-mix(in srgb, var(--app-bg-s2) 86%, transparent) var(--app-bg-p2), color-mix(in srgb, var(--app-bg-s3) 86%, transparent) var(--app-bg-p3), color-mix(in srgb, var(--app-bg-s4) 86%, transparent) 100%);
+}
 [data-glass='on'][data-theme='vibrant'] .app-root {
-  background: linear-gradient(135deg, rgba(255, 209, 232, 0.86), rgba(214, 228, 255, 0.86));
+  background: linear-gradient(var(--app-bg-angle), color-mix(in srgb, var(--app-bg-s1) 86%, transparent) 0%, color-mix(in srgb, var(--app-bg-s2) 86%, transparent) var(--app-bg-p2), color-mix(in srgb, var(--app-bg-s3) 86%, transparent) var(--app-bg-p3), color-mix(in srgb, var(--app-bg-s4) 86%, transparent) 100%);
 }
 [data-glass='on'][data-theme='aura'] .app-root {
-  background: linear-gradient(150deg, rgba(0, 45, 66, 0.88), rgba(9, 49, 94, 0.88) 38%, rgba(38, 42, 111, 0.88) 68%, rgba(55, 28, 105, 0.88));
+  background: linear-gradient(var(--app-bg-angle), var(--app-bg-glass-s1) 0%, var(--app-bg-glass-s2) var(--app-bg-p2), var(--app-bg-glass-s3) var(--app-bg-p3), var(--app-bg-glass-s4) 100%);
 }
 .app-shell {
   display: flex;
@@ -219,7 +218,6 @@ input[type='range']::-moz-range-thumb {
   gap: 18px;
   flex-shrink: 0;
   border-right: 1px solid var(--color-border);
-  transition: background var(--transition);
 }
 .sidebar .nav-item {
   width: 44px;
@@ -283,7 +281,6 @@ input[type='range']::-moz-range-thumb {
   border-right: 1px solid var(--color-border);
   display: flex;
   flex-direction: column;
-  transition: background var(--transition);
   /* 紧贴左工具栏与窗口左侧（不与全局圆角叠加，靠 Electron 原生 roundedCorners 收口） */
   border-radius: 0;
   overflow: hidden;
@@ -357,7 +354,6 @@ input[type='range']::-moz-range-thumb {
   padding: 12px 16px;
   cursor: pointer;
   border-bottom: 1px solid var(--color-border);
-  transition: background var(--transition);
 }
 .list-del {
   position: absolute;
@@ -511,7 +507,7 @@ input[type='range']::-moz-range-thumb {
   border-radius: 6px;
   padding: 4px 8px;
   font-size: calc(13px * var(--font-scale));
-  background: var(--color-bg);
+  background: var(--color-bg-gradient, var(--color-bg));
   color: var(--color-text);
   outline: none;
 }
@@ -569,7 +565,6 @@ input[type='range']::-moz-range-thumb {
   -webkit-backdrop-filter: blur(var(--blur));
   min-width: 0;
   position: relative;
-  transition: background var(--transition);
   /* 紧贴右侧窗口边缘（不与全局圆角叠加，靠 Electron 原生 roundedCorners 收口） */
   border-radius: 0;
   overflow: visible;
@@ -663,7 +658,7 @@ input[type='range']::-moz-range-thumb {
   /* v3.0.33：点击切换精确 / K / M；hover 反馈只由主题变量派生，保持 WCAG AA */
   cursor: pointer;
   user-select: none;
-  transition: background-color 150ms ease, box-shadow 150ms ease;
+  transition: box-shadow var(--transition);
 }
 .token-bar:hover,
 .token-bar:focus-visible {
@@ -735,7 +730,7 @@ input[type='range']::-moz-range-thumb {
   opacity: var(--bubble-opacity, 1);
 }
 .msg-row.user .bubble {
-  background: var(--color-bubble-user);
+  background: var(--color-bubble-user-gradient);
   color: var(--color-bubble-user-text);
   border-bottom-right-radius: 2px;
 }
@@ -829,7 +824,6 @@ input[type='range']::-moz-range-thumb {
   user-select: none;
   flex: 0 0 auto;
   vertical-align: middle;
-  transition: border-color var(--transition);
 }
 .hint-icon:hover,
 .hint-icon:focus {
@@ -896,7 +890,7 @@ input[type='range']::-moz-range-thumb {
 .chat-date-separator span {
   padding: 3px 10px;
   border-radius: 999px;
-  background: var(--color-bg-elevated, var(--color-bg));
+  background: var(--color-bg-elevated, var(--color-bg-gradient, var(--color-bg)));
   color: var(--color-text-muted);
   font-size: calc(11px * var(--font-scale));
   line-height: 1.4;
@@ -935,7 +929,6 @@ input[type='range']::-moz-range-thumb {
   border: none;
   cursor: pointer;
   border-radius: var(--radius-sm);
-  transition: background var(--transition);
 }
 /* 用 :not(:disabled) 限定，禁用态不响应 hover（否则「禁用中仍变色」看起来像可点） */
 .msg-resend-btn:not(:disabled):hover {
@@ -1216,62 +1209,7 @@ input[type='range']::-moz-range-thumb {
   gap: 8px;
 }
 
-/* v3.0.1：聊天气泡下方「本轮已注入 Skill」状态。
-   配色走主题变量（15 套主题下均自适应可读）；背景为半透明面板，不与其他图层文字重叠。
-   淡出用 transition（非 @keyframes）：关动效档时 `transition: none` 直接拉到终值，
-   不会出现「关掉动效仍卡在透明」的坑（与 .msg-action-bar 同款范式）。 */
-.skill-call-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 5px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  font-size: calc(12px * var(--font-scale));
-  line-height: 1.4;
-  color: var(--color-text-secondary);
-  background: color-mix(in srgb, var(--color-panel) 72%, transparent);
-  border: 1px solid var(--color-border, rgba(128, 128, 128, 0.28));
-  max-width: 100%;
-  opacity: 1;
-  transition: opacity calc(0.4s * var(--anim-speed, 1)) ease;
-}
-.skill-call-status.fading {
-  opacity: 0;
-}
-.skill-call-spinner {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  border: 2px solid var(--color-primary, #4a90d9);
-  border-top-color: transparent;
-  flex: 0 0 auto;
-  animation: skill-call-spin 0.7s linear infinite;
-}
-.skill-call-check {
-  width: 13px;
-  height: 13px;
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-success, #2e9e5b);
-  font-size: 12px;
-  line-height: 1;
-}
-.skill-call-text {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-@keyframes skill-call-spin {
-  to { transform: rotate(360deg); }
-}
-/* 动效总开关关闭时停止旋转（spinner 是纯装饰，关动效不应再转） */
-.anim-off .skill-call-spinner,
-html[data-anim-off~="panel"] .skill-call-spinner {
-  animation: none;
-}
+/* v3.0.40：已删除「本轮已注入 Skill / 回复完成」状态条及其 .skill-call-* 样式 */
 .system-msg {
   align-self: center;
   font-size: calc(12px * var(--font-scale));
@@ -1449,7 +1387,6 @@ html[data-anim-off~="panel"] .skill-call-spinner {
   color: var(--color-text-secondary);
   cursor: pointer;
   flex-shrink: 0;
-  transition: border-color var(--transition), background var(--transition);
 }
 .idle-toggle .idle-toggle-knob {
   width: 26px;
@@ -1457,8 +1394,10 @@ html[data-anim-off~="panel"] .skill-call-spinner {
   border-radius: 999px;
   background: var(--color-border);
   position: relative;
-  /* 兜底值：独立 QA 文档只加载 index.css 时不至于把过渡判成 0s */
-  transition: background var(--transition, calc(0.3s * var(--anim-speed, 1)) ease);
+  /* 仅保留非颜色 transform 过渡 + 独立加载 index.css 时的兜底值
+     （verify-anim-trimode 只加载 index.css，无兜底会把过渡判成 0s）；
+     背景色由 :root 的 --color-border 单点插值，不再叠加元素级双缓动。 */
+  transition: transform var(--transition, calc(0.3s * var(--anim-speed, 1)) ease);
   flex-shrink: 0;
 }
 .idle-toggle .idle-toggle-knob::after {
@@ -2090,7 +2029,6 @@ html[data-anim-off~="panel"] .skill-call-spinner {
   color: var(--color-text);
   cursor: pointer;
   font-size: calc(13px * var(--font-scale));
-  transition: background var(--transition), border-color var(--transition);
 }
 .speaker-item:hover {
   background: var(--color-hover);
@@ -2150,7 +2088,6 @@ html[data-anim-off~="panel"] .skill-call-spinner {
   background: var(--color-input-bg);
   border: 1px solid var(--color-border);
   color: var(--color-text);
-  transition: background var(--transition), border-color var(--transition);
 }
 .srb-item:hover {
   background: var(--color-hover);
@@ -2584,7 +2521,6 @@ body.cursor-native-hidden * {
   gap: 8px;
   width: 100%;
   text-align: left;
-  transition: border var(--transition);
 }
 .select-menu-trigger:focus { border-color: var(--color-primary); }
 .select-menu-trigger:disabled { opacity: 0.55; cursor: not-allowed; }
@@ -2649,7 +2585,7 @@ body.cursor-native-hidden * {
   align-items: center;
   justify-content: center;
   gap: 16px;
-  background: var(--color-bg);
+  background: var(--color-bg-gradient, var(--color-bg));
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   transition: opacity calc(0.5s * var(--anim-speed, 1)) linear;
@@ -2802,7 +2738,6 @@ body.cursor-native-hidden * {
   display: flex;
   gap: 10px;
   align-items: center;
-  transition: border var(--transition);
 }
 .theme-card.active {
   border-color: var(--color-primary);
@@ -3014,11 +2949,11 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   padding: 10px 14px;
   border: 1px solid var(--color-border);
   border-radius: var(--bubble-radius, 10px);
-  background: var(--color-bg);
+  background: var(--color-bg-gradient, var(--color-bg));
   color: var(--color-text);
   cursor: pointer;
   font-size: calc(13px * var(--font-scale));
-  transition: border-color var(--transition), background var(--transition), transform calc(0.05s * var(--anim-speed, 1)) ease;
+  transition: transform calc(0.05s * var(--anim-speed, 1)) ease;
   user-select: none;
 }
 .event-modal .event-option:hover {
@@ -3158,7 +3093,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   display: flex;
   flex-direction: column;
   height: 100vh;
-  background: var(--color-bg);
+  background: var(--color-bg-gradient, var(--color-bg));
   color: var(--color-text);
   overflow: hidden;
   border-radius: var(--radius-sm);
@@ -3170,8 +3105,6 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   /* 强制创建独立合成层，让子元素被窗口圆角正确裁剪，
      否则底部 .mini-composer 方角会穿透圆角，在左下/右下角形成双层边框伪影 */
   transform: translateZ(0);
-  /* v2.3.101：小窗换主题时根底色/文字/边框平滑渐变，不再生硬跳变 */
-  transition: background var(--transition), border-color var(--transition);
 }
 .mini-titlebar {
   display: flex;
@@ -3421,7 +3354,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   display: flex;
   align-items: center;
   height: var(--titlebar-height, 44px);
-  background: var(--titlebar-bg);
+  background: var(--titlebar-bg-gradient);
   color: var(--titlebar-text);
   /* 不使用 -webkit-app-region: drag — 见 .mini-titlebar 注释 */
   user-select: none;
@@ -3795,7 +3728,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   top: 100%;
   right: 0;
   margin-top: 4px;
-  background: var(--color-bg);
+  background: var(--color-bg-gradient, var(--color-bg));
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   box-shadow: 0 4px 16px rgba(0,0,0,0.15);
@@ -3846,7 +3779,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
    留着这条旧规则的风险是：z-index:200 远低于通用遮罩的 10001，一旦将来有人
    误用它，会得到一个「点击穿透到弹窗之下」的幽灵遮罩。 */
 .obs-panel {
-  background: var(--color-bg);
+  background: var(--color-bg-gradient, var(--color-bg));
   border-radius: var(--radius-lg);
   padding: 20px 24px;
   max-width: 480px;
@@ -3926,7 +3859,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
 /* ===== 消息操作 CSS ===== */
 /* 右键菜单 */
 .ctx-menu {
-  background: var(--color-bg);
+  background: var(--color-bg-gradient, var(--color-bg));
   border: 1px solid var(--color-border);
   border-radius: 8px;
   box-shadow: 0 4px 20px rgba(0,0,0,0.18);
@@ -4079,7 +4012,6 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   cursor: grab;
   user-select: none;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
-  transition: background var(--transition);
 }
 .stories-tab:hover {
   background: var(--color-hover);
@@ -4247,7 +4179,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   border-radius: 6px;
   padding: 0 8px;
   font-size: 13px;
-  background: var(--color-bg, #fff);
+  background: var(--color-bg-gradient, var(--color-bg));
   color: var(--color-text, #222);
 }
 .msg-search-count {
@@ -4432,7 +4364,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   border-radius: 6px;
   padding: 0 8px;
   font-size: 13px;
-  background: var(--color-bg, #fff);
+  background: var(--color-bg-gradient, var(--color-bg));
   color: var(--color-text, #222);
 }
 
@@ -4601,7 +4533,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   border: 1px solid var(--color-border, rgba(128, 128, 128, 0.25));
   border-radius: 10px;
   outline: none;
-  transition: border-color var(--transition), box-shadow calc(0.15s * var(--anim-speed, 1));
+  transition: border-color var(--transition), box-shadow var(--transition);
 }
 .settings-search-input:focus {
   border-color: var(--color-primary, #3a8fd0);
@@ -4636,7 +4568,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   color: var(--color-text, #1a1d24);
   border-radius: 8px;
   cursor: pointer;
-  transition: background calc(0.12s * var(--anim-speed, 1));
+  transition: background var(--transition);
 }
 .settings-suggest-item:hover { background: var(--color-hover, rgba(255, 255, 255, 0.18)); }
 .settings-suggest-empty { padding: 10px 12px; font-size: 12.5px; color: var(--color-text-secondary, #888); }
@@ -4759,7 +4691,6 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   padding: 5px 8px;
   font-size: calc(13px * var(--font-scale));
   outline: none;
-  transition: border-color var(--transition), background var(--transition);
 }
 .list-search-input:focus { border-color: var(--color-primary); }
 .list-search-clear {
@@ -4809,7 +4740,6 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
-  transition: background var(--transition);
 }
 .inactive-folder-head:hover { background: var(--color-hover); }
 .inactive-folder-caret {
@@ -5765,7 +5695,7 @@ body.ny-drop-chat .quick-import-overlay {
   transition: 
     opacity calc(0.18s * var(--anim-speed, 1)) linear,
     transform calc(0.18s * var(--anim-speed, 1)) linear,
-    border-color calc(0.15s * var(--anim-speed, 1)) linear;
+    border-color var(--transition);
 }
 .qip-item.is-in {
   opacity: 1;
@@ -6501,7 +6431,6 @@ html[data-anim-off~='panel'] .msg-action-divider {
   color: var(--color-text);
   font-size: 12px;
   cursor: pointer;
-  transition: background var(--transition), border-color var(--transition);
 }
 .stats-back-btn:hover {
   background: var(--color-hover);
@@ -6529,7 +6458,6 @@ html[data-anim-off~='panel'] .msg-action-divider {
   background: var(--color-panel);
   color: var(--color-text-secondary);
   cursor: pointer;
-  transition: background var(--transition);
 }
 .stats-rank-switch button.active {
   background: var(--color-primary);
@@ -6549,7 +6477,6 @@ html[data-anim-off~='panel'] .msg-action-divider {
   padding: 7px 8px;
   border-radius: var(--radius-sm);
   background: var(--color-panel-alt);
-  transition: background var(--transition);
 }
 .stats-rank-row:hover {
   background: var(--color-hover);
@@ -6593,7 +6520,6 @@ html[data-anim-off~='panel'] .msg-action-divider {
   padding: 22px;
   margin-bottom: 18px;
   box-shadow: var(--shadow-panel);
-  transition: border-color var(--transition), background var(--transition);
 }
 /* 主色描边强调（用 var() 跟随主题，不写死色值） */
 .stats-fav-card.is-set {
@@ -6625,7 +6551,6 @@ html[data-anim-off~='panel'] .msg-action-divider {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background var(--transition), border-color var(--transition);
 }
 .stats-fav-edit-btn:hover {
   background: var(--color-hover);
@@ -6723,7 +6648,7 @@ html[data-anim-off~='panel'] .msg-action-divider {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: background var(--transition), transform var(--transition);
+  transition: transform var(--transition);
   flex: 0 0 auto;
 }
 .stats-fav-plus:hover {
@@ -6811,7 +6736,6 @@ html[data-anim-off~='panel'] .msg-action-divider {
   resize: vertical;
   min-height: 72px;
   max-height: 40vh;
-  transition: border-color var(--transition);
 }
 .stats-fav-signature textarea:focus {
   outline: none;
@@ -6834,7 +6758,6 @@ html[data-anim-off~='panel'] .msg-action-divider {
   background: var(--color-panel);
   color: var(--color-text-secondary);
   cursor: pointer;
-  transition: background var(--transition), border-color var(--transition);
 }
 .stats-fav-gender-pick button:hover {
   background: var(--color-hover);
@@ -7374,7 +7297,7 @@ html[data-anim-off~='panel'] .msg-action-divider {
   color: var(--color-text);
   font-family: inherit;
   cursor: pointer;
-  transition: background-color var(--transition), opacity calc(0.15s * var(--anim-speed, 1)) ease;
+  transition: opacity calc(0.15s * var(--anim-speed, 1)) ease;
 }
 .filepicker-up:hover:not(:disabled) {
   background: var(--color-hover);
@@ -7503,7 +7426,6 @@ html[data-anim-off~='panel'] .msg-action-divider {
   color: var(--color-text);
   font-size: calc(13px * var(--font-scale));
   font-family: inherit;
-  transition: border-color var(--transition);
 }
 .filepicker-namefield input:focus {
   border-color: var(--color-primary);
@@ -7578,7 +7500,7 @@ html[data-anim-off~='panel'] .msg-action-divider {
   color: var(--color-text);
   font-family: inherit;
   cursor: pointer;
-  transition: background-color var(--transition), opacity calc(0.15s * var(--anim-speed, 1)) ease;
+  transition: opacity calc(0.15s * var(--anim-speed, 1)) ease;
 }
 .filepicker-newdir:hover:not(:disabled) {
   background: var(--color-hover);
@@ -7607,7 +7529,6 @@ html[data-anim-off~='panel'] .msg-action-divider {
   color: var(--color-text);
   font-size: calc(12px * var(--font-scale));
   font-family: inherit;
-  transition: border-color var(--transition);
 }
 .filepicker-mkdir input:focus {
   border-color: var(--color-primary);
@@ -7683,7 +7604,6 @@ html[data-anim-off~='panel'] .msg-action-divider {
   color: var(--color-text);
   font-size: 13px;
   font-family: inherit;
-  transition: border-color var(--transition);
 }
 .stats-fav-field input:focus {
   outline: none;
@@ -7738,7 +7658,7 @@ html[data-anim-off~='panel'] .msg-action-divider {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  background: var(--color-bg);
+  background: var(--color-bg-gradient, var(--color-bg));
 }
 .diary-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .diary-heading { margin: 0; font-size: 18px; color: var(--color-text); }

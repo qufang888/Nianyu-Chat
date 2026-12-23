@@ -85,6 +85,7 @@ import {
 // v3.0.18：分册日记数据层 / 门控唯一真源 / 语气分类。
 import {
   buildDiaryContextBlock,
+  buildGroupDiaryContextBlock,
   buildDiaryRecallBlock,
   buildDiaryReplyContext,
   canRoleAccessDiary,
@@ -212,7 +213,6 @@ import {
   clearMiniActiveChat,
   sendBallVideoProgress,
   setBallSessionClosed,
-  isViewingChat,
   setBallPeerOnTopProbe,
 } from './floatingBall';
 import {
@@ -255,11 +255,13 @@ function chatDisplayName(chatType: string, chatId: string): string {
     : ((dm.getRole(chatId)?.name as string) || chatId);
 }
 
-// 「此刻是否有任一窗口真正可见（未最小化）」—— 与 showNotifyCard 内部那两道拦截判断完全同源，
-// v2.3.87 抽出为独立函数，供 pushMediaUnread 的 force 透传与 emitSceneImageStatus 的 cardShown 共用，
+// 「此刻是否有任一窗口真正可见（未最小化）」—— 与 showNotifyCard 的可见性门控完全同源，
+// v2.3.87 抽出为独立函数，供 emitSceneImageStatus / emitMomentMediaStatus 的 cardShown 共用，
 // 避免两处各写一遍导致语义漂移（一旦漂移，会出现「判定说弹、实际被拦」的双弹或静默）。
 // ⚠️ 语义与 isViewingChat 里的可见性口径保持一致（isVisible() && !isMinimized()），
 //    但**不做** isDestroyed 检查 —— 与 showNotifyCard 内部写法一致，它也没有。
+// v3.0.40：消息提示音效与提醒卡片只在「主界面与小窗都隐藏（后台运行）」时出现，
+// 故本函数同时是 showNotifyCard 的唯一可见性闸门，不再有任何 force 旁路。
 function anyNotifyWindowVisible(): boolean {
   return !!(
     (mainWindow && mainWindow.isVisible() && !mainWindow.isMinimized()) ||
@@ -272,17 +274,13 @@ function anyNotifyWindowVisible(): boolean {
 // 内容用占位文案，渲染端点击未读项跳回对应聊天即可看到实际图片/视频。
 // v2.3.81：notifyLabel 用于给后台提醒卡片一个语义化标签（异步场景生图传「图片已生成」），
 // 缺省为 undefined → showNotifyCard 回退通用「新消息」，既有调用点行为不变。
-// v2.3.87：notifyForce 用于透传 showNotifyCard 的第二个参数（force）。缺省为 undefined →
-// 透传 undefined 走 showNotifyCard 的默认值 force=false，**既有调用点行为完全不变**。
-// 仅「异步场景生图成功」这一个调用点会传 true（判定见 triggerSceneImage 成功分支）；
-// 生视频 / 朋友圈配图等调用点一律不传，保持原有「仅双窗隐藏才弹卡片」的行为。
+// v3.0.40：删除 notifyForce 参数——不再允许任何调用点绕过「双窗隐藏才弹卡片/放提示音」的门控。
 function pushMediaUnread(
   chatType: string,
   chatId: string,
   aiName: string,
   kind: 'image' | 'video',
-  notifyLabel?: string,
-  notifyForce?: boolean
+  notifyLabel?: string
 ): void {
   const settings = dm.getSettings();
   // v2.3.81：未读清单（悬浮球）受 floatingBall 开关控制，但**后台提醒卡片不应被它牵连** ——
@@ -299,12 +297,11 @@ function pushMediaUnread(
     }
     pushUnread(chatType, chatId, aiName, content, avatar);
   }
-  // 后台消息提醒卡片：默认（notifyForce 未传）时主窗/小窗均隐藏才由 showNotifyCard 内部放行
-  // （与渲染端互补，覆盖未挂载聊天）。notifyForce=true 时跳过该可见性拦截强制弹卡片，
-  // 用于消除「窗口可见但用户在看别的会话」这一档的静默（此时渲染端 Toast 已被会话过滤挡掉）。
+  // 后台消息提醒卡片：仅主窗/小窗均隐藏时由 showNotifyCard 放行（与渲染端互补，覆盖未挂载聊天）。
+  // 窗口可见时由渲染端就地 Toast / 内联状态条承担，桌面卡片与 notification 提示音均不出现。
   try {
     const name = chatDisplayName(chatType, chatId);
-    showNotifyCard({ chatType, chatId, name, roleName: aiName, content, label: notifyLabel }, notifyForce);
+    showNotifyCard({ chatType, chatId, name, roleName: aiName, content, label: notifyLabel });
   } catch {
     /* 通知卡片失败不影响消息下发 */
   }
@@ -388,9 +385,6 @@ let notifyTimer: ReturnType<typeof setTimeout> | null = null;
 const notifyQueue: any[] = [];
 let lastNotifySig = '';
 let lastNotifyTime = 0;
-// v3.0.1：窗口可见时（用户正在使用）不弹卡片，但仍要响提示音。这条消息先挂起，
-// 等提示窗就绪（ready-to-show）后再下发 action:'sound'，避免首次通知时窗口还没加载完而丢音。
-let pendingNotifySound: any = null;
 
 const DEV_SERVER = 'http://localhost:5173';
 
@@ -1086,7 +1080,6 @@ function ensureNotifyWindow(): void {
   notifyWindow.once('ready-to-show', () => {
     notifyReady = true;
     processNotifyQueue();
-    flushNotifySound(); // v3.0.1：补发挂起中的「仅提示音」请求
   });
   notifyWindow.on('closed', () => {
     notifyWindow = null;
@@ -1100,53 +1093,17 @@ function positionNotifyWindow(): void {
   safeSetPosition(notifyWindow, wa.x + wa.width - 360 - 16, wa.y + wa.height - 120 - 16);
 }
 
-// 收到一条 AI 消息：默认「主窗与小窗均隐藏或最小化（软件在后台）」才弹提醒卡片。
-// 例外（v2.3.63）：**主动消息无条件弹卡片**——用户可能正在看别的聊天/在设置页，
-// 主动消息是「没人触发的情况下自己发来的」，漏掉提醒等于凭空消失，必须弹。
+// 收到一条 AI 消息 / 朋友圈或评论通知：仅「主界面与小窗均隐藏或最小化（软件在后台运行）」
+// 时才投递提醒卡片，并由 notify.ts 的 show() 播放 notification 提示音。
+// v3.0.40：彻底删除 v3.0.1 引入的「窗口可见时只放提示音」路径（pendingNotifySound /
+// flushNotifySound / action:'sound'），以及所有 force 旁路——正常聊天时不再出现任何消息提示音。
 // v2.3.81：item.label 可由调用方指定语义化标签（如生图成功传「图片已生成」），
 // 缺省仍为 NOTIFY_NEW_MESSAGE「新消息」，保持既有行为不变。
-/**
- * v3.0.1：只放提示音、不弹卡片（窗口可见 = 用户正在使用时走这条路径）。
- * 修复「消息发过来没有提示音」：此前窗口可见时直接 return，卡片不弹、声音也不响。
- * 提示窗是懒创建的：首次通知时它可能还没 ready，这里先挂起到 pendingNotifySound，
- * 由 ready-to-show 回调再补发，保证「第一条消息也有声音」。
- */
-function flushNotifySound(): void {
-  if (!pendingNotifySound) return;
-  if (!notifyWindow || notifyWindow.isDestroyed()) {
-    ensureNotifyWindow();
-    return;
-  }
-  if (!notifyReady) return;
-  const item = pendingNotifySound;
-  pendingNotifySound = null;
-  safeSend(notifyWindow, 'notify:data', {
-    action: 'sound',
-    chat: {
-      chatType: item.chatType,
-      chatId: item.chatId,
-      name: item.name,
-      soundPath: dm.getSettings().chatSoundPaths?.[`${item.chatType}:${item.chatId}`] || null,
-    },
-  });
-}
-
-function showNotifyCard(item: any, force = false): void {
+function showNotifyCard(item: any): void {
   // 静默模式：暂停后台消息卡片通知（提示音由渲染进程在播放前拦截）
   if (dm.getSettings().silent === true) return;
-  // 窗口可见且未最小化 = 用户正在使用，不弹卡片（主动消息除外，见上方说明）
-  if (!force) {
-    if (mainWindow && mainWindow.isVisible() && !mainWindow.isMinimized()) {
-      pendingNotifySound = item;
-      flushNotifySound();
-      return;
-    }
-    if (miniWindow && miniWindow.isVisible() && !miniWindow.isMinimized()) {
-      pendingNotifySound = item;
-      flushNotifySound();
-      return;
-    }
-  }
+  // 主界面或小窗任一可见且未最小化 = 用户正在使用，不弹卡片、不放提示音
+  if (anyNotifyWindowVisible()) return;
   const sig = `${item.chatType}:${item.chatId}:${String(item.content).slice(0, 40)}`;
   const now = Date.now();
   if (sig === lastNotifySig && now - lastNotifyTime < 1500) return; // 防抖去重
@@ -1687,6 +1644,21 @@ function buildEmotionContext(role: Role): string {
   return `【当前情绪】${desc}`;
 }
 
+// v3.0.40：长期关系阶段（bond + relation）进入聊天上下文，与 affinity（当前亲疏）、mood（此刻情绪）三套独立。
+// 只用项目既有的 RELATION_LABELS 与 bond 阶段，不创造新关系类型；不覆盖好感度与心情，不增加模型调用。
+function buildBondContext(role: Role): string {
+  const bond = Math.max(0, Number(role.bond) || 0);
+  const relKey = role.relation as keyof typeof RELATION_LABELS | undefined;
+  const relLabel = relKey && RELATION_LABELS[relKey] ? RELATION_LABELS[relKey] : '';
+  const level = Math.floor(Math.max(0, bond - 1) / 100) + 1;
+  const stage =
+    bond >= 500 ? '双方已建立长期深厚的羁绊，可体现经年累月的默契与信任'
+    : bond >= 300 ? '双方已积累稳定的长期关系，可体现熟悉与信赖'
+    : bond >= 100 ? '双方已有一定相处基础，可体现逐渐熟悉的互动'
+    : '双方尚处初识阶段，不假设已建立深厚交情';
+  return `【长期关系阶段】关系值 ${bond}（Lv.${level}）${relLabel ? `，关系类别：${relLabel}` : ''}；${stage}。仅为长期关系背景，当前亲疏以好感度为准，此刻心情以当前情绪为准。`;
+}
+
 // 心情平滑过渡：把离散心情词映射为连续情绪值（-100~100），便于做指数平滑，避免忽喜忽悲
 const MOOD_VALENCE: Record<string, number> = {
   生气: -100,
@@ -2131,62 +2103,43 @@ function emitSceneImageStatus(
     ts: Date.now(),
   };
   // 提醒去重（v2.3.82 起 failed，v2.3.87 起 success）：保证「任何窗口状态下都不会完全静默」，
-  // 且**任何一档都只提醒一次**。四档矩阵（viewingThis = 用户此刻是否正盯着这个会话，
-  // 由悬浮球模块的 activeChat 状态判定，与 pushUnread 的已读判定同源，保证两处语义一致）：
-  //   · 双窗都隐藏            → force=false，showNotifyCard 默认放行 → 弹卡片（cardShown=true，
-  //                            渲染端窗口不可见本来就不弹 Toast，不会双弹）
-  //   · 窗口可见 + 正看着该会话 → force=false，showNotifyCard 因窗口可见而拦截 → 不弹卡片
-  //                            （cardShown=false → 渲染端弹站内 Toast，就地提示不打扰）
-  //   · 窗口可见 + 在看别的会话 → force=true，强制弹卡片（cardShown=true → 渲染端跳过 Toast）
-  // 修复说明：v2.3.81 漏掉了「窗口可见但在看别的会话」这一档 —— 渲染端按 chatId 过滤不弹 Toast，
-  // 主进程因窗口可见也不弹卡片，两者错位形成**完全静默**。
-  //   · failed：v2.3.82 补上（失败比成功更需要被知晓）。
-  //   · success：v2.3.87 补上（上一轮只在 pushMediaUnread 里走 showNotifyCard 且**不传 force**，
-  //     故这一档仍是静默的，仅靠未读角标兜底）。v2.3.87 同时让 triggerSceneImage 成功分支给
-  //     pushMediaUnread 传入与本处**同口径**的 force（anyNotifyWindowVisible() && !isViewingChat），
-  //     两处判定必须一致，否则会出现「cardShown=true 但卡片没弹」或反之的错位。
-  // 静默模式 silent 由 showNotifyCard 内部直接 return（此时卡片并未展示），
+  // 且**任何一档都只提醒一次**。v3.0.40 按「提示音/卡片只在双窗隐藏时出现」收紧为两档：
+  //   · 双窗都隐藏            → showNotifyCard 放行 → 弹卡片 + notification 提示音
+  //                            （cardShown=true，渲染端窗口不可见本来就不弹 Toast，不会双弹）
+  //   · 主窗或小窗可见        → showNotifyCard 直接 return → 不弹卡片、不放提示音
+  //                            （cardShown=false → 渲染端弹站内 Toast / 内联状态条，就地提示）
+  // 静默模式 silent 由 showNotifyCard 首行直接 return（此时卡片并未展示），
   // 故 cardShown 需排除静默，否则渲染端会以为已提醒而不再兜底。
   // ⚠️ success 的卡片由 pushMediaUnread 投递（携带 label「图片已生成」），本函数只**判定**它会不会弹，
   //    不重复调用 showNotifyCard —— 否则同一次成功弹两张卡片。
-  // v2.3.88：started 也纳入同一套判定（此前 started 完全不判定，导致「不在该会话时开始生图无人知晓」）。
-  //    started 与 success 不同档的是：卡片由**本函数**直接投递（success 那张由 pushMediaUnread 投递）。
+  // v2.3.88：started 也纳入同一套判定，且卡片由**本函数**直接投递（success 那张由 pushMediaUnread 投递）。
   if (status === 'failed' || status === 'success' || status === 'started') {
     try {
       const anyWindowVisible = anyNotifyWindowVisible();
-      const viewingThis = isViewingChat(chatType, chatId);
       if (status === 'failed') {
-        showNotifyCard(
-          {
-            chatType,
-            chatId,
-            name: chatDisplayName(chatType, chatId),
-            roleName,
-            content: payload.error || '',
-            label: NOTIFY_IMAGE_FAILED[lang],
-          },
-          !!(anyWindowVisible && !viewingThis)
-        );
+        showNotifyCard({
+          chatType,
+          chatId,
+          name: chatDisplayName(chatType, chatId),
+          roleName,
+          content: payload.error || '',
+          label: NOTIFY_IMAGE_FAILED[lang],
+        });
       } else if (status === 'started') {
-        // v2.3.88：只在「用户不在这个会话」时弹卡片。正看着该会话时**不弹**——
-        // 那条内联状态条（SceneImageStatusBar）本身就是 started 的提醒，同屏再弹一个就成了双弹。
-        showNotifyCard(
-          {
-            chatType,
-            chatId,
-            name: chatDisplayName(chatType, chatId),
-            roleName,
-            content: SCENE_IMAGE_STARTING_TEXT[lang] || '开始生成图片…',
-            label: NOTIFY_IMAGE_STARTING[lang],
-          },
-          !!(anyWindowVisible && !viewingThis)
-        );
+        // v2.3.88：started 也投递卡片，可见性统一由 showNotifyCard 门控（与 success/failed 同口径）。
+        showNotifyCard({
+          chatType,
+          chatId,
+          name: chatDisplayName(chatType, chatId),
+          roleName,
+          content: SCENE_IMAGE_STARTING_TEXT[lang] || '开始生成图片…',
+          label: NOTIFY_IMAGE_STARTING[lang],
+        });
       }
-      // 卡片真正会展示的两种情况：双窗全隐藏（默认放行），或窗口可见但用户没在看该会话（force）。
+      // 卡片只在双窗全隐藏时展示；窗口可见时由渲染端就地提示。
       // ⚠️ 另有一档会让 showNotifyCard 提前 return：1.5s 内的同签名防抖去重（showNotifyCard 内部）。
-      //   连续两次同会话同内容的 success 理论上可能落在该窗口内，属既有行为、且极罕见
-      //   （需要 1.5s 内对同一会话连续生图两次成功），此处不额外处理以免过度设计。
-      const cardWillShow = !anyWindowVisible || !viewingThis;
+      //   连续两次同会话同内容的 success 理论上可能落在该窗口内，属既有行为、且极罕见。
+      const cardWillShow = !anyWindowVisible;
       payload.cardShown = cardWillShow && dm.getSettings().silent !== true;
     } catch {
       /* 通知卡片失败不影响状态广播 */
@@ -2199,15 +2152,10 @@ function emitSceneImageStatus(
 // 背景：v2.3.81~87 的 started 档只在**目标会话内**显示一条内联状态条
 // （SceneImageStatusBar）。若用户此刻不在那个会话，started 对他完全不可见 ——
 // 他不知道生图已经开始，只在结束时才收到通知，体感上「凭空等了很久」。
-// v2.3.88 让 started 也走与 success/failed **同一套四档矩阵**：
-//   · 双窗都隐藏            → 弹卡片（force=false，showNotifyCard 默认放行）
-//   · 窗口可见 + 正看着该会话 → **不弹卡片**（内联状态条已经在了，避免同屏两个提示）
-//   · 窗口可见 + 在看别的会话 → 强制弹卡片（force=true）
+// v3.0.40 收紧后的两档矩阵（与 success/failed 同口径，force 旁路已删除）：
+//   · 双窗都隐藏            → 弹卡片（showNotifyCard 放行）
+//   · 主窗或小窗可见        → 不弹卡片、不响提示音（渲染端就地 Toast / 内联状态条承担）
 //   · 静默模式             → 一律不弹（showNotifyCard 首行 return）
-// 去重口径与 success/failed 完全一致（同一个 needCard 表达式、同一处 cardShown 置位），
-// 避免出现「started 弹了、success 没弹」这类错位。
-// ⚠️ 判定仍复用 isViewingChat（与 pushMediaUnread 的 force 透传同源），
-//    三档必须同口径，否则会出现「cardShown=true 但卡片没弹」或反之的双弹/静默。
 const NOTIFY_IMAGE_STARTING: Record<Lang, string> = {
   zh: '开始生图',
   en: 'Image starting',
@@ -2230,10 +2178,10 @@ const NOTIFY_IMAGE_STARTING: Record<Lang, string> = {
 // （悬浮球未读、点卡片跳会话、渲染端按会话过滤都依赖它）。朋友圈没有「聊天」这个概念，
 // 硬塞 chatType='moments' 会让 isViewingChat / pushUnread 的既有语义变含糊，故另开一条通道。
 //
-// 四档矩阵（与 sceneImage 逐档同构，唯一差别是「用户是否在看朋友圈页」由 isViewingMoments() 判定）：
-//   · 双窗都隐藏              → force=false，showNotifyCard 默认放行 → 弹卡片（cardShown=true）
-//   · 主窗可见 + 正在朋友圈页 → force=false，被窗口可见性拦 → 不弹卡片，渲染端弹站内 Toast
-//   · 主窗可见 + 不在朋友圈页 → force=true，强制弹卡片（cardShown=true → 渲染端跳过 Toast）
+// 两档矩阵（v3.0.40 删除 force 旁路，与 sceneImage 同口径）：
+//   · 双窗都隐藏              → showNotifyCard 放行 → 弹卡片 + 提示音（cardShown=true）
+//   · 主窗或小窗可见          → showNotifyCard 直接 return → 不弹卡片、不响提示音
+//                              （cardShown=false → 渲染端在朋友圈页弹站内 Toast）
 //   · 静默模式               → 一律不弹（showNotifyCard 首行 return，cardShown 置 false）
 // 朋友圈没有「会话内状态条」这个载体，故 Toast 只在朋友圈页内弹（有明确的上下文），其余情况走卡片。
 const MOMENT_MEDIA_STATUS_CHANNEL = 'momentMedia:status';
@@ -2277,10 +2225,6 @@ function emitMomentMediaStatus(
   };
   try {
     const anyWindowVisible = anyNotifyWindowVisible();
-    // 用户此刻是否正停在朋友圈页（主窗可见且当前 view === 'moments'）。
-    // ⚠️ 口径与 emitSceneImageStatus 的 isViewingChat 同构：都要求「窗口真实可见」，
-    //    否则主窗最小化后残留的 view 会把卡片误判为「不需要弹」造成静默。
-    const viewingMoments = isViewingMoments();
     const labelTable =
       kind === 'image'
         ? {
@@ -2293,23 +2237,21 @@ function emitMomentMediaStatus(
             success: NOTIFY_MOMENT_VIDEO_SUCCESS,
             failed: NOTIFY_MOMENT_VIDEO_FAILED,
           };
-    // 三态统一投递卡片。force 只在「窗口可见但用户不在朋友圈页」时为 true：
-    // 那正是「软件开着但用户不会注意到」的一档，必须强制弹，否则完全静默。
-    showNotifyCard(
-      {
+    // 三态统一投递卡片，可见性统一由 showNotifyCard 门控（双窗隐藏才弹/响）。
+    // isViewingMoments 仅作「正在朋友圈页」的快捷短路，不改变 showNotifyCard 的唯一门控地位。
+    if (!isViewingMoments()) {
+      showNotifyCard({
         chatType: 'moments',
         chatId: roleId,
         name: roleName,
         roleName,
         content,
         label: labelTable[status][lang],
-      },
-      !!(anyWindowVisible && !viewingMoments)
-    );
-    // 卡片真正会展示的两种情况：双窗全隐藏（默认放行），或窗口可见但用户不在朋友圈页（force）。
-    // 与 cardWillShow 同口径算出 cardShown，渲染端据此跳过 Toast，避免「卡片 + Toast」双弹。
-    // 静默模式 showNotifyCard 首行就 return（卡片未展示），故 cardShown 需排除静默。
-    const cardWillShow = !anyWindowVisible || !viewingMoments;
+      });
+    }
+    // 卡片只在双窗全隐藏时展示；与 showNotifyCard 同口径算出 cardShown，
+    // 渲染端据此跳过 Toast，避免「卡片 + Toast」双弹。静默模式排除。
+    const cardWillShow = !anyWindowVisible;
     payload.cardShown = cardWillShow && dm.getSettings().silent !== true;
   } catch {
     /* 通知卡片失败不影响状态广播 */
@@ -2699,18 +2641,9 @@ async function executeSceneImageGeneration(chatType: string, chatId: string, rol
     sceneImageFailAt.delete(key);
     // v2.3.81：成功通知**只走这一条**（pushMediaUnread → showNotifyCard），不额外再调
     // showNotifyCard，避免同一件事弹两次。标签传「图片已生成」而非通用「新消息」。
-    // v2.3.87：补传 force，消除「窗口可见但用户在看别的会话」这一档的静默 ——
-    // 该档下渲染端 Toast 被会话过滤挡掉、showNotifyCard 又因窗口可见被拦，两边都空。
-    // 判定与 emitSceneImageStatus 里算 cardShown 的那行**同口径**（同一对函数），
-    // 两者必须一致，否则会出现「cardShown=true 但卡片没弹」的静默或反之的双弹。
-    pushMediaUnread(
-      chatType,
-      chatId,
-      aiName,
-      'image',
-      NOTIFY_IMAGE_READY[getAppLang()],
-      !!(anyNotifyWindowVisible() && !isViewingChat(chatType, chatId))
-    );
+    // v3.0.40：删除 notifyForce 旁路，与 emitSceneImageStatus 的 cardShown 判定同口径
+    // （均以 anyNotifyWindowVisible() 为准），窗口可见时由渲染端就地提示而非桌面卡片/提示音。
+    pushMediaUnread(chatType, chatId, aiName, 'image', NOTIFY_IMAGE_READY[getAppLang()]);
     emitSceneImageStatus('success', chatType, chatId, roleId, aiName);
     return true;
   } catch (e) {
@@ -3213,6 +3146,8 @@ function buildSystemPrompt(
   if (role.rules) parts.push(`行为规则与禁忌：${role.rules}。`);
   if (role.example_dialogue) parts.push(`说话风格示例：${role.example_dialogue}。`);
   parts.push(affinityTone(role.affinity));
+  // v3.0.40：长期关系阶段（bond）与好感度、心情并列独立注入，互不覆盖
+  parts.push(buildBondContext(role));
   // 情绪系统：把当前心情注入上下文，影响模型输出语气与情节走向
   parts.push(buildEmotionContext(role));
   // ===== 规则库注入 =====
@@ -3909,7 +3844,9 @@ function buildGroupMessages(
   vision = false,
   userText = ''
 ): AIMessage[] {
-  const parts: string[] = [buildSystemPrompt({ ...role, affinity: affinityTotal }, freezeMemory, groupId, selfRole?.id || 'none')];
+  // v3.0.40：群聊日记上下文走有界版本（8 条 / 1600 字 / 每篇至多 2 条），单聊仍走原召回逻辑不受影响。
+  const groupDiaryBlock = buildGroupDiaryContextBlock(role.id, selfRole?.id || 'none');
+  const parts: string[] = [buildSystemPrompt({ ...role, affinity: affinityTotal }, freezeMemory, groupId, selfRole?.id || 'none', groupDiaryBlock)];
   // v3.0.27 R4：群聊按每个发言成员的 roleId 独立门控注入；未提及 / 不可见返回空串，零 token。
   // selfRole 由调用方 resolveActiveSelfRole() 统一解析，与单聊口径完全一致。
   if (userText) {
@@ -6314,17 +6251,16 @@ function sendStreamDone(streamId: string, message: ChatMessage, silent = false):
     pushUnread(chatType, chatId, message.sender_name, message.content, avatar);
     // 后台消息提醒卡片：主窗/小窗均隐藏时由 showNotifyCard 内部判断并弹出；
     // 与渲染端 onDone 触发的 notifyCard 互补，覆盖当前未挂载聊天的场景（避免卡片消失）。
-    // v2.3.63：**主动消息（NHPP + 经典）无条件弹**（force=true）——两种引擎都经由本函数下发，
-    // 不再有「哪条路径漏弹」的问题；同时加内容去重防抖，避免与渲染端重复弹同一张卡。
+    // v3.0.40：主动消息也不再 force 弹卡片/响提示音，统一受「双窗隐藏」门控；
+    // 内容去重防抖仍由 showNotifyCard 内部负责，避免与渲染端重复弹同一张卡。
     if (message.sender_type === 'ai' && message.content) {
       const name =
         chatType === 'group'
           ? ((dm.getGroup(chatId)?.group_name as string) || chatId)
           : ((role?.name as string) || chatId);
-      const isProactive = (message as any).from_proactive === true;
       // silent（桌宠语句）：消息仍入库并可在对话里查看，但不弹后台桌面通知卡片（不打扰）。
       if (!silent) {
-        showNotifyCard({ chatType, chatId, name, roleName: message.sender_name, content: message.content }, isProactive);
+        showNotifyCard({ chatType, chatId, name, roleName: message.sender_name, content: message.content });
       }
     }
   } catch {
@@ -6361,7 +6297,8 @@ function notifyDiaryEvent(
     { title: titleTrunc, role: roleName }
   );
   const summary = String(text || '').replace(/\s+/g, ' ').slice(0, DIARY_REPLY_SUMMARY_MAX);
-  // 不传 force：与新消息同级——双窗可见时只下发提示音；静默由 showNotifyCard 首行统一拦截。
+  // 与新消息同级——仅在双窗隐藏（后台运行）时弹卡片并响 notification 提示音；
+  // 静默由 showNotifyCard 首行统一拦截。
   showNotifyCard({
     label,
     roleName,

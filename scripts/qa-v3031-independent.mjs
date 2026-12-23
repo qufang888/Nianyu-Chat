@@ -482,13 +482,16 @@ section('F. 拖动：3px 阈值 / 一次性 invoke / 首帧坐标 / 连续跟手
   const miniChatLines = gitDiff('src/components/MiniChat.tsx')
     .split(/\r?\n/)
     .filter((l) => /^[+-]/.test(l) && !/^\+\+\+|^---/.test(l));
-  const minusNorm = miniChatLines.filter((l) => l.startsWith('-')).map((l) => l.slice(1).replace(/-ink/g, '')).sort();
-  const plusNorm = miniChatLines.filter((l) => l.startsWith('+')).map((l) => l.slice(1).replace(/-ink/g, '')).sort();
-  const miniChatClean = miniChatLines.length === 0;
+  // v3.0.40 显式授权：删除 popup 音效与 Skill 注入状态条的精确 diff 行（与 verify-portable-compat 同源白名单）
+  const { ALLOWED_3040 } = await import(new URL('./lib/allow3040.mjs', import.meta.url).href);
+  const miniChatRemaining = miniChatLines.filter((l) => !ALLOWED_3040.has(l));
+  const minusNorm = miniChatRemaining.filter((l) => l.startsWith('-')).map((l) => l.slice(1).replace(/-ink/g, '')).sort();
+  const plusNorm = miniChatRemaining.filter((l) => l.startsWith('+')).map((l) => l.slice(1).replace(/-ink/g, '')).sort();
+  const miniChatClean = miniChatRemaining.length === 0;
   const miniChatInkOnly = minusNorm.length > 0 && JSON.stringify(minusNorm) === JSON.stringify(plusNorm) &&
-    miniChatLines.some((l) => l.includes('--color-danger-ink'));
-  ok('MiniChat 相对发版 tag 零改动（v3.0.36 仅授权 --color-danger-ink 文字令牌改名）',
-    miniChatClean || miniChatInkOnly, miniChatLines.slice(0, 4).join(' | '));
+    miniChatRemaining.some((l) => l.includes('--color-danger-ink'));
+  ok('MiniChat 相对发版 tag 零改动（v3.0.36 授权 --color-danger-ink + v3.0.40 授权音效/状态条清理）',
+    miniChatClean || miniChatInkOnly, miniChatRemaining.slice(0, 4).join(' | '));
   ok('MiniChat 主题兜底仍为 galaxy', /settings\.theme \|\| 'galaxy'/.test(read('src/components/MiniChat.tsx')));
 }
 
@@ -719,8 +722,9 @@ section('H. i18n 10 处覆盖（translations zh/en + 8 locales）');
     'characters.kindSprite', 'characters.capSprite', 'characters.frameFps', 'characters.errUnsupportedFormat',
     'characters.scriptWarn', 'characters.scriptConsentLabel', 'characters.scriptConfirm', 'characters.scriptTooLarge',
   ];
-  const allowedNew = new Set(['theme.aura', ...V3036_NEW_KEYS]);
-  ok('本轮仅修改 theme.aura 文案 + v3.0.36 授权 8 键（无其它新增 i18n 键）',
+  // v3.0.40：settings.soundThemeDesc 是既有键（文案「6 类」→「5 类」），-U0 行 diff 将其计为新增行，显式授权
+  const allowedNew = new Set(['theme.aura', 'settings.soundThemeDesc', ...V3036_NEW_KEYS]);
+  ok('本轮仅修改 theme.aura / settings.soundThemeDesc 文案 + v3.0.36 授权 8 键（无其它新增 i18n 键）',
     newlyAdded.every((k) => allowedNew.has(k)), newlyAdded.join(','));
   {
     const bad = [];

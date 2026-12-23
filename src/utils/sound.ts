@@ -1,13 +1,15 @@
-import { api, setBeforeConfirm } from '../ipc';
+import { api } from '../ipc';
 
-export type SoundType = 'error' | 'click' | 'notification' | 'popup' | 'miniPopup' | 'messageSend';
+// v3.0.40：彻底删除「弹窗提示音」popup（含 showConfirm 前置钩子与设置项）。
+// 保留 miniPopup（小窗弹出音）、notification（消息提示音）、messageSend、error、click。
+export type SoundType = 'error' | 'click' | 'notification' | 'miniPopup' | 'messageSend';
 
 /**
  * 音效主题（v2.3.111）。
  *
  * `default` = 既有经典音效（public/sounds/*.wav，v2.3.97 程序合成）；
  * 其余 5 套为程序合成的主题包（public/sounds/themes/<id>/*.wav），
- * 每套覆盖全部 6 类音效，由 scripts/gen-builtin-sounds.mjs 生成。
+ * 每套覆盖全部 5 类音效，由 scripts/gen-builtin-sounds.mjs 生成。
  *
  * 解析优先级（resolveSoundUrl）：角色自定义 > 该类型用户自定义（nysound://）
  * > 主题音效文件 > 内置 default 兜底。
@@ -29,12 +31,14 @@ export const SOUND_THEME_LABEL_KEYS: Record<SoundTheme, string> = {
 };
 
 /**
- * 「用户音效」主题包（V3）：由用户提供的 8 个素材组成，放在 public/sounds/themes/user/。
+ * 「用户音效」主题包（V3）：放在 public/sounds/themes/user/。
  * - error / click 各自一条；
  * - notification 提供 a/b/c 三条随机池；
- * - popup / miniPopup / messageSend 各一条（v3.0.34 补齐）；
- * 现已覆盖全部 6 类音效，不再有「回退经典默认」的类别（pickBuiltin 的兜底分支
+ * - miniPopup / messageSend 各一条（v3.0.34 补齐）；
+ * 现已覆盖全部 5 类音效，不再有「回退经典默认」的类别（pickBuiltin 的兜底分支
  * 仅为脏数据/未来扩展保留）。
+ * v3.0.40：popup 音效已删除，但用户自带素材 public/sounds/themes/user/popup.mp3
+ * 保留不动（不触碰用户素材与版权白名单的 8 个已声明 mp3），仅不再被代码引用。
  * 素材来源：用户自行提供并声称为其拥有权利的素材（不随仓库内置任何来源不明的第三方音频）。
  */
 const USER_THEME: Partial<Record<SoundType, string | string[]>> = {
@@ -45,17 +49,15 @@ const USER_THEME: Partial<Record<SoundType, string | string[]>> = {
     'sounds/themes/user/notification-b.mp3',
     'sounds/themes/user/notification-c.mp3',
   ],
-  popup: 'sounds/themes/user/popup.mp3',
   miniPopup: 'sounds/themes/user/miniPopup.mp3',
   messageSend: 'sounds/themes/user/messageSend.mp3',
 };
 
-/** 6 类音效的文件名（不含目录；与 BUILTIN 的键一一对应） */
+/** 5 类音效的文件名（不含目录；与 BUILTIN 的键一一对应） */
 const SOUND_FILE_NAMES: Record<SoundType, string> = {
   error: 'error.wav',
   click: 'click.wav',
   notification: 'notification.wav',
-  popup: 'popup.wav',
   miniPopup: 'miniPopup.wav',
   messageSend: 'messageSend.wav',
 };
@@ -78,7 +80,6 @@ const BUILTIN: Record<SoundType, string | string[]> = {
   error: 'sounds/error.wav',
   click: 'sounds/click.wav',
   notification: 'sounds/notification.wav',
-  popup: 'sounds/popup.wav',
   miniPopup: 'sounds/miniPopup.wav',
   messageSend: 'sounds/messageSend.wav',
 };
@@ -90,7 +91,6 @@ export interface SoundCustom {
   error: string | null;
   click: string | null;
   notification: string | null;
-  popup: string | null;
   miniPopup: string | null;
   messageSend: string | null;
 }
@@ -109,7 +109,7 @@ let cacheAt = 0;
 const CACHE_TTL = 3000;
 
 function defaultCustom(): SoundCustom {
-  return { error: null, click: null, notification: null, popup: null, miniPopup: null, messageSend: null };
+  return { error: null, click: null, notification: null, miniPopup: null, messageSend: null };
 }
 
 async function getSettings(): Promise<SoundSettings> {
@@ -141,7 +141,7 @@ export function invalidateSoundCache(): void {
 }
 
 function pickBuiltin(type: SoundType, theme: SoundTheme = 'default'): string {
-  // V3：用户音效包 —— 6 类全覆盖；下方兜底仅为脏数据/未来扩展保留
+  // V3：用户音效包 —— 5 类全覆盖；下方兜底仅为脏数据/未来扩展保留
   if (theme === 'user') {
     const u = USER_THEME[type];
     if (Array.isArray(u)) return u[Math.floor(Math.random() * u.length)];
@@ -306,8 +306,7 @@ const CLICK_SOUND_SELECTOR = [
  * 应在应用顶层组件挂载后调用一次（主窗口与小窗共用同一入口）。
  */
 export function installGlobalSoundListeners(): () => void {
-  // 注册 showConfirm 前置钩子（弹窗提示音）
-  setBeforeConfirm(() => playSoundSync('popup'));
+  // v3.0.40：已删除 showConfirm 前置的「弹窗提示音」钩子
   const onDocClick = (e: MouseEvent) => {
     const target = e.target as HTMLElement | null;
     if (!target) return;

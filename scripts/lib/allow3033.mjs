@@ -9,6 +9,7 @@ import { ALLOWED_3027 } from './allow3027.mjs';
 import { ALLOWED_3029 } from './allow3029.mjs';
 import { ALLOWED_3031 } from './allow3031.mjs';
 import { ALLOWED_3032 } from './allow3032.mjs';
+import { ALLOWED_3040 } from './allow3040.mjs';
 
 export const ALLOWED_3033 = new Set([
   "+// v3.0.33：主界面 tokens 三态循环（纯函数；小窗保持现状不接入）",
@@ -77,14 +78,15 @@ export const ALLOWED_3033 = new Set([
   "+            {formatTokenBar(totalTokens, globalTokens, tokenDisplayMode, t)}",
 ]);
 
-/** 判断 diff 是否只含六批已评审增量（v3.0.26/27/29/31/32 + v3.0.33 UI 增强）。 */
+/** 判断 diff 是否只含七批已评审增量（v3.0.26/27/29/31/32/33 + v3.0.40 音效与状态条清理）。 */
 export function only3033Diff(diff) {
   const changed = String(diff || '')
     .split(/\r?\n/)
     .filter((line) => /^[+-]/.test(line) && !line.startsWith('+++') && !line.startsWith('---'));
   const bad = changed.filter(
     (line) => !ALLOWED_3026.has(line) && !ALLOWED_3027.has(line) && !ALLOWED_3029.has(line) &&
-      !ALLOWED_3031.has(line) && !ALLOWED_3032.has(line) && !ALLOWED_3033.has(line)
+      !ALLOWED_3031.has(line) && !ALLOWED_3032.has(line) && !ALLOWED_3033.has(line) &&
+      !ALLOWED_3040.has(line)
   );
   return { ok: bad.length === 0, bad };
 }

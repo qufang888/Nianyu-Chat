@@ -27,7 +27,7 @@
  *   且音效文件极小（合计 <200KB），打包进安装包无压力。
  *
  * v2.3.111：新增 5 套「主题音效」包（aurora / crystal / wood / bubble / chime），
- * 每套覆盖全部 6 类音效，输出到 public/sounds/themes/<id>/。合成方法升级为
+ * 每套覆盖全部 5 类音效（v3.0.40 删除 popup），输出到 public/sounds/themes/<id>/。合成方法升级为
  * **加法合成**（基频 + 4~6 个泛音 + 指数衰减包络），并引入：
  *   - 轻微滑音（pitch glide）：相位积分实现，滑音过程无爆音；
  *   - 泛音微失谐（detune ±0.2%）：破坏纯正弦的机械感，出音更灵动；
@@ -107,7 +107,7 @@ function synth(durSec, fn, peak = 0.5) {
   return out;
 }
 
-// ===== 6 类音效的合成配方 =====
+// ===== 5 类音效的合成配方（v3.0.40 删除 popup 弹窗提示音）=====
 // 命名与旧的 SoundType 一一对应，便于 src/utils/sound.ts 直接换路径。
 
 /** click（点击）：短促木质感「哒」——高方波 + 快速衰减，~60ms */
@@ -129,13 +129,6 @@ const notification = synth(0.26, (t) => {
   const seg = t < 0.12;
   const f = seg ? 988 : 784;
   return (0.55 * tri(f, t) + 0.15 * sin(f * 2, t)) * decay(t, 13);
-});
-
-/** popup（弹窗提示）：柔和上滑「叮咚」——频率渐升，~200ms */
-const popup = synth(0.2, (t) => {
-  // 660 → 990Hz 线性上滑
-  const f = 660 + (t / 0.2) * 330;
-  return (0.5 * tri(f, t) + 0.2 * sin(f * 1.5, t)) * decay(t, 15);
 });
 
 /** miniPopup（小窗弹出）：更轻更短的上滑，~150ms（小窗场景不该抢注意力） */
@@ -164,7 +157,6 @@ const files = [
   ['click.wav', click],
   ['error.wav', error],
   ['notification.wav', notification],
-  ['popup.wav', popup],
   ['miniPopup.wav', miniPopup],
   ['messageSend.wav', messageSend],
   ['nodeBanner.wav', nodeBanner],
@@ -174,8 +166,8 @@ const files = [
 // v2.3.111：5 套主题音效包（加法合成）
 // ============================================================================
 
-/** 6 类音效的类型 key（与 src/utils/sound.ts 的 SoundType 一一对应） */
-const SOUND_TYPES = ['error', 'click', 'notification', 'popup', 'miniPopup', 'messageSend'];
+/** 5 类音效的类型 key（与 src/utils/sound.ts 的 SoundType 一一对应） */
+const SOUND_TYPES = ['error', 'click', 'notification', 'miniPopup', 'messageSend'];
 
 /** 确定性伪随机（LCG）：保证每次运行产出**逐字节一致**的 wav（可复跑、git diff 干净） */
 function makeRng(seed) {
@@ -287,7 +279,6 @@ const THEME_VOICES = {
  *   error       下行双音（f1 < f0）——低沉、不刺耳
  *   click       极短促——UI 反馈
  *   notification 叮-咚：靠「高频快衰 + 低频慢衰」的叠加得到双音色
- *   popup       上滑——弹窗出现的「抬升感」
  *   miniPopup   更短的上滑——小窗不抢注意力
  *   messageSend 短上滑——消息发出的「送出感」
  */
@@ -296,7 +287,6 @@ const THEME_RECIPES = {
     error:        [392, 330, 0.40, 7, 0],
     click:        [784, 800, 0.20, 15, 0],
     notification: [880, 880, 0.36, 8, 0],
-    popup:        [660, 760, 0.30, 10, 0],
     miniPopup:    [740, 830, 0.22, 13, 0],
     messageSend:  [587, 700, 0.26, 11, 0],
   },
@@ -304,7 +294,6 @@ const THEME_RECIPES = {
     error:        [523, 440, 0.24, 14, 0],
     click:        [1568, 1500, 0.12, 30, 0],
     notification: [1318, 1318, 0.20, 16, 0],
-    popup:        [1046, 1318, 0.16, 20, 0],
     miniPopup:    [1175, 1396, 0.13, 24, 0],
     messageSend:  [988, 1318, 0.14, 22, 0],
   },
@@ -312,7 +301,6 @@ const THEME_RECIPES = {
     error:        [294, 262, 0.20, 22, 0.35],
     click:        [523, 510, 0.12, 42, 0.5],
     notification: [392, 330, 0.22, 20, 0.3],
-    popup:        [330, 392, 0.16, 28, 0.3],
     miniPopup:    [392, 440, 0.12, 32, 0.25],
     messageSend:  [349, 415, 0.13, 30, 0.3],
   },
@@ -320,7 +308,6 @@ const THEME_RECIPES = {
     error:        [330, 262, 0.24, 16, 0],
     click:        [620, 700, 0.14, 22, 0],
     notification: [523, 587, 0.24, 14, 0],
-    popup:        [440, 720, 0.20, 16, 0],
     miniPopup:    [494, 740, 0.15, 19, 0],
     messageSend:  [494, 760, 0.16, 18, 0],
   },
@@ -328,13 +315,12 @@ const THEME_RECIPES = {
     error:        [392, 349, 0.36, 8, 0],
     click:        [1046, 1050, 0.22, 12, 0],
     notification: [1175, 1175, 0.32, 9, 0],
-    popup:        [880, 990, 0.28, 10, 0],
     miniPopup:    [988, 1108, 0.22, 12, 0],
     messageSend:  [880, 1046, 0.24, 11, 0],
   },
 };
 
-/** 合成一套主题的全部 6 个音效（notification 的「叮-咚」用叠加快衰高频实现） */
+/** 合成一套主题的全部 5 个音效（notification 的「叮-咚」用叠加快衰高频实现） */
 function buildTheme(themeId) {
   const voice = THEME_VOICES[themeId];
   const recipe = THEME_RECIPES[themeId];

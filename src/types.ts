@@ -1235,7 +1235,6 @@ export interface AppSettings {
       error: string | null;
       click: string | null;
       notification: string | null;
-      popup: string | null;
       miniPopup: string | null;
       messageSend: string | null;
     };
@@ -1786,7 +1785,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
       error: null,
       click: null,
       notification: null,
-      popup: null,
       miniPopup: null,
       messageSend: null,
     },

@@ -347,7 +347,6 @@ const SOUND_ROWS: { type: SoundType; labelKey: string }[] = [
   { type: 'error', labelKey: 'settings.soundError' },
   { type: 'click', labelKey: 'settings.soundClick' },
   { type: 'notification', labelKey: 'settings.soundNotification' },
-  { type: 'popup', labelKey: 'settings.soundPopup' },
   { type: 'miniPopup', labelKey: 'settings.soundMiniPopup' },
   { type: 'messageSend', labelKey: 'settings.soundMessageSend' },
 ];
@@ -5583,7 +5582,7 @@ export const Settings: React.FC<{
 
         {/* 各音效自定义（MP3 / WAV） */}
         <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 560 }}>
-          {/* v2.3.111 需求 3：音效主题选择器（6 套内置主题，每套覆盖全部 6 类音效）。
+          {/* v2.3.111 需求 3：音效主题选择器（6 套内置主题，每套覆盖全部 5 类音效；v3.0.40 删除 popup）。
               选择即落盘 + 即时生效（invalidateSoundCache）+ 即时试听代表音；
               每类下方的「导入外部音效」保留，优先级仍高于主题（见 sound.ts 解析链）。 */}
           <div style={{ borderTop: '1px solid var(--color-border, rgba(128,128,128,0.18))', paddingTop: 12 }}>

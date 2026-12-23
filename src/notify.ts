@@ -227,9 +227,8 @@ function mount(): void {
     api.onNotifyData((_e: any, data: any) => {
       if (!data) return;
       if (data.action === 'show') show(data);
-      // v3.0.1：窗口可见（用户正在使用）时主进程只下发提示音、不弹卡片 ——
-      // 此前这类消息完全静音，用户会以为「消息发过来没有提示音」。
-      else if (data.action === 'sound') void playNotifySound(data.chat);
+      // v3.0.40：已删除 action:'sound'（窗口可见时的「仅提示音」路径）。
+      // notification 提示音只在 action:'show' → show() 中播放，即主窗与小窗均隐藏时。
       else hide();
     });
   }

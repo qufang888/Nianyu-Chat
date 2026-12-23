@@ -165,6 +165,7 @@ section('G. 冻结文件零改动（git diff 断言；v3.0.26 气泡闪动白名
 // v3.0.31 显式继承升级：追加「自动随机事件信号订阅」白名单，旧白名单未删除，见 lib/allow3031.mjs。
 // v3.0.32 显式继承升级：追加「微信式聊天时间显示」精确 diff 行，旧白名单未删除，见 lib/allow3032.mjs。
 // v3.0.33 显式继承升级：追加「tokens 三态循环 + 主界面主动消息提示调整」精确 diff 行，旧白名单未删除，见 lib/allow3033.mjs。
+// v3.0.40 显式继承升级：追加「删除弹窗提示音 + Skill 注入状态条」精确 diff 行，见 lib/allow3040.mjs。
 const { only3033Diff } = await import(new URL('./lib/allow3033.mjs', import.meta.url).href);
 // v3.0.32 bugfix：ChatWindow 允许「回到底部按钮」非光标改动，故从冻结零 diff 列表移出，
 // 另用光标链路专用断言守住（强度不降低）。
@@ -183,7 +184,7 @@ try {
   frozenDiff = String(e?.stdout || e?.message || 'git diff failed');
 }
 const frozenVerdict = only3033Diff(frozenDiff);
-ok('cursor / MiniChat / ChatWindow 冻结文件仅允许 v3.0.26 气泡闪动 + v3.0.27 视频参数 + v3.0.29 工具栏开关态 + v3.0.31 自动随机事件订阅 + v3.0.32 聊天时间显示 + v3.0.33 tokens 三态循环/主动消息提示增量（显式升级）', frozenVerdict.ok,
+ok('cursor / MiniChat / ChatWindow 冻结文件仅允许 v3.0.26 气泡闪动 + v3.0.27 视频参数 + v3.0.29 工具栏开关态 + v3.0.31 自动随机事件订阅 + v3.0.32 聊天时间显示 + v3.0.33 tokens 三态循环/主动消息提示 + v3.0.40 音效与状态条清理增量（显式升级）', frozenVerdict.ok,
   frozenVerdict.bad.slice(0, 3).join(' | '));
 
 section('H. 文档口径同步（v2 口令 / v1 跨机仍需密钥）');

@@ -14,7 +14,7 @@ function baseRole(partial: Omit<Role, 'affinity' | 'affinity_factor' | 'ruleIds'
     ...partial,
     avatar_path: '',
     affinity: 0,
-    affinity_factor: 100,
+    affinity_factor: 1.0,
     ruleIds: [],
     created_at: now(),
     updated_at: now(),

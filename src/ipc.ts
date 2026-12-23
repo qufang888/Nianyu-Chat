@@ -531,7 +531,7 @@ export interface NianyuAPI {
   restoreBuiltinSkill: (id: string) => Promise<{ ok: boolean }>;
   /** v2.3.93：已被用户删除、但仍可一键恢复的内置技能 */
   listDismissedBuiltins: () => Promise<{ id: string; name: string; description: string }[]>;
-  /** v3.0.1：查询某场对话当前生效的技能名（聊天气泡下方「本轮已注入 Skill」状态展示用） */
+  /** v3.0.1：查询某场对话当前生效的技能名（v3.0.40 起对话状态条已删除，IPC 保留兼容） */
   getActiveSkillNames: (chatType: string, chatId: string, roleId?: string) => Promise<string[]>;
   listSkillResources: (id: string) => Promise<SkillResource[]>;
   addSkillResource: (id: string, name: string, content: string) => Promise<SkillResourceResult>;
@@ -734,9 +734,7 @@ const rawListVoices = (raw as unknown as {
   listVoices: (opts?: ListVoicesOptions) => Promise<string[] | VoiceListResult>;
 }).listVoices.bind(raw);
 
-// 外部注入的 showConfirm 前置钩子（sound.ts 初始化时注册，避免循环依赖）
-export let _beforeConfirm: (() => void) | null = null;
-export function setBeforeConfirm(fn: () => void): void { _beforeConfirm = fn; }
+// v3.0.40：原 showConfirm 前置钩子（弹窗提示音）已随 popup 音效一并删除
 
 export const api: NianyuAPI = {
   ...raw,
@@ -870,10 +868,7 @@ export const api: NianyuAPI = {
   previewFiles: (paths) => raw.previewFiles(paths),
   resetSettings: (keepKeys) => raw.resetSettings(keepKeys),
   deleteAllData: () => raw.deleteAllData(),
-  showConfirm: async (message, title) => {
-    _beforeConfirm?.();
-    return raw.showConfirm!(message, title);
-  },
+  showConfirm: async (message, title) => raw.showConfirm!(message, title),
   getDataPath: () => raw.getDataPath(),
   setDataPath: (dir) => raw.setDataPath(dir),
   pickDataDir: () => raw.pickDataDir(),

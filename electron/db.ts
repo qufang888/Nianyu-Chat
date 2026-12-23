@@ -1250,7 +1250,12 @@ class DataManager {
   updateAffinity(roleId: string, change: number, reason: string): number {
     const role = this.getRole(roleId);
     if (!role) return 0;
-    const factor = role.affinity_factor || 1.0;
+    // 兼容历史脏数据（旧内置卡曾误设 100）与用户误填：倍率钳制在 [0.1, 10]，
+    // 保留「好感度影响系数」的原有语义（1.0 = 原文变化量），避免一次互动直达上限。
+    const rawFactor = Number(role.affinity_factor);
+    const factor = Number.isFinite(rawFactor) && rawFactor > 0
+      ? Math.max(0.1, Math.min(10, rawFactor))
+      : 1.0;
     const delta = Math.round(change * factor);
     const next = Math.max(0, Math.min(100, role.affinity + delta));
     this.updateRole(roleId, { affinity: next });

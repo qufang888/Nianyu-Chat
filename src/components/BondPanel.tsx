@@ -35,10 +35,12 @@ export function BondPanel({
     return off;
   }, [roleId]);
 
-  const bond = role?.bond ?? 0;
+  const bond = Math.max(0, role?.bond ?? 0);
   const relation = role?.relation;
-  const level = role?.level ?? 1;
-  const inLevel = ((bond % 100) + 100) % 100; // 当前等级内进度（0~99）
+  // 每 100 点升一级：0~100 属 Lv.1，100/100 满进度后升 Lv.2；
+  // 由 bond 直接推导，兼容历史数据中 role.level 未同步（恒为 1）的情况。
+  const level = Math.floor(Math.max(0, bond - 1) / 100) + 1;
+  const inLevel = bond - (level - 1) * 100; // 当前等级内进度（0~100）
   const pct = Math.min(100, Math.max(0, inLevel));
 
   // 关系类别标签：优先取 i18n 翻译（含中文），缺失时回退 RELATION_LABELS，保证中文且可翻译

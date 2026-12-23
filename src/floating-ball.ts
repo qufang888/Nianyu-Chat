@@ -180,7 +180,7 @@ function baseCSS(): string {
   .fb-list::-webkit-scrollbar{width:6px;}
   .fb-list::-webkit-scrollbar-thumb{background:var(--color-border);border-radius:3px;}
   .fb-row{display:flex;align-items:center;gap:10px;padding:8px 8px;border-radius:10px;cursor:pointer;
-    transition:background calc(.12s * var(--anim-speed, 1));}
+    transition:background var(--transition);}
   .fb-row:hover{background:var(--color-hover);}
   .fb-av{flex:0 0 auto;width:38px;height:38px;border-radius:50%;
     background:var(--color-primary);

@@ -134,7 +134,7 @@ check('pickBuiltin 默认参数仍为 default（nodeBanner 不受影响，语义
   /function pickBuiltin\(type: SoundType,\s*theme: SoundTheme = 'default'\)/.test(sound));
 check('playNodeBannerSound 固定 NODE_BANNER_SOUND，不读 theme',
   /const audio = new Audio\(NODE_BANNER_SOUND\);/.test(sound));
-check('user 主题未提供的 popup/miniPopup/messageSend 回退经典 BUILTIN',
+check('user 主题缺失键（脏数据/未来扩展）回退经典 BUILTIN',
   /if \(theme === 'user'\)\s*\{[\s\S]*?const fallback = BUILTIN\[type\];/.test(sound));
 
 // ─── 3. 最近搜索缩回：代码级时序推演 ───

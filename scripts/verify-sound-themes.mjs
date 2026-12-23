@@ -3,16 +3,17 @@
 //
 // 背景（用户原话：「内置默认太死板机械，没有灵动感」）：v2.3.111 新增 5 套
 // 程序合成的主题音效包（aurora / crystal / wood / bubble / chime），每套覆盖
-// 全部 6 类音效；settings.sound 增加 theme 字段（出厂 'default'）。
+// 全部 5 类音效（v3.0.40 删除 popup 弹窗提示音）；settings.sound 增加 theme 字段（出厂 'default'）。
 //
 // 本脚本锁死：
-//   A. 30 个主题 wav 文件齐全、非空、头校验（RIFF/WAVE）；
+//   A. 25 个主题 wav 文件齐全、非空、头校验（RIFF/WAVE），popup.wav 零残留；
 //   B. sound.ts 解析优先级：角色自定义 > 该类型用户自定义 > 主题文件 > default 兜底；
-//   C. Settings 音效区有主题选择器（6 主题 + 试听 + 落盘 + 即时生效）；
+//   C. Settings 音效区有主题选择器（6 主题 + 试听 + 落盘 + 即时生效），SOUND_ROWS 无 popup；
 //   D. types.ts 的 theme 字段与出厂值；
 //   E. i18n 9 个主题键在 10 处语言齐备；
 //   F. nodeBanner 音效按既有约定**不进**主题系统；
-//   G. 可证伪性：打乱优先级顺序 / 删主题 → 断言必须变红。
+//   G. 可证伪性：打乱优先级顺序 / 删主题 → 断言必须变红；
+//   H. 用户主题 8 个已声明 MP3 保留不动，但代码仅引用其中 5 类对应的 7 个。
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -59,10 +60,10 @@ const typesCode = fs.readFileSync(TYPES_TS, 'utf8');
 const transSrc = fs.readFileSync(TRANS, 'utf8');
 
 const THEMES = ['aurora', 'crystal', 'wood', 'bubble', 'chime'];
-const TYPES = ['error', 'click', 'notification', 'popup', 'miniPopup', 'messageSend'];
+const TYPES = ['error', 'click', 'notification', 'miniPopup', 'messageSend'];
 
 // ---------- A. 主题 wav 文件齐全 ----------
-section('A. 主题音效文件（public/sounds/themes/，5 套 × 6 类 = 30 个）');
+section('A. 主题音效文件（public/sounds/themes/，5 套 × 5 类 = 25 个）');
 {
   let allOk = true;
   const missing = [];
@@ -84,13 +85,17 @@ section('A. 主题音效文件（public/sounds/themes/，5 套 × 6 类 = 30 个
       }
     }
   }
-  check('30 个主题 wav 全部存在且 WAV 头合法', allOk, missing.slice(0, 6).join(', '));
+  check('25 个主题 wav 全部存在且 WAV 头合法', allOk, missing.slice(0, 6).join(', '));
   check('主题包总体积合理（< 2MB，程序合成小文件）', totalBytes > 0 && totalBytes < 2 * 1024 * 1024,
     `实际 ${(totalBytes / 1024).toFixed(1)} KB`);
-  // 经典默认包不许被主题化改动（6 + nodeBanner 仍在根目录）
+  // 经典默认包不许被主题化改动（5 + nodeBanner 仍在根目录）
   for (const f of [...TYPES.map((t) => `${t}.wav`), 'nodeBanner.wav']) {
     check(`经典默认包保留 public/sounds/${f}`, fs.existsSync(path.join(SOUNDS, f)));
   }
+  // v3.0.40：内置合成 popup.wav 已彻底删除（用户自带 mp3 不在本断言内）
+  check('内置 popup.wav 零残留（经典默认包）', !fs.existsSync(path.join(SOUNDS, 'popup.wav')));
+  check('内置主题 popup.wav 零残留（5 套主题包）',
+    THEMES.every((th) => !fs.existsSync(path.join(SOUNDS, 'themes', th, 'popup.wav'))));
 }
 
 // ---------- B. sound.ts 解析优先级 ----------
@@ -150,6 +155,9 @@ section('C. Settings 音效区：主题选择器（6 主题 + 试听 + 落盘 + 
   check('主题名走 i18n（SOUND_THEME_LABEL_KEYS）', settingsCode.includes('SOUND_THEME_LABEL_KEYS[th]'));
   check('每类音效的「导入外部音效」入口保留（pickSound 未删）', /onClick=\{\(\) => pickSound\(row\.type\)\}/.test(settingsCode));
   check('每类音效的试听按钮保留（previewSoundType 未删）', /onClick=\{\(\) => previewSoundType\(row\.type\)\}/.test(settingsCode));
+  check('SOUND_ROWS 恰好 5 类且无 popup / settings.soundPopup',
+    (settingsCode.match(/\{ type: '[a-zA-Z]+', labelKey: 'settings\.sound[A-Za-z]+' \}/g) || []).length === 5 &&
+    !/type: 'popup'|settings\.soundPopup/.test(settingsCode));
   // 选择即预览（原需求「选择即时预览」）
   check('选择主题即试听代表音（点击主题按钮后 previewThemeSound）',
     /patchSound\(\{ theme: th \}\);[\s\S]{0,240}?previewThemeSound\(th\);/.test(settingsCode));
@@ -189,8 +197,8 @@ section('E. i18n：主题相关键 10 处齐备');
   }
 }
 
-// ---------- H. 用户主题（轻吟）：6 类音效全覆盖（v3.0.34 补齐 3 条） ----------
-section('H. 用户主题（轻吟）：6 类 8 个 MP3，无回退类别');
+// ---------- H. 用户主题（轻吟）：5 类 7 个在用 MP3 + 1 个保留未引用的用户素材 ----------
+section('H. 用户主题（轻吟）：8 个已声明 MP3 保留，5 类在用无回退类别');
 {
   const userFiles = [
     'error.mp3', 'click.mp3',
@@ -204,13 +212,21 @@ section('H. 用户主题（轻吟）：6 类 8 个 MP3，无回退类别');
       !!buf && buf.length > 1000 &&
         (buf.subarray(0, 3).toString('ascii') === 'ID3' || buf[0] === 0xff),
       buf ? `size=${buf.length}` : '缺失');
-    check(`USER_THEME 引用 sounds/themes/user/${f}`,
-      soundCode.includes(`'sounds/themes/user/${f}'`));
+    if (f === 'popup.mp3') {
+      // v3.0.40：用户自带素材保留不动，但 popup 音效已删除、代码不再引用
+      check('USER_THEME 不再引用 sounds/themes/user/popup.mp3',
+        !soundCode.includes("'sounds/themes/user/popup.mp3'"));
+    } else {
+      check(`USER_THEME 引用 sounds/themes/user/${f}`,
+        soundCode.includes(`'sounds/themes/user/${f}'`));
+    }
   }
-  check('user 主题目录共 8 个 mp3（2 单音 + 3 通知池 + 3 新增）',
+  check('user 主题目录仍保留 8 个已声明 mp3（不触碰用户素材与版权白名单）',
     fs.readdirSync(path.join(SOUNDS, 'themes', 'user')).filter((f) => f.endsWith('.mp3')).length === 8);
-  check('sound.ts 注释已声明轻吟覆盖全部 6 类（无回退经典默认类别）',
-    /现已覆盖全部 6 类音效/.test(fs.readFileSync(SOUND_TS, 'utf8')));
+  check('sound.ts 注释已声明轻吟覆盖全部 5 类（无回退经典默认类别）',
+    /现已覆盖全部 5 类音效/.test(fs.readFileSync(SOUND_TS, 'utf8')));
+  check('SoundType / USER_THEME / SOUND_FILE_NAMES / BUILTIN / SoundCustom 零 popup 残留',
+    !/\bpopup\b/.test(soundCode));
 
   // 行为级：真执行 sound.ts 的 USER_THEME + pickBuiltin，6 类都必须解析到用户主题文件
   const soundSrc = fs.readFileSync(SOUND_TS, 'utf8');

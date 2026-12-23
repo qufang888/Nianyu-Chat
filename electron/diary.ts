@@ -43,6 +43,16 @@ export const DIARY_REPLY_TOP_MAX = 1200;
 export const DIARY_REPLY_ARTIFACT_MAX = 2000;
 export const DIARY_REPLY_SINGLE_CHAR_CAP = 800;
 
+/** v3.0.40：群聊日记上下文上限（仅群聊调用 buildDiaryContextBlock 时传入；单聊按提及召回，不受影响）。 */
+export const GROUP_DIARY_CONTEXT_MAX_ITEMS = 8;
+export const GROUP_DIARY_CONTEXT_MAX_CHARS = 1600;
+export const GROUP_DIARY_MAX_PER_DIARY = 2;
+export interface DiaryContextLimits {
+  maxItems?: number;
+  maxChars?: number;
+  maxPerDiary?: number;
+}
+
 export interface DiaryArtifact {
   kind: 'comment' | 'summary';
   text: string;
@@ -719,19 +729,69 @@ export function buildDiaryReplyContext(input: DiaryReplyContextInput): string {
  * 供 buildSystemPrompt 调用的产物块：只输出已产生且当前仍可见的留言 / 摘要文本。
  * selfRoleId 由调用方传 selfRole?.id || 'none'；无产物时返回空串（完全不注入）。
  */
-export function buildDiaryContextBlock(roleId: string, selfRoleId: string): string {
+export function buildDiaryContextBlock(
+  roleId: string,
+  selfRoleId: string,
+  limits?: DiaryContextLimits
+): string {
   const store = getDiaryStore();
+  const selfId = selfRoleId || NO_SELF_ROLE;
   const artifacts = collectArtifactsForRole({
     diaries: store.diaries,
     summaries: store.summaries,
     roleId,
-    selfRoleId: selfRoleId || NO_SELF_ROLE,
+    selfRoleId: selfId,
   });
   if (artifacts.length === 0) return '';
-  const lines = artifacts.map((a) =>
+
+  let selected = artifacts;
+  if (limits) {
+    // 权限门控已由 collectArtifactsForRole 完成；此处仅做有界裁剪，绝不放宽可见范围。
+    const maxItems = Math.max(1, limits.maxItems ?? GROUP_DIARY_CONTEXT_MAX_ITEMS);
+    const maxChars = Math.max(1, limits.maxChars ?? GROUP_DIARY_CONTEXT_MAX_CHARS);
+    const maxPerDiary = Math.max(1, limits.maxPerDiary ?? GROUP_DIARY_MAX_PER_DIARY);
+    const byId = new Map(store.diaries.map((d) => [d.id, d]));
+    const stamp = (a: DiaryArtifact): string => {
+      const d = byId.get(a.diaryId);
+      return String(d?.date || d?.created_at || d?.updated_at || '');
+    };
+    // 稳定排序：近期优先 → 同一日记摘要优先 → 类型/文本/日记 ID 字典序兜底（不随数据库返回顺序漂移）
+    const ranked = [...artifacts].sort((a, b) => {
+      const sa = stamp(a), sb = stamp(b);
+      if (sa !== sb) return sa < sb ? 1 : -1;
+      if (a.kind !== b.kind) return a.kind === 'summary' ? -1 : 1;
+      if (a.diaryId !== b.diaryId) return a.diaryId < b.diaryId ? -1 : 1;
+      return a.text < b.text ? -1 : a.text > b.text ? 1 : 0;
+    });
+    const perDiary = new Map<string, number>();
+    const picked: DiaryArtifact[] = [];
+    let chars = 0;
+    for (const a of ranked) {
+      if (picked.length >= maxItems) break;
+      const used = perDiary.get(a.diaryId) || 0;
+      if (used >= maxPerDiary) continue;
+      const lineLen = a.text.length + 8; // 含 "- [摘要] " / "- [留言] " 前缀
+      if (chars + lineLen > maxChars && picked.length > 0) continue;
+      picked.push(a);
+      perDiary.set(a.diaryId, used + 1);
+      chars += lineLen;
+    }
+    selected = picked;
+  }
+  if (selected.length === 0) return '';
+  const lines = selected.map((a) =>
     a.kind === 'comment' ? `- [留言] ${a.text}` : `- [摘要] ${a.text}`
   );
   return `【你记得的主人日记片段（仅你可看见，按当前可见范围实时门控）】\n${lines.join('\n')}`;
+}
+
+/** 群聊专用日记上下文：带条数 / 字数 / 单篇产物上限，避免大量日记挤占群聊上下文。 */
+export function buildGroupDiaryContextBlock(roleId: string, selfRoleId: string): string {
+  return buildDiaryContextBlock(roleId, selfRoleId, {
+    maxItems: GROUP_DIARY_CONTEXT_MAX_ITEMS,
+    maxChars: GROUP_DIARY_CONTEXT_MAX_CHARS,
+    maxPerDiary: GROUP_DIARY_MAX_PER_DIARY,
+  });
 }
 
 /**

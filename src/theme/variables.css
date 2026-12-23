@@ -99,6 +99,44 @@
 @property --color-search-hl-bg { syntax: '<color>'; inherits: true; initial-value: color-mix(in srgb, #07c160 26%, #ffffff); }
 @property --color-search-active-bg { syntax: '<color>'; inherits: true; initial-value: color-mix(in srgb, #07c160 30%, #ffffff); }
 
+/* v3.0.40：标题栏三个非文字纯色 token 注册为 <color>，与 :root 单点过渡同步。
+   不含任何文字/图标色（--titlebar-text / --titlebar-icon / --titlebar-close-hover-icon 一律不动）。 */
+@property --titlebar-border { syntax: '<color>'; inherits: true; initial-value: #e3e3e3; }
+@property --titlebar-btn-hover { syntax: '<color>'; inherits: true; initial-value: #dcdcdc; }
+@property --titlebar-close-hover-bg { syntax: '<color>'; inherits: true; initial-value: #e64340; }
+
+/* v3.0.40：把渐变背景拆解为可插值的停靠点 @property。
+   原生 background-image 在「渐变 ↔ 纯色 / 渐变 ↔ 渐变」之间无法插值（离散跳变 → 瞬时透明闪）；
+   注册 20 个停靠点后在 :root 单点同步插值，消费端统一使用派生渐变串，实现 0ms 起同步过渡。
+   这些令牌仅服务于背景渲染，不参与 JS 主题解析与对比度闸门（原 --app-bg / --color-bg /
+   --titlebar-bg / --color-bubble-user 所有主题声明逐字保留）。 */
+@property --app-bg-s1 { syntax: '<color>'; inherits: true; initial-value: #ededed; }
+@property --app-bg-s2 { syntax: '<color>'; inherits: true; initial-value: #ededed; }
+@property --app-bg-s3 { syntax: '<color>'; inherits: true; initial-value: #ededed; }
+@property --app-bg-s4 { syntax: '<color>'; inherits: true; initial-value: #ededed; }
+@property --app-bg-angle { syntax: '<angle>'; inherits: true; initial-value: 135deg; }
+@property --app-bg-p2 { syntax: '<percentage>'; inherits: true; initial-value: 0%; }
+@property --app-bg-p3 { syntax: '<percentage>'; inherits: true; initial-value: 100%; }
+/* v3.0.40 精修：毛玻璃态 aura 专用停靠点（基线原色标，避免 0.96×0.88 双乘 alpha）。
+   initial-value 取 aura 基线色标，保证任意主题尚未应用时也有合理兜底。 */
+@property --app-bg-glass-s1 { syntax: '<color>'; inherits: true; initial-value: rgba(0, 45, 66, 0.88); }
+@property --app-bg-glass-s2 { syntax: '<color>'; inherits: true; initial-value: rgba(9, 49, 94, 0.88); }
+@property --app-bg-glass-s3 { syntax: '<color>'; inherits: true; initial-value: rgba(38, 42, 111, 0.88); }
+@property --app-bg-glass-s4 { syntax: '<color>'; inherits: true; initial-value: rgba(55, 28, 105, 0.88); }
+@property --color-bg-s1 { syntax: '<color>'; inherits: true; initial-value: #ededed; }
+@property --color-bg-s2 { syntax: '<color>'; inherits: true; initial-value: #ededed; }
+@property --color-bg-s3 { syntax: '<color>'; inherits: true; initial-value: #ededed; }
+@property --color-bg-s4 { syntax: '<color>'; inherits: true; initial-value: #ededed; }
+@property --color-bg-angle { syntax: '<angle>'; inherits: true; initial-value: 135deg; }
+@property --color-bg-p2 { syntax: '<percentage>'; inherits: true; initial-value: 0%; }
+@property --color-bg-p3 { syntax: '<percentage>'; inherits: true; initial-value: 100%; }
+@property --titlebar-bg-s1 { syntax: '<color>'; inherits: true; initial-value: #ededed; }
+@property --titlebar-bg-s2 { syntax: '<color>'; inherits: true; initial-value: #ededed; }
+@property --titlebar-bg-angle { syntax: '<angle>'; inherits: true; initial-value: 135deg; }
+@property --color-bubble-user-s1 { syntax: '<color>'; inherits: true; initial-value: #95ec69; }
+@property --color-bubble-user-s2 { syntax: '<color>'; inherits: true; initial-value: #95ec69; }
+@property --color-bubble-user-angle { syntax: '<angle>'; inherits: true; initial-value: 135deg; }
+
 :root {
   --radius: 10px;
   --radius-sm: 6px;
@@ -125,7 +163,15 @@
     --color-flash-ring var(--transition), --color-search-surface var(--transition), --color-search-hl-bg var(--transition), --color-search-active-bg var(--transition),
     --blur calc(0.4s * var(--anim-speed, 1)) ease,
     --window-bg-blur calc(0.4s * var(--anim-speed, 1)) ease,
-    --titlebar-blur calc(0.4s * var(--anim-speed, 1)) ease;
+    --titlebar-blur calc(0.4s * var(--anim-speed, 1)) ease,
+    --titlebar-border var(--transition), --titlebar-btn-hover var(--transition), --titlebar-close-hover-bg var(--transition), --color-chat-scrim var(--transition),
+    --app-bg-s1 var(--transition), --app-bg-s2 var(--transition), --app-bg-s3 var(--transition), --app-bg-s4 var(--transition),
+    --app-bg-angle var(--transition), --app-bg-p2 var(--transition), --app-bg-p3 var(--transition),
+    --color-bg-s1 var(--transition), --color-bg-s2 var(--transition), --color-bg-s3 var(--transition), --color-bg-s4 var(--transition),
+    --color-bg-angle var(--transition), --color-bg-p2 var(--transition), --color-bg-p3 var(--transition),
+    --titlebar-bg-s1 var(--transition), --titlebar-bg-s2 var(--transition), --titlebar-bg-angle var(--transition),
+    --color-bubble-user-s1 var(--transition), --color-bubble-user-s2 var(--transition), --color-bubble-user-angle var(--transition),
+    --app-bg-glass-s1 var(--transition), --app-bg-glass-s2 var(--transition), --app-bg-glass-s3 var(--transition), --app-bg-glass-s4 var(--transition);
   /* v2.3.101：文字用主色默认 = 主色本身（未染色时渲染与旧版逐像素一致）。
      一旦 ChatWindow/MiniChat 依据背景主体色染色，会内联覆盖本变量为对比达标值；
      移除内联覆盖后自动回落到 var(--color-primary)，与 @property initial-value 一同兜底。 */
@@ -223,6 +269,40 @@
      各主题底色更接近面板、文字对比只增不减，仍是主色系选中态。 */
   --color-search-active-bg: color-mix(in srgb, var(--color-primary) 30%, var(--color-panel));
   --color-search-active-text: var(--color-text);
+  /* v3.0.40：派生渐变串（本身不注册、不进 transition，仅消费上面已注册的停靠点）。
+     纯色主题 4 个停靠点同值 → 渲染与原来的纯色逐像素一致；渐变主题由各自块覆盖停靠点。 */
+  --app-bg-gradient: linear-gradient(var(--app-bg-angle), var(--app-bg-s1) 0%, var(--app-bg-s2) var(--app-bg-p2), var(--app-bg-s3) var(--app-bg-p3), var(--app-bg-s4) 100%);
+  --color-bg-gradient: linear-gradient(var(--color-bg-angle), var(--color-bg-s1) 0%, var(--color-bg-s2) var(--color-bg-p2), var(--color-bg-s3) var(--color-bg-p3), var(--color-bg-s4) 100%);
+  --titlebar-bg-gradient: linear-gradient(var(--titlebar-bg-angle), var(--titlebar-bg-s1) 0%, var(--titlebar-bg-s2) 100%);
+  --color-bubble-user-gradient: linear-gradient(var(--color-bubble-user-angle), var(--color-bubble-user-s1) 0%, var(--color-bubble-user-s2) 100%);
+  /* v3.0.40：纯色主题默认停靠点（4 组）。原 --app-bg / --color-bg / --titlebar-bg /
+     --color-bubble-user 声明一字不改，JS 读取与对比度闸门契约完全保持。 */
+  --app-bg-s1: var(--app-bg);
+  --app-bg-s2: var(--app-bg);
+  --app-bg-s3: var(--app-bg);
+  --app-bg-s4: var(--app-bg);
+  --app-bg-angle: 135deg;
+  --app-bg-p2: 0%;
+  --app-bg-p3: 100%;
+  /* 毛玻璃态通用起点：非 aura 主题在 [data-glass='on'] 下不使用本组令牌，
+     仅在切入 aura 时提供单乘 88% alpha 的平滑插值起点。 */
+  --app-bg-glass-s1: color-mix(in srgb, var(--app-bg-s1) 88%, transparent);
+  --app-bg-glass-s2: color-mix(in srgb, var(--app-bg-s2) 88%, transparent);
+  --app-bg-glass-s3: color-mix(in srgb, var(--app-bg-s3) 88%, transparent);
+  --app-bg-glass-s4: color-mix(in srgb, var(--app-bg-s4) 88%, transparent);
+  --color-bg-s1: var(--color-bg);
+  --color-bg-s2: var(--color-bg);
+  --color-bg-s3: var(--color-bg);
+  --color-bg-s4: var(--color-bg);
+  --color-bg-angle: 135deg;
+  --color-bg-p2: 0%;
+  --color-bg-p3: 100%;
+  --titlebar-bg-s1: var(--titlebar-bg);
+  --titlebar-bg-s2: var(--titlebar-bg);
+  --titlebar-bg-angle: 135deg;
+  --color-bubble-user-s1: var(--color-bubble-user);
+  --color-bubble-user-s2: var(--color-bubble-user);
+  --color-bubble-user-angle: 135deg;
 }
 
 /* 经典微信风格 */
@@ -356,6 +436,24 @@
   --titlebar-close-hover-icon: #e64340;
   --titlebar-border: rgba(255, 255, 255, 0.3);
   --titlebar-blur: 0px;
+  /* v3.0.40：渐变停靠点（与上方 --app-bg / --color-bg / --titlebar-bg 色标逐字一致，原 token 不改） */
+  --app-bg-s1: #ffd1e8;
+  --app-bg-s2: #ffd1e8;
+  --app-bg-s3: #d6e4ff;
+  --app-bg-s4: #d6e4ff;
+  --app-bg-angle: 135deg;
+  --app-bg-p2: 0%;
+  --app-bg-p3: 100%;
+  --color-bg-s1: #ffd1e8;
+  --color-bg-s2: #ffd1e8;
+  --color-bg-s3: #d6e4ff;
+  --color-bg-s4: #d6e4ff;
+  --color-bg-angle: 135deg;
+  --color-bg-p2: 0%;
+  --color-bg-p3: 100%;
+  --titlebar-bg-s1: #ff8fb1;
+  --titlebar-bg-s2: #ffb86c;
+  --titlebar-bg-angle: 135deg;
 }
 
 /* ===== 新增主题（10 套） ===== */
@@ -846,4 +944,29 @@
   --color-flash-ring: color-mix(in srgb, var(--color-primary) 55%, var(--auto-contrast-base));
   /* aura 的 --color-panel 半透明，同样不能用它混选中行底色（会算出浅底浅字）。 */
   --color-search-active-bg: color-mix(in srgb, var(--color-primary) 30%, var(--auto-contrast-base));
+  /* v3.0.40：渐变停靠点（逐字复制上方 --color-bg / --app-bg / --color-bubble-user 原色标）。
+     --titlebar-bg-s1/s2 继承 :root 的 var(--titlebar-bg)，即本主题的 accent 派生纯色。 */
+  --app-bg-s1: rgba(6, 46, 56, 0.96);
+  --app-bg-s2: rgba(11, 47, 85, 0.96);
+  --app-bg-s3: rgba(28, 42, 104, 0.96);
+  --app-bg-s4: rgba(44, 30, 94, 0.96);
+  --app-bg-angle: 150deg;
+  --app-bg-p2: 38%;
+  --app-bg-p3: 68%;
+  --color-bg-s1: color-mix(in srgb, var(--aura-accent) 10%, #001a28);
+  --color-bg-s2: color-mix(in srgb, var(--aura-accent) 8%, #06204b);
+  --color-bg-s3: color-mix(in srgb, var(--aura-accent) 8%, #181a60);
+  --color-bg-s4: color-mix(in srgb, var(--aura-accent) 6%, #2a1257);
+  --color-bg-angle: 150deg;
+  --color-bg-p2: 38%;
+  --color-bg-p3: 68%;
+  --color-bubble-user-s1: color-mix(in srgb, var(--aura-accent) 60%, #04706c);
+  --color-bubble-user-s2: #3f7fd6;
+  --color-bubble-user-angle: 135deg;
+  /* 毛玻璃态 aura 专用色标：逐字复制基线 [data-glass='on'][data-theme='aura'] .app-root，
+     不叠加 0.96 alpha，有效 alpha 精确为 0.88。 */
+  --app-bg-glass-s1: rgba(0, 45, 66, 0.88);
+  --app-bg-glass-s2: rgba(9, 49, 94, 0.88);
+  --app-bg-glass-s3: rgba(38, 42, 111, 0.88);
+  --app-bg-glass-s4: rgba(55, 28, 105, 0.88);
 }

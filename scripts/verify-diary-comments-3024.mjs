@@ -393,8 +393,8 @@ section('Q5/Q6 每轮回复必由用户触发 / 回复 prompt 不含日记正文
 section('Q7/Q8 静默只静音 / 通知同级 / 标题+角色名');
 {
   const notifyFn = mainSrc.slice(mainSrc.indexOf('function notifyDiaryEvent'), mainSrc.indexOf('async function callDiaryAI') > 0 && mainSrc.indexOf('function notifyDiaryEvent') < mainSrc.indexOf('async function callDiaryAI') ? mainSrc.indexOf('async function callDiaryAI') : mainSrc.length);
-  ok('Q7 showNotifyCard 首行仍是唯一静默闸门',
-    /function showNotifyCard\(item: any, force = false\): void \{\s*\n\s*\/\/ [^\n]*\n\s*if \(dm\.getSettings\(\)\.silent === true\) return;/.test(mainSrc));
+  ok('Q7 showNotifyCard 首行仍是唯一静默闸门（v3.0.40：无 force、窗口可见直接 return）',
+    /function showNotifyCard\(item: any\): void \{\s*\n\s*\/\/ [^\n]*\n\s*if \(dm\.getSettings\(\)\.silent === true\) return;\s*\n\s*\/\/ [^\n]*\n\s*if \(anyNotifyWindowVisible\(\)\) return;/.test(mainSrc));
   ok('Q7 通知只经 showNotifyCard（notifyDiaryEvent 内恰好一次且无 force）',
     (notifyFn.match(/showNotifyCard\(/g) || []).length === 1 && !/showNotifyCard\(\{[\s\S]{0,600}?\},\s*true\)/.test(notifyFn));
   ok('Q7 生成路径内没有新增 silent 判断',

@@ -1,8 +1,8 @@
 // 功能 UI 的 i18n 全量补齐（v3.0.1-beta.4）—— 10 处语言同步。
 //
 // 背景：用户反馈「调用 Skill 的那个显示似乎没有做 I18N 覆盖，要把软件所有地方的 I18N 全部覆盖全」。
-//   · Skill 状态条本身在 v3.0.1-beta.3 已全量 i18n（skill.calling / skill.called / skill.callTip × 10 处语言）。
-//   · 但**功能 UI**里仍有一批硬编码中文漏网，本次一并补齐：
+//   · v3.0.40：Skill 状态条及其 i18n 键（skill.calling / skill.called / skill.callTip）已整体删除。
+//   · 本脚本是历史一次性注入脚本；**功能 UI**里仍有一批硬编码中文漏网，本次一并补齐：
 //       AboutModal（关于弹窗 6 处）、PendingImageThumb（移除图片 title）、
 //       SplashScreen（开屏标题）、floating-ball（悬浮球面板 8 处，独立窗口无 React 上下文）、
 //       notify（通知卡片 2 处，独立窗口）、App.tsx（朋友圈提示 toast）、
