@@ -29,8 +29,10 @@ if (BREAK) console.log('⚠️  NY_QA_TOKEN_FORMAT_BREAK=1（注入循环顺序�
 // ---------- 真转译：可选注入 BREAK 后再转译 ----------
 let source = readFileSync(join(ROOT, 'src/utils/tokenFormat.ts'), 'utf8');
 if (BREAK) {
-  const before = "  if (mode === 'exact') return 'k';\n  if (mode === 'k') return 'm';";
-  const after = "  if (mode === 'exact') return 'm';\n  if (mode === 'k') return 'exact';";
+  // 多行字面量按源码自身行尾构造，兼容 LF / CRLF 检出
+  const eol = source.includes('\r\n') ? '\r\n' : '\n';
+  const before = `  if (mode === 'exact') return 'k';${eol}  if (mode === 'k') return 'm';`;
+  const after = `  if (mode === 'exact') return 'm';${eol}  if (mode === 'k') return 'exact';`;
   if (!source.includes(before)) {
     console.error('BREAK 注入失败：未找到 nextTokenMode 循环体，闸门不可信');
     process.exit(2);

@@ -32,9 +32,11 @@ let transSrc = fs.readFileSync(transPath, 'utf8');
 if (BREAK) {
   console.log('⚠️  NY_QA_I18N_TOOLBAR_BREAK=1：内存副本删除 zh 的两个新键，插值断言应转红');
   const before = transSrc;
+  // 多行字面量按源码自身行尾匹配，兼容 LF / CRLF 检出
+  const eol = transSrc.includes('\r\n') ? '\r\n' : '\n';
   transSrc = transSrc
-    .replace("    'chat.sceneImageTip': '场景生图：{state}',\n", '')
-    .replace("    'chat.webSearchTip': '联网搜索：{state}',\n", '');
+    .replace(`    'chat.sceneImageTip': '场景生图：{state}',${eol}`, '')
+    .replace(`    'chat.webSearchTip': '联网搜索：{state}',${eol}`, '');
   if (transSrc === before) { fail++; failures.push('  FAIL  变异注入失败：未找到新增键'); }
 }
 

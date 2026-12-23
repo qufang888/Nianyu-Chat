@@ -33,7 +33,9 @@ const trPath = path.join(ROOT, 'src/i18n/translations.ts');
 let trSrc = fs.readFileSync(trPath, 'utf8');
 if (BREAK) {
   console.log('⚠️  NY_QA_I18N_BREAK=1：内存副本从 zh 字典删除 video.sizeHint（仓库文件不动）');
-  trSrc = trSrc.replace("    'video.sizeHint': '宽高各 64–4096，默认 1280x720',\n", '');
+  // 多行字面量按源码自身行尾匹配，兼容 LF / CRLF 检出
+  const eol = trSrc.includes('\r\n') ? '\r\n' : '\n';
+  trSrc = trSrc.replace(`    'video.sizeHint': '宽高各 64–4096，默认 1280x720',${eol}`, '');
 }
 const outfile = path.join(work, 'tr.mjs');
 await build({

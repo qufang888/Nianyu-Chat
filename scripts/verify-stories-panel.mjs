@@ -25,13 +25,15 @@ import { dirname, resolve } from 'path';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = resolve(__dirname, '..');
 
+// 统一按 LF 读取源码：多行字面量 replace / 正则匹配不依赖检出时的 CRLF 设置
+const readLf = (p) => readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
 function readAll() {
   return {
-    hook: readFileSync(resolve(root, 'src/hooks/useStoriesPanel.ts'), 'utf8'),
-    cw: readFileSync(resolve(root, 'src/components/ChatWindow.tsx'), 'utf8'),
-    mini: readFileSync(resolve(root, 'src/components/MiniChat.tsx'), 'utf8'),
-    css: readFileSync(resolve(root, 'src/styles/index.css'), 'utf8'),
-    anim: readFileSync(resolve(root, 'src/utils/animControl.ts'), 'utf8'),
+    hook: readLf(resolve(root, 'src/hooks/useStoriesPanel.ts')),
+    cw: readLf(resolve(root, 'src/components/ChatWindow.tsx')),
+    mini: readLf(resolve(root, 'src/components/MiniChat.tsx')),
+    css: readLf(resolve(root, 'src/styles/index.css')),
+    anim: readLf(resolve(root, 'src/utils/animControl.ts')),
   };
 }
 

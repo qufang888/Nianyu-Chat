@@ -540,10 +540,11 @@ section('J. 查询内 memo 等价性（对照禁用 memo 的同一源码）');
 // ===========================================================================
 {
   const rawSource = read('src/utils/diarySearch.ts');
-  const noMemoSource = rawSource.replace(
-    '    const score = fieldHitScore(term, text);\n    scoreMemo.set(key, score);',
-    '    return fieldHitScore(term, text);\n    // no-memo control'
-  );
+  // 按源码自身行尾构造多行匹配，兼容 LF / CRLF 检出，且不改变其余行尾
+  const eol = rawSource.includes('\r\n') ? '\r\n' : '\n';
+  const from = `    const score = fieldHitScore(term, text);${eol}    scoreMemo.set(key, score);`;
+  const to = `    return fieldHitScore(term, text);${eol}    // no-memo control`;
+  const noMemoSource = rawSource.replace(from, to);
   ok(noMemoSource !== rawSource, 'J1 memo 对照源码已生成');
   const noMemoApi = loadTs('src/utils/diarySearch.ts', {
     './fuzzySearch': fuzzyApi,
@@ -556,6 +557,14 @@ section('J. 查询内 memo 等价性（对照禁用 memo 的同一源码）');
     baseQuery({ inlineText: '"日落沙滩"', scope: 'content' }),
     baseQuery({ inlineText: '旅行 -加班', tags: ['旅行'] }),
     baseQuery({ tags: ['旅行', '工作'], dateFrom: '2026-12-01', dateTo: '2026-12-31' }),
+    // J8：带 keywords + exclude + 标签 + 日期，确保 terms 非空且同一 (term,text) 在排除/usable/字段分处重复命中
+    baseQuery({
+      inlineText: '周末 旅行 -加班',
+      logic: 'OR',
+      tags: ['旅行'],
+      dateFrom: '2026-12-01',
+      dateTo: '2026-12-31',
+    }),
   ];
   cases.forEach((query, i) => {
     const withMemo = searchDiaries(INDEX, query, { today: TODAY });
@@ -563,6 +572,23 @@ section('J. 查询内 memo 等价性（对照禁用 memo 的同一源码）');
     ok(JSON.stringify(withMemo) === JSON.stringify(withoutMemo),
       `J${i + 2} memo 前后结果逐位一致（score/排序/片段/分页）`);
   });
+
+  // J9：用带计数探针的内存副本实证 J8 确实命中了缓存（同一 (term,text) 复用 ≥ 2 次）
+  const cacheHitLine = `    if (cached !== undefined) return cached;${eol}`;
+  const probeSource = rawSource.replace(
+    cacheHitLine,
+    `    if (cached !== undefined) { globalThis.__nyMemoHits = (globalThis.__nyMemoHits || 0) + 1; return cached; }${eol}`
+  );
+  ok(probeSource !== rawSource, 'J9 memo 命中计数探针已注入');
+  const probeApi = loadTs('src/utils/diarySearch.ts', {
+    './fuzzySearch': fuzzyApi,
+    './diaryTags': tagsApi,
+  }, probeSource);
+  globalThis.__nyMemoHits = 0;
+  probeApi.searchDiaries(INDEX, cases[cases.length - 1], { today: TODAY });
+  ok(globalThis.__nyMemoHits >= 2,
+    `J10 J8 用例重复命中同一 (term,text) memo 缓存（命中 ${globalThis.__nyMemoHits} 次 ≥ 2）`);
+  delete globalThis.__nyMemoHits;
 }
 
 // ===========================================================================

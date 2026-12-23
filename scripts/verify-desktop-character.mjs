@@ -371,9 +371,11 @@ for (const lang of ['de', 'es', 'fr', 'ja', 'ko', 'pt', 'ru', 'zh-Hant']) {
   );
   check('（可证伪）删掉球窗 isVisible() 守卫后 N1 守卫断言失效',
     brokenN1a !== floatingBall && !zVisGuardOk(brokenN1a));
+  // 多行字面量按源码自身行尾构造，兼容 LF / CRLF 检出
+  const fbEol = floatingBall.includes('\r\n') ? '\r\n' : '\n';
   const brokenN1b = floatingBall
-    .replace("    reassertFloatingBallOnTop('create');\n    broadcastUnread();", '    broadcastUnread();')
-    .replace('  startCursorPoll();', "  reassertFloatingBallOnTop('create');\n  startCursorPoll();");
+    .replace(`    reassertFloatingBallOnTop('create');${fbEol}    broadcastUnread();`, '    broadcastUnread();')
+    .replace('  startCursorPoll();', `  reassertFloatingBallOnTop('create');${fbEol}  startCursorPoll();`);
   check('（可证伪）把 create 重申挪回 loadURL 之前后 N1 时序断言失效', !zCreateDeferredOk(brokenN1b));
 }
 
