@@ -2208,8 +2208,7 @@
   "settings.searchHistoryEmpty": "No search history yet",
   "settings.searchHistoryHint": "Click a history entry to search again; type to see fuzzy matches.",
   "settings.searchExpandAll": "Show all candidates ({count} more)",
-  "settings.searchCollapseAll": "Collapse"
-,
+  "settings.searchCollapseAll": "Collapse",
   "settings.backupFormatGuide": "Restore new-format backups (.ny) with a one-time passphrase. Legacy ZIPs are parsed item by item, or can be converted first. Original files are never modified.",
   "settings.backupImportV2Btn": "Import new-format backup",
   "settings.backupImportZipBtn": "Import legacy ZIP",
@@ -2219,5 +2218,18 @@
   "settings.legacyConvertFailed": "Conversion failed: {err}",
   "settings.legacyImportConfirm": "This legacy ZIP will be parsed and converted to the new format, then restored. Current data will be overwritten and the app restarted. Continue?",
   "settings.legacyImportFailed": "Legacy backup import failed: {err}",
-  "settings.backupConvertImport": "Import the just-converted backup"
+  "settings.backupConvertImport": "Import the just-converted backup",
+  "chat.tutorFeatureOff": "小念のチャットではこの機能は利用できません",
+  "roles.deleteProtected": "内蔵キャラクターは削除できません",
+  "model.preset.title": "パラメータプリセット",
+  "model.preset.immersion": "イマージョン",
+  "model.preset.gentle": "ジェントル",
+  "model.preset.creative": "クリエイティブ",
+  "model.preset.rigorous": "リゴラス",
+  "model.preset.custom": "カスタム",
+  "model.preset.customHint": "パラメータをカスタマイズしました。上のプリセットをクリックすればいつでも戻せます",
+  "model.preset.applied": "プリセットを適用：{name}",
+  "ball.tooltip": "左クリックで念語を開く · 右クリックでメニュー",
+  "model.preset.entryHint": "温度 / Top-P / Top-K の組み合わせをワンクリックで適用。各モデルの「編集」ダイアログ上部（高度な設定の上）にあります",
+  "model.preset.entryDesc": "内蔵4プリセット：イマージョン 0.90/0.95/50、ジェントル 0.75/0.90/40、クリエイティブ 1.00/0.95/60、リゴラス 0.50/0.85/30（順序：温度/Top-P/Top-K）。サンプリングパラメータを手動で変更すると「カスタム」に戻り、いつでもプリセットをクリックして戻せます"
 }

@@ -2208,8 +2208,7 @@
   "settings.searchHistoryEmpty": "No search history yet",
   "settings.searchHistoryHint": "Click a history entry to search again; type to see fuzzy matches.",
   "settings.searchExpandAll": "Show all candidates ({count} more)",
-  "settings.searchCollapseAll": "Collapse"
-,
+  "settings.searchCollapseAll": "Collapse",
   "settings.backupFormatGuide": "Restore new-format backups (.ny) with a one-time passphrase. Legacy ZIPs are parsed item by item, or can be converted first. Original files are never modified.",
   "settings.backupImportV2Btn": "Import new-format backup",
   "settings.backupImportZipBtn": "Import legacy ZIP",
@@ -2219,5 +2218,18 @@
   "settings.legacyConvertFailed": "Conversion failed: {err}",
   "settings.legacyImportConfirm": "This legacy ZIP will be parsed and converted to the new format, then restored. Current data will be overwritten and the app restarted. Continue?",
   "settings.legacyImportFailed": "Legacy backup import failed: {err}",
-  "settings.backupConvertImport": "Import the just-converted backup"
+  "settings.backupConvertImport": "Import the just-converted backup",
+  "chat.tutorFeatureOff": "샤오녠 채팅에서는 이 기능을 사용할 수 없습니다",
+  "roles.deleteProtected": "내장 캐릭터는 삭제할 수 없습니다",
+  "model.preset.title": "파라미터 프리셋",
+  "model.preset.immersion": "이머전",
+  "model.preset.gentle": "젠틀",
+  "model.preset.creative": "크리에이티브",
+  "model.preset.rigorous": "리저러스",
+  "model.preset.custom": "커스텀",
+  "model.preset.customHint": "파라미터가 사용자 지정되었습니다. 언제든 위의 프리셋을 클릭하여 되돌릴 수 있습니다",
+  "model.preset.applied": "프리셋 적용됨: {name}",
+  "ball.tooltip": "왼쪽 클릭으로 Nianyu 열기 · 오른쪽 클릭으로 메뉴",
+  "model.preset.entryHint": "온도 / Top-P / Top-K 조합을 한 번에 적용합니다. 각 모델의 편집 대화 상자 상단(고급 설정 위)에 있습니다",
+  "model.preset.entryDesc": "내장 4가지 프리셋: 이머전 0.90/0.95/50, 젠틀 0.75/0.90/40, 크리에이티브 1.00/0.95/60, 리저러스 0.50/0.85/30 (순서: 온도/Top-P/Top-K). 샘플링 파라미터를 직접 변경하면 커스텀으로 전환되며, 언제든 프리셋을 클릭하여 되돌릴 수 있습니다"
 }

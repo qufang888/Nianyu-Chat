@@ -2208,8 +2208,7 @@
   "settings.searchHistoryEmpty": "No search history yet",
   "settings.searchHistoryHint": "Click a history entry to search again; type to see fuzzy matches.",
   "settings.searchExpandAll": "Show all candidates ({count} more)",
-  "settings.searchCollapseAll": "Collapse"
-,
+  "settings.searchCollapseAll": "Collapse",
   "settings.backupFormatGuide": "Restore new-format backups (.ny) with a one-time passphrase. Legacy ZIPs are parsed item by item, or can be converted first. Original files are never modified.",
   "settings.backupImportV2Btn": "Import new-format backup",
   "settings.backupImportZipBtn": "Import legacy ZIP",
@@ -2219,5 +2218,18 @@
   "settings.legacyConvertFailed": "Conversion failed: {err}",
   "settings.legacyImportConfirm": "This legacy ZIP will be parsed and converted to the new format, then restored. Current data will be overwritten and the app restarted. Continue?",
   "settings.legacyImportFailed": "Legacy backup import failed: {err}",
-  "settings.backupConvertImport": "Import the just-converted backup"
+  "settings.backupConvertImport": "Import the just-converted backup",
+  "chat.tutorFeatureOff": "Эта функция недоступна в чате Сяонянь",
+  "roles.deleteProtected": "Встроенные персонажи нельзя удалять",
+  "model.preset.title": "Пресеты параметров",
+  "model.preset.immersion": "Погружение",
+  "model.preset.gentle": "Мягкий",
+  "model.preset.creative": "Творческий",
+  "model.preset.rigorous": "Строгий",
+  "model.preset.custom": "Свой",
+  "model.preset.customHint": "Параметры настроены вручную; нажмите на пресет выше, чтобы вернуться в любой момент",
+  "model.preset.applied": "Пресет применён: {name}",
+  "ball.tooltip": "Левый клик — открыть Nianyu · правый клик — меню",
+  "model.preset.entryHint": "Применяет комбинацию Температура / Top-P / Top-K одним кликом; находится вверху диалога редактирования каждой модели (над разделом Дополнительные настройки)",
+  "model.preset.entryDesc": "4 встроенных пресета: Погружение 0,90/0,95/50, Мягкий 0,75/0,90/40, Творческий 1,00/0,95/60, Строгий 0,50/0,85/30 (порядок: Температура/Top-P/Top-K); ручное изменение любого параметра сэмплирования возвращает статус «Свой», нажмите на пресет, чтобы вернуться в любой момент"
 }

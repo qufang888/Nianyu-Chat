@@ -16,6 +16,7 @@
  */
 import type { AppSettings } from '../src/types';
 import { clamp, curveAt, localDate, thinningSample } from './nhppCore';
+import { isProtectedRoleId } from '../src/builtinIds';
 
 // ===== 行为类型与判定结果 =====
 export type BehaviorKind = 'scene_image' | 'moment' | 'random_event';
@@ -230,6 +231,7 @@ function activeBehaviorActivityGlobal(settings: AppSettings, kind: BehaviorKind)
 
 /** 行为总开关：全局开关 + 角色级开关（角色级显式 false 才关闭）。 */
 export function behaviorEnabled(settings: AppSettings, kind: BehaviorKind, roleId?: string): boolean {
+  if (roleId && isProtectedRoleId(roleId)) return false; // T03 内置卡（小念）禁用主动行为
   const globalKey = KIND_TO_FIELD[kind].enabled as keyof AppSettings;
   const g = settings[globalKey] as unknown;
   if (g === false) return false; // 缺省视为开（老用户平滑升级）

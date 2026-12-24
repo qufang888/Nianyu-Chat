@@ -34,6 +34,8 @@ import {
 } from './skills';
 import type { Skill, SkillImportResult } from '../src/types';
 import { migrateCursorHotspot } from './cursorHotspotMigration';
+// v3.0.43-local（T01）：内置人物卡 id 真源（isProtectedRoleId），deleteRole 静默拒绝删除内置卡。
+import { isProtectedRoleId } from '../src/builtinIds';
 // v3.0.38：统计真源改为统一账本（db.ts → usageLedger，反向无依赖，杜绝循环）。
 import { getUsageLedger } from './usageLedger';
 // v3.0.18：所有 JSON 落盘统一收敛到 secureStore（明文迁移 + AES-256-GCM 信封）。
@@ -659,6 +661,12 @@ class DataManager {
   }
 
   deleteRole(id: string): void {
+    // T01：内置人物卡受保护，静默拒绝删除（不抛错、不落库），使 app:deleteAllData 的
+    // 逐角色循环自然跳过内置卡；UI 侧删除按钮已禁用并提示（roles.deleteProtected）。
+    if (isProtectedRoleId(id)) {
+      console.warn('[builtin] 拒绝删除内置人物卡', id);
+      return;
+    }
     this.store.roles = this.store.roles.filter((r) => r.id !== id);
     this.store.messages = this.store.messages.filter(
       (m) => !(m.chat_type === 'single' && m.chat_id === id)
@@ -1475,6 +1483,10 @@ class DataManager {
     fresh.selfRoles = this.settings.selfRoles;
     fresh.currentSelfRoleId = this.settings.currentSelfRoleId;
     fresh.chatSelfRoles = this.settings.chatSelfRoles;
+    // T01：堵「内置卡复活漏洞」——builtinSeeded / builtinContentVersion 必须随重置保留，
+    // 否则一键清空数据后 seedBuiltinContent 会误判「未注入」，把用户已删除的内置卡重新种回来。
+    fresh.builtinSeeded = this.settings.builtinSeeded;
+    fresh.builtinContentVersion = this.settings.builtinContentVersion;
     if (keepKeys) {
       fresh.apiKeys = this.settings.apiKeys;
       fresh.models = this.settings.models;

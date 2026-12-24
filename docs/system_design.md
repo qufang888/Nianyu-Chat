@@ -289,3 +289,85 @@ sequenceDiagram
   IPC-->>CW: {ok,data}
   CW->>CW: flashHighlight(目标DOM) + ttsBus.speakTarget
 ```
+
+## 7. v3.0.42 本地增量 —— 内置卡保护 / 小念功能拦截 / 模型预设 / i18n 审计
+
+> 本章为本地分支 `work/v3.0.42-local` 的增量设计记录（T01–T05），与上文 v2.3.94 批次相互独立；行文只描述本地新增部分。
+
+### 7.1 内置角色卡四层保护架构（T01/T02）
+
+内置卡（男生 / 女生 / 教学「小念」）的标识统一收敛在 `src/builtinIds.ts`（`BUILTIN_ROLE_IDS`、`TUTOR_ROLE_ID='builtin-nianyu-tutor'`、`isProtectedRoleId()`）。四层防线自内向外：
+
+1. **标识层**：`isProtectedRoleId(id)` 是唯一判据；任何新增功能禁止直接写角色 id 字面量比较。
+2. **写入层**（`electron/db.ts` + `roles:delete`）：受保护 id 的删除/改名/核心文案覆盖在主进程被结构化拒绝（`error: 'builtin_protected'`），不依赖前端自觉。
+3. **合并层**（`electron/builtinContent.ts` `mergeBuiltinRole`）：升级合并只覆盖官方文案字段，保留运行时状态（头像/好感/心情/关系值）；用户已删除的卡不复活；`BUILTIN_VERSION` 递增驱动刷新（当前 4）。
+4. **展示层**（前端 `RoleList.tsx` 等）：删除按钮置灰 + 结构化拒绝映射 toast（`roles.deleteProtected`），并挂 `ToastView` 提示。
+
+### 7.2 小念功能拦截矩阵（T03）
+
+「小念（教学）」只承担教学职责：不主动、不生图、不联网、不参与成长系统。主进程 `electron/main.ts` 设置 **18 个单行守卫点**（另有 T01 在 `roles:delete` 1 处、`electron/activeBehaviors.ts behaviorEnabled` 1 处），统一返回/抛出令牌 `tutor_feature_disabled`，前端（ChatWindow/MiniChat）映射为 `t('chat.tutorFeatureOff')`。守卫一律单行追加、不改原有逻辑，保证 diff 最小化。
+
+| # | 能力 | 守卫位置 | 拦截语义 |
+|---|------|----------|----------|
+| 1 | 主动消息 | main.ts `handleProactive` | 统一入口覆盖经典引擎/NHPP/dispatchProactive/桌宠语句全部来源，返回 `{ok:false,error:'tutor_feature_disabled'}` |
+| 2 | 联网搜索 | main.ts webSearch 两处（经典+NHPP） | 条件追加 `&& !isTutorChatId(...)`，按「未开启」处理 |
+| 3 | 长期记忆注入 | longOn 调用点 | 条件前置 `!isTutorChatId(chatId) &&` |
+| 4 | 自动记忆提炼 | 记忆提炼入口 | 直接 return |
+| 5 | 关系判定 | doRelationship 判定点 ×2 | 返回 `{ok:false,moments:0}`（其一携带 error 令牌）；**手动发朋友圈（keep-list）不受影响** |
+| 6 | 场景生图 | 场景生图入口 | 直接 return |
+| 7 | 生图/生视频/图片生图 | 三处工具调用 | 抛 `tutor_feature_disabled` |
+| 8 | 随机事件 | 两处 | 抛 `tutor_feature_disabled` |
+| 9 | 故事线 | 三处 | 抛 `tutor_feature_disabled` |
+| 10 | AI 总结 | 总结入口 | 返回 `{ok:false,count:0,message:'tutor_feature_disabled'}` |
+| 11 | 羁绊增减 | adjustBond | 返回当前值不变（签名要求返回 number） |
+| 12 | 主动行为 | activeBehaviors `behaviorEnabled` | roleId 受保护一律 false |
+| 13 | 内置卡删除 | roles:delete（T01） | 结构化拒绝 `builtin_protected` |
+
+前端同步隐藏对应入口（ChatWindow 工具栏 🎨🎬🖼️🌐、故事按钮、长期记忆区块、故事侧栏；MiniChat 工具栏 🎨🖼️🌐），做到「入口不可见 + 后端不可达」双保险；`chat.tutorFeatureOff` 与 `ball.tooltip` 等新文案 10 处 locale 全量同步。
+
+### 7.3 模型参数预设状态机（T04）
+
+`src/components/ModelPresetSelector.tsx` 定义 4 组预设（沉浸 0.90/0.95/50、温柔 0.75/0.90/40、创作 1.00/0.95/60、严谨 0.50/0.85/30；登记见《硬编码清单》五十(十四) #491，与教学世界书 wb-tutor-13 交叉引用）。
+
+`ModelEditor` 内 `presetStatus`（`ModelPresetStatus = 'natural' | 'immersion' | 'gentle' | 'creative' | 'rigorous' | 'custom'`）状态机：
+
+- **初始化**：`inferPresetStatus(生效 temperature/topP/topK)` 对当前生效值反查预设表，三值与某组完全一致即显示该组名，否则 `custom`；
+- **手改任一采样参数**（`setSampling`，含 RangeField 拖动与高级区 onChange/onClear）：状态强制置 `custom`；
+- **点选预设**（`handlePresetSelect`）：套用三值并置为该预设名；
+- **跟随全局开关 / 重置参数**：先固化生效值，再 `inferPresetStatus` 重新推导——若全局参数恰好等于某组预设则回到该组名，否则 `custom`。
+
+预设 UI 位于模型编辑弹窗（每模型独立参数区内，`gridColumn: '1 / -1'`），不设全局开关；`model.preset.*` 文案 10 处同步。
+
+### 7.4 设置页搜索索引机制（T04/T05）
+
+`Settings.tsx` 搜索 = 静态索引（`SETTING_SEARCH_INDEX`，`{id,key,kw,sub?}`）+ 运行时 DOM 兜底扫描，`STATIC_ID_SET` 去重。静态项 `id` 必须对应 DOM 中真实存在的锚点（`sec-*` / `cat-*`），否则点击无落点。v3.0.42 新增 `sec-model-presets`：模型管理页锚点 section（`model.preset.title` + `model.preset.entryHint` 说明行），命中后落点为模型管理页（预设 UI 实际位于单模型编辑弹窗，属诚实落点）。
+
+### 7.5 i18n 审计脚本（T05，可复用工具）
+
+`scripts/i18n-audit.py`（纯标准库，无第三方依赖）两类检查：
+
+1. **硬编码中文扫描**：遍历 `src/**/*.{ts,tsx}`（排除 `src/i18n/**`、`src/guide/**`、`*.d.ts`、`electron/`），检测 JSX 文本节点、`title/placeholder/aria-label/alt/label` 属性、toast/alert 类调用中的中文字面量；内置注释/console/import/type 字段白名单与逐行去注释状态机。`src/guide/` 为使用指南多语言内容数据（结构化翻译数据，随语言整文件切换，非待 i18n 化的 UI 短文案）整目录豁免；`GuideView.tsx` 已完成 i18n 化（标题/正文/搜索关键词/弹窗文案全部来自 `src/guide/` 内容文件），不再豁免、纳入正常审计。
+2. **键一致性**：以 `translations.ts` zh 块为基准，与其余语言块及 8 个 locale JSON（de/es/fr/ja/ko/pt/ru/zh-Hant）两两比对：缺失键、多出键、空值、`{xxx}` 占位符集合不一致均报告。
+
+用法与退出码：
+
+```bash
+python scripts/i18n-audit.py                  # 终端报告；FAIL>0 时退出码 1
+python scripts/i18n-audit.py --json out.json  # 追加 JSON 输出
+```
+
+- **FAIL**（硬编码 / 键缺失 / 占位符不一致）驱动退出码，CI 可直接拦截；**INFO**（如 prompt 内中文、协议参数值）仅报告不计入退出码。
+- 本轮审计结果：存量 FAIL 6 处（全部修复），键一致性 10 处 × 2234 键全部通过；证据存 `_qa-v3042-evidence/i18n-audit-t05.txt`。
+
+## 8. 功能变更同步清单（长期机制，v3.0.42 起强制）
+
+> 新增 / 修改 / 删除任何**用户可见功能**时，以下清单为提交前必做项；QA 按此逐项验收。
+
+1. `electron/builtinContent.ts`：功能落入教学世界书描述范围的，更新对应 `wb-tutor-*` 条目并 **`BUILTIN_VERSION` 递增**（文件头有提醒注释）；
+2. `使用说明.md`：功能入口 / 行为变化的用户文档（**权威源**）；
+3. `src/guide/guideContent.zh.ts` + `GuideView.tsx`：指南 zh 内容与《使用说明.md》**逐字保持一致**（zh 内容文件头部有同步铁律，md 为权威源）；`GuideView.tsx` 只含渲染器与语言接线，其余 9 种语言为 `src/guide/guideContent.<lang>.ts`（结构逐节对齐 zh），切换软件语言即切换指南内容，搜索在当前语言内容上进行；
+4. `版本更新记录.md`：本地开发变更小节追加条目（已发版章节只读）；
+5. `硬编码清单.md`：新增的一切魔法值 / 阈值 / 预设值登记（编号递增）；
+6. i18n 10 处：`translations.ts` zh + en 两块 + 8 个 locale JSON（de/es/fr/ja/ko/pt/ru/zh-Hant）同步增改，禁止只改部分；
+7. `python scripts/i18n-audit.py` 退出码必须为 0（FAIL 类零容忍；INFO 项自行确认）；
+8. 门禁：`npx tsc --noEmit -p tsconfig.json`、`-p tsconfig.node.json`、`npm run build` 全绿。

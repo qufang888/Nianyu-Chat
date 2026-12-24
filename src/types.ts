@@ -1525,7 +1525,8 @@ export const PROVIDER_DEFAULTS: Record<
     baseUrl: '',
     model: '',
     maxContext: 200000,
-    label: 'Anthropic 兼容',
+    // T05：显示名以 i18n（model.providerAnthropicComp）为准，此处仅作无 i18n 环境的英文兜底
+    label: 'Anthropic Compatible',
   },
   gemini: {
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
@@ -1537,13 +1538,15 @@ export const PROVIDER_DEFAULTS: Record<
     baseUrl: '',
     model: '',
     maxContext: 128000,
-    label: 'OpenAI 兼容',
+    // T05：显示名以 i18n（model.providerOaiComp）为准，此处仅作无 i18n 环境的英文兜底
+    label: 'OpenAI Compatible',
   },
   local: {
     baseUrl: 'http://localhost:11434/v1',
     model: '',
     maxContext: 8192,
-    label: '本地模型',
+    // T05：显示名以 i18n（model.providerLocal）为准，此处仅作无 i18n 环境的英文兜底
+    label: 'Local model',
   },
 };
 

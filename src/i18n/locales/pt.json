@@ -2208,8 +2208,7 @@
   "settings.searchHistoryEmpty": "No search history yet",
   "settings.searchHistoryHint": "Click a history entry to search again; type to see fuzzy matches.",
   "settings.searchExpandAll": "Show all candidates ({count} more)",
-  "settings.searchCollapseAll": "Collapse"
-,
+  "settings.searchCollapseAll": "Collapse",
   "settings.backupFormatGuide": "Restore new-format backups (.ny) with a one-time passphrase. Legacy ZIPs are parsed item by item, or can be converted first. Original files are never modified.",
   "settings.backupImportV2Btn": "Import new-format backup",
   "settings.backupImportZipBtn": "Import legacy ZIP",
@@ -2219,5 +2218,18 @@
   "settings.legacyConvertFailed": "Conversion failed: {err}",
   "settings.legacyImportConfirm": "This legacy ZIP will be parsed and converted to the new format, then restored. Current data will be overwritten and the app restarted. Continue?",
   "settings.legacyImportFailed": "Legacy backup import failed: {err}",
-  "settings.backupConvertImport": "Import the just-converted backup"
+  "settings.backupConvertImport": "Import the just-converted backup",
+  "chat.tutorFeatureOff": "Este recurso não está disponível no chat do Tutor",
+  "roles.deleteProtected": "Personagens integrados não podem ser excluídos",
+  "model.preset.title": "Predefinições de parâmetros",
+  "model.preset.immersion": "Imersão",
+  "model.preset.gentle": "Gentil",
+  "model.preset.creative": "Criativo",
+  "model.preset.rigorous": "Rigoroso",
+  "model.preset.custom": "Personalizado",
+  "model.preset.customHint": "Parâmetros personalizados; clique numa predefinição acima para voltar a qualquer momento",
+  "model.preset.applied": "Predefinição aplicada: {name}",
+  "ball.tooltip": "Clique esquerdo para abrir o Nianyu · clique direito para o menu",
+  "model.preset.entryHint": "Aplica uma combinação de Temperatura / Top-P / Top-K num clique; fica no topo do diálogo Editar de cada modelo (acima da secção Definições avançadas)",
+  "model.preset.entryDesc": "4 predefinições integradas: Imersão 0,90/0,95/50, Gentil 0,75/0,90/40, Criativo 1,00/0,95/60, Rigoroso 0,50/0,85/30 (ordem: Temperatura/Top-P/Top-K); alterar qualquer parâmetro de amostragem volta a Personalizado, clique numa predefinição para voltar a qualquer momento"
 }

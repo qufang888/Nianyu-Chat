@@ -1,0 +1,849 @@
+# 硬编码清单（念语 nianyu-client）
+
+> 范围：情绪系统 / 随机事件 / 自动触发，以及少量核心设计常量。
+> 标记：✅ 已修复（已集中/改为 AI 判定） ｜ ⚠️ 保留（必要或后续可做成设置） ｜ 🔧 建议后续提取
+
+## v3.0.26 新增令牌 / 常量登记
+
+| 位置 | 新增项 | 值 / 派生口径 | 状态 | 说明 |
+|------|--------|---------------|------|------|
+| `src/theme/variables.css` | `--color-flash-bg` | `color-mix(in srgb, var(--color-primary) 18%, var(--color-panel))` | ✅ 已修复 | 旧值直接取主色，深色主题下动画填充使块内文字跌到 1.8~3.0:1 |
+| `src/theme/variables.css` | `--color-flash-ring` | `color-mix(in srgb, var(--color-primary) 55%, var(--color-panel))` | ✅ 已修复 | 旧值取主色 40% 透明，改为面板派生，描边柔和且可读 |
+| `src/theme/variables.css` | `--color-bg-secondary` | `var(--color-panel-alt)` | ✅ 已修复 | 此前未定义，CSS 回退 `#f0f0f0` 造成深色主题浅底浅字 |
+| `src/theme/variables.css` | `--color-search-surface` | `color-mix(in srgb, var(--color-primary) 14%, var(--color-panel))` | ✅ 已修复 | 此前未定义，回退 `#e8f3ff` 造成选中结果约 1.0:1 |
+| `src/theme/variables.css` | `--color-search-hl-bg` / `--color-search-hl-text` | 主色+面板混色 / `var(--color-text)` | ✅ 已修复 | 命中高亮不再用「主色底+白字」 |
+| `src/utils/flash.ts` | `FLASH_CLASSES` | `setting-flash / model-flash / bubble-flash` | ⚠️ 保留 | 全局单实例切换时必须清理的全部类名 |
+| `src/theme/variables.css` | `--color-search-secondary` | `color-mix(in srgb, var(--color-text) 88%, var(--color-search-surface))` | ✅ 已修复 | QA Round 1：dark 时间 4.076 / aura 计数 4.322 未达 AA |
+| `src/theme/variables.css` | `--color-search-active-bg` / `--color-search-active-text` | 主色 **30%** + 面板派生底 / `var(--color-text)`（aura 用 `--auto-contrast-base`） | ✅ 已修复 | QA Round 1：12/14 主题 2.38~4.49:1；Round 2：42% 在 cyber 仅 4.385:1，统一降为 30% |
+| `electron/diary.ts` | `buildDiaryBrief` | ≤80 字且短于全文的有界摘要 | ⚠️ 保留 | 无 AI 产物时的兜底摘要常量口径，正文永不整篇入 prompt |
+
+## 一、情绪系统
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 1 | `electron/main.ts` `deriveMoodFromAffinity` | 好感度阈值→心情：≤20生气/≤45低落/<70平静/<90开心/否则撒娇 | ✅ 已删除 | 改为 AI 依据对话判定 `judgeMood` |
+| 2 | `electron/main.ts` `MOODS` | 心情枚举 8 个（开心/撒娇/心动/害羞/平静/低落/难过/生气） | ✅ 已集中 | `MOOD_DESC`/`NEG_MOODS`/`POS_MOODS`/事件枚举/`validMoods` 全部引用它，不再重复列 |
+| 3 | `electron/main.ts` `MOOD_DESC` | 8 种心情→系统提示语气文案 | ⚠️ 保留 | 必要映射：把 AI 判定的心情词翻译成上下文情绪 |
+| 4 | `electron/main.ts` `affinityTone` | 好感度阈值 80/60/40/20 + 语气文案 | ⚠️ 保留 | 核心设计（好感度→语气），非本次范围 |
+| 5 | `electron/main.ts` `judgeMood` | 历史窗口 `slice(-10)`→`moodJudgeHistory`、单条截断 `slice(0,140)`、maxTokens `200` | ✅ 已提取 | 历史窗口已做设置，其余保留 |
+| 6 | `electron/main.ts` `requestMoodJudge` | 冷却 `20000`ms→`moodJudgeCooldownMs` | ✅ 已提取 | 避免每条都判定 |
+| 7 | `electron/main.ts` `activeEvents` | 安全超时 `5*60*1000` | ⚠️ 保留 | 防事件占用泄漏 |
+
+## 二、随机事件
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 8 | `electron/main.ts` `handleRandomEvent` bias 分支 | 剧情偏向阈值 `affinity < 30`（冲突）/`> 70`（甜蜜）→`eventNegAffinity`/`eventPosAffinity` | ✅ 已提取 | 已放入「情绪与事件（高级）」设置区 |
+| 9 | `electron/main.ts` | 事件历史窗口 `slice(-12)`→`eventHistory`、单条截断 `slice(0,160)` | ✅ 部分提取 | 历史窗口已做设置，截断保留 |
+| 10 | `electron/main.ts` | 事件生成 `queryAI(..., 700)`→`eventMaxTokens` | ✅ 已提取 | 调参项 |
+| 11 | `electron/main.ts` | `options 必须恰好 3 个`、`.slice(0,3)`、`options.length < 2` 兜底 | ⚠️ 保留 | 用户要求固定 3 个，保留 |
+| 12 | `electron/main.ts` | affinity 范围提示「-5 到 +5」 | ⚠️ 保留 | 仅提示文案 |
+| 13 | `electron/main.ts` | `validMoods` 列表 | ✅ 已改为 `[...MOODS]` | 不再与枚举脱节 |
+
+## 三、自动触发（前端，主窗/小窗）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 14 | 原 `ChatWindow.tsx` / `MiniChat.tsx` | 冷却 `25000`、概率 `0.55`（两处相同数值） | ✅ 已抽取 | 提到 `src/eventThemes.ts` 的 `EVENT_COOLDOWN_MS` / `EVENT_TRIGGER_THRESHOLD`，消除漂移 |
+| 15 | `ChatWindow.tsx` / `MiniChat.tsx` | `EVENT_THEMES` 主题列表（两处完全相同） | ✅ 已抽取 | 提到 `src/eventThemes.ts` 共享 |
+
+## 四、本次新增的可调设置（已落地）
+- `settings.eventMoodImpact`（事件影响心情程度，0~1，默认 1）
+- `settings.dialogueMoodImpact`（对话影响心情程度，0~1，默认 1）
+- `settings.moodJudgeCooldownMs`（心情判定冷却，默认 20000ms）
+- `settings.moodJudgeHistory`（心情判定回顾轮数，默认 10）
+- `settings.eventNegAffinity`（低好感冲突阈值，默认 30）
+- `settings.eventPosAffinity`（高好感甜蜜阈值，默认 70）
+- `settings.eventHistory`（事件参考上下文条数，默认 12）
+
+## 五、本次新增的硬编码（AI 自动补全提示词）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 16 | `electron/main.ts` `prompts:autocomplete` | 图像/视频提示词专家系统提示词 | ✅ 已提取 | 已抽到 `electron/ai.ts` 常量 `AUTOCOMPLETE_SYS_PROMPT_IMAGE` / `AUTOCOMPLETE_SYS_PROMPT_VIDEO`，main.ts 引用，未做多语言模板化 |
+| 17 | `electron/main.ts` `prompts:autocomplete` | 补全调用 `queryAI(cfg, ..., 400)` 的 maxTokens | ✅ 已提取 | 已抽到 `electron/ai.ts` 常量 `AUTOCOMPLETE_MAX_TOKENS = 400` |
+- `settings.eventMaxTokens`（事件生成长度上限，默认 700）
+
+## 五、后续仍可继续提取（非必须）
+1. 自动触发概率 / 冷却（`EVENT_TRIGGER_THRESHOLD` / `EVENT_COOLDOWN_MS`）做成可调滑块。
+2. `electron/ai.ts` 思维链 `partialTagHold` 暂扣字符数——属流式解析技术细节，非业务硬编码，建议保留（已加注释说明）。
+3. 聊天主上下文窗口 `slice(-N)`（如 -16/-24/-14 等）属模型上下文技术参数，通常不需用户调，保留。
+
+## 六、音效系统（v1beta-a20 新增）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 16 | `src/utils/sound.ts` `BUILTIN` | 7 个 mp3 文件名与相对路径 `sounds/xxx.mp3`（error 1 个、click 1 个、notification 5 个） | ⚠️ 保留 | 每个场景对应的音频文件，集中在此常量维护；**相对路径**以同时兼容生产（`loadFile` file://）与开发（vite http://）环境 |
+| 17 | `src/utils/sound.ts` `CACHE_TTL = 3000` | 设置缓存有效期 3000ms | ⚠️ 保留 | 播放前读取 `sound.enabled/volume/custom` 的缓存时长，避免每次播放都 IPC 读设置 |
+| 18 | `src/types.ts` `DEFAULT_SETTINGS.sound` | `{ enabled: true, volume: 0.7, custom: {error:null,click:null,notification:null} }` | ⚠️ 保留 | 音效默认开启、默认音量 70%、无自定义；用户可在「设置 → 音效」修改 |
+| 19 | `src/utils/sound.ts` 通知随机 | `notification` 5 个文件随机选 1 个 | ⚠️ 保留 | `Math.floor(Math.random()*files.length)` 避免提示音单调 |
+| 20 | `electron/main.ts` `registerSchemesAsPrivileged` / `protocol.registerFileProtocol('nysound')` | 自定义音效协议 scheme 名 `nysound`、映射到 `app.getPath('userData')/custom-sounds` | ⚠️ 保留 | 用户自定义音效文件存放目录与协议名；渲染进程以 `nysound://<filename>` 播放 |
+| 21 | `electron/main.ts` `sound:setCustom` | 目标文件名规则：`snd-<error|click|notification>.ext` 与 `snd-role-<roleId>.ext`（ext ∈ mp3/wav） | ⚠️ 保留 | 复制到 `custom-sounds/` 后的稳定文件名；key 非法字符被替换为 `_` |
+| 22 | `electron/main.ts` `sound:pick` | 文件选择过滤器仅允许 `mp3` / `wav` | ⚠️ 保留 | 自定义音效仅支持这两种格式 |
+| 23 | `electron/main.ts` 三个 `BrowserWindow` `webPreferences.autoplayPolicy` | `'no-user-gesture-required'` | ⚠️ 保留 | 允许后台通知卡片、报错弹窗等无手势触发的音效自动播放 |
+| 24 | `src/types.ts` `Role.soundPath` | 角色自定义消息音效文件名（存 `nysound://` 对应的文件名；null/空=沿用全局） | ⚠️ 保留 | 仅影响该角色的消息提示音，不作用于报错/点击音效 |
+
+## 七、v2.3.2 新增（错误气泡 / 输入框外观 / 对比评测）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 25 | `src/components/ErrorBubble.tsx` | 错误气泡自动消失 `15000`ms（15 秒） | ⚠️ 保留 | 用户要求「15 秒自动消失」，与视频气泡 8s 分开维护 |
+| 26 | `src/components/ErrorBubble.tsx` | 详情错误码截断 `slice(0, 240)` 字符 | ⚠️ 保留 | 仅展示错误详情摘要，完整内容在错误日志 |
+| 27 | `electron/ai.ts` `httpStatusToCode` | 状态码→错误码映射（401/403→auth、404→notFound、429→rateLimit、400→badRequest、408→timeout、5xx→serverError） | ⚠️ 保留 | 软件识别错误码的语义映射，集中维护 |
+| 28 | `src/utils/errorDiagnosis.ts` `DIAGNOSES` | 错误文本→原因/解决办法（双语）正则规则集 | ⚠️ 保留 | 复用既有诊断引擎，新增规则只需追加一条 |
+| 29 | `electron/main.ts` `compare:start` | 评测输入单条截断 `slice(0, 1500)`；互评跳过自身输出 | ⚠️ 保留 | 控制评测 token 成本 |
+| 30 | `src/styles/index.css` `.chat-input` | 输入框默认背景 `#f2f3f5` / 文字 `#1f2329` | ⚠️ 保留 | 浅灰底深字，可被设置中的「输入框外观」覆盖 |
+
+## 八、v2.3.3 新增（毛玻璃背景 / 设置分类）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 31 | `src/components/Settings.tsx` 毛玻璃背景预览块 | 默认预览渐变 `linear-gradient(135deg,#1e2a78,#6a3aa8,#a1429c)`；颜色选择器未设值时占位 `#6a3aa8` | ⚠️ 保留 | 仅 UI 预览/占位，未写入设置；用户选了颜色或图片后由实际值覆盖 |
+| 32 | `src/components/Settings.tsx` `importGlassBg` | 导入背景图片**未做大小上限**，原图经 `FileReader.readAsDataURL` 以 data URL 直接存入 `settings.json`（`glassBgImage`） | ⚠️ 保留 | 大图会撑大设置文件、拖慢加载；后续可做体积/分辨率上限（如 ≤ 4MB / ≤ 2560px） |
+| 33 | `src/theme/ThemeContext.tsx` 毛玻璃背景注入 | 背景替换仅在 `theme==='glass' || 'frost'` 时生效（`isGlass` 条件分支） | ⚠️ 保留 | 由当前主题驱动，未开毛玻璃主题时跳过注入，符合「未开毛玻璃主题则隐藏该设置」 |
+| 34 | `src/types.ts` `DEFAULT_SETTINGS` | `glassBgColor: ''` / `glassBgImage: ''`（均空=跟随主题默认渐变） | ⚠️ 保留 | 默认无自定义背景，毛玻璃仍透出桌面磨砂 |
+
+## 九、v2.3.7 新增（主动消息调度 / 自动接话未读）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 35 | `electron/main.ts` 主动消息调度器 | `setInterval(..., 3000)`：每 3 秒检测一次是否满足触发条件 | ⚠️ 保留 | 检测间隔，需与「静默时长」（通常 600 秒）拉开量级；沿用渲染端旧轮询节奏，改小无收益、改大会让触发时刻最多延迟该值 |
+| 36 | `electron/main.ts` 主动消息调度器 | `(s.idleInterval \|\| 600) * 1000`：静默时长兜底默认 600 秒 | ⚠️ 保留 | 仅当设置中 `idleInterval` 缺失/为 0 时生效，正常情况下由「设置 → 主动消息」的时长决定；与旧渲染端兜底值保持一致 |
+| 37 | `electron/main.ts` `handleGroupContinue` | `from_auto: true`：自动接话/续聊消息标记 | ⚠️ 保留 | 供 `sendStreamDone` 判定「AI 自发消息」，与 `from_proactive` 同路径处理；不参与记忆控制 |
+| 38 | `electron/main.ts` `sendStreamDone` | 未读判定 `from_proactive === true \|\| from_auto === true` | ⚠️ 保留 | 两类 AI 自发消息共用一个未读分支；手动回复走另一分支（仅主窗隐藏时计未读） |
+
+
+## 十、v2.3.11 新增（主动消息随机时间 / 未读逻辑 / 本地模型）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 39 | `electron/main.ts` `randomRangeSec` | 随机静默范围钳制 `1 ~ 86400` 秒（1 秒 ~ 24 小时） | ⚠️ 保留 | 用户指定的可调边界；超界输入在设置页与主进程双端钳制 |
+| 40 | `src/types.ts` `DEFAULT_SETTINGS` | 随机范围默认 `idleRandomMinSec=60` / `idleRandomMaxSec=1800`（1 分钟 ~ 30 分钟） | ⚠️ 保留 | 首次切到随机模式时的合理缺省，用户可在设置中改 |
+| 41 | `electron/main.ts` 主动消息 finally | 随机模式触发完成后**立即重抽**下一次间隔（`Math.random()` 均匀分布 [min,max]） | ⚠️ 保留 | 保证「每次间隔都随机」；固定模式行为不变 |
+| 42 | `src/components/ChatWindow.tsx` `maybeMarkRead` | 「视口在底部」判定阈值 `< 120`px；程序滚动后延迟 `500`ms 再判已读 | ⚠️ 保留 | 沿用原 onScroll 的 120px 近底部阈值；500ms 覆盖 smooth 滚动时长 |
+| 43 | `src/components/ChatList.tsx` | 侧栏未读角标轮询 `setInterval(refresh, 1500)`（复用既有会话列表轮询节拍） | ⚠️ 保留 | 未读数由主进程 `chats:unreadCounts` 统一计算，前端只轮询展示 |
+| 44 | `src/types.ts` `PROVIDER_DEFAULTS.local` | 本地模型默认 `baseUrl=http://localhost:11434/v1`（Ollama）、`maxContext=8192` | ⚠️ 保留 | Ollama 最常见；LM Studio/vLLM 地址在编辑器提示中给出，可自行修改 |
+
+## 十一、v2.3.12 新增（主动消息独立调度/冷却/标记 + 引用持久化 + 草稿探测）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 45 | `src/types.ts` `DEFAULT_SETTINGS` | `idleCooldownUntilReply: true`：主动消息冷却**默认开启**（回复上一条主动消息后才发下一条） | ⚠️ 保留 | 用户明确要求的行为；设置 → 主动消息可关闭 |
+| 46 | `src/types.ts` `DEFAULT_SETTINGS` | `idleSwitchAction` 默认由 `'pause'` 改为 `'continue'`：每聊天独立计时并可在后台触发 | ⚠️ 变更 | 配合「每个聊天独立」需求；用户实测设置本就是 continue；已保存过该设置的用户不受影响 |
+| 47 | `electron/main.ts` `models:detectConfig` | 草稿探测占位 id 固定 `'__draft__'`（仅作探测内部限速键，不落库） | ⚠️ 保留 | 区分「编辑中未保存模型」与已保存模型；不会写入 settings/models |
+| 48 | `src/styles/index.css` `.cite-badge-miss` | 越界引用徽标弱化样式 `opacity: 0.55` | ⚠️ 保留 | 点击展开搜索结果列表，弱化以区分「有真实链接」的徽标 |
+| 49 | `src/utils/markdown.tsx` `withCitations` | 引用徽标匹配 `[\[［【]数字(并列分隔)[\]］】]`（全角括号/全角数字/`,，、` 并列） | ⚠️ 保留 | 覆盖模型常见编号写法；纯数字才视为引用，不影响普通中文括号文本 |
+
+## 十二、v2.3.13 新增（世界书应用/排序 + 聊天置顶拖动 + 模型管理独立页）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 50 | `src/components/Settings.tsx` `goToModel` | 点击搜索结果后高亮闪动 `3200ms`（CSS 动画 `1s × 3 次`） | ⚠️ 保留 | 用户指定「闪动提示 3 秒」；超出时长自动移除高亮类 |
+| 51 | `src/components/Settings.tsx` `modelSearchResults` | 模型搜索结果列表上限 `8` 条 | ⚠️ 保留 | 避免结果列表过长遮挡界面；输入更精确可继续收敛 |
+| 52 | `src/utils/chatOrdering.ts` `sortChats` | 未进 `chatOrder` 的聊天排序哨兵 `Number.MAX_SAFE_INTEGER`（追加组内末尾） | ⚠️ 保留 | 新聊天按最近活跃排在其组末尾的稳定实现细节 |
+| 53 | `src/floating-ball.ts` 面板脚注 | 固定文案改为「拖动可调整顺序 · 右键条目可置顶 · 滚轮查看更多」 | ⚠️ 变更 | 提示新增的置顶/拖动能力（悬浮球窗口为独立渲染端，无 i18n 上下文，沿用原中文文案方案） |
+
+## 十三、v2.3.15 新增（全局模型参数 + 悬浮球光标门控 + 恢复按钮位置）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 54 | `src/types.ts` `DEFAULT_SETTINGS` | `globalModelParams` 默认 `{ temperature: 1.0, topP: 1, topK: 0 }`（全局模型参数默认值） | ⚠️ 保留 | 与模型编辑器原新建默认一致；设置页可改 |
+| 55 | `electron/ai.ts` 请求构造 | `temperature: cfg.temperature ?? 1`（模型与全局都未设时的最终兜底） | ⚠️ 保留 | 防止 undefined 传入请求体（Anthropic 分支 `Math.min` 会产生 NaN） |
+| 56 | `src/floating-ball.ts` `setInteractive` | 光标门控关闭防抖 `120`ms（球→面板移动不闪隐） | ⚠️ 保留 | 与 ball.mouseleave 的 160ms 面板检查衔接；穿透区事件只转发 mousemove、无 mouseleave |
+| 57 | `src/cursor/cursorEngine.ts` `isGated` | 门控类名固定 `cursor-gate-off`（body 级开关） | ⚠️ 保留 | 悬浮球专用：存在时忽略指针事件，防止穿透区光标残留 |
+| 58 | `src/components/Sidebar.tsx` / `.sidebar-restore` | 恢复按钮尺寸 44×44、圆角 12px（与导航项一致），渲染于导航图标列底部 | ⚠️ 保留 | 用户指定「设置按键下方/左下角」；随 sidebar 布局自适应，无绝对定位 |
+| 59 | `src/utils/chatStream.ts` | 流式偏好回退链 `model.streamEnabled ?? settings.enableStreaming`；写生效来源（模型独立→写模型，否则→写全局） | ⚠️ 保留 | 用户指定的三级体系；群聊 getChatModel 返回 null 走全局 |
+
+## 十四、v2.3.16 新增（跟随全局复选框 + 流式探针 + 事件记忆 + 默认值变更）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 60 | `src/types.ts` `DEFAULT_SETTINGS` | **默认值变更**：`globalModelParams` 改为 `{ temperature: 1.0, topP: 0.95, topK: 50 }`；`enableStreaming` 改为 `true` | ⚠️ 变更 | 用户指定（温度 1.00 / TopP 0.95 / TopK 50 / 打开流式）。⚠️ Top-K=50 会对所有未独立设置的模型请求带 `top_k`，OpenAI 官方 API 不支持该参数（可能 400），届时请把全局 Top-K 调回 0 或在模型编辑器单独设置。仅影响全新安装，已保存过设置的用户不受影响 |
+| 61 | `electron/ai.ts` `probeStream` | 流式探针超时 `15000`ms；`max_tokens: 4`；判定规则：SSE+读到 `data:` 帧=支持；普通 JSON 或 400/415/422=不支持；其余=null | ⚠️ 保留 | 真实请求探测；确认后立即 abort 断开连接 |
+| 62 | `src/components/ModelEditor.tsx` | 「跟随全局设置」取消勾选时固化值取 `temperature ?? 1 / topP ?? 0.95 / topK ?? 50 / streamEnabled ?? false`（与全局默认一致） | ⚠️ 保留 | 与 #60 保持同步；改全局默认值时需同步此处 |
+| 63 | `electron/main.ts` `handleChooseEvent` | 事件记忆格式固定「`随机事件：{eventText}\n我的选择：{choiceText}`」，source='auto' | ⚠️ 保留 | 用户指定：事件+所选选项入记忆，未选项不入；遵循角色记忆隔离 |
+| 64 | `src/utils/chatStream.ts` `resolveStreamInfo` | 探针判定 `model.supportsStream === false` 时强制视为流式关闭（无论开关状态） | ⚠️ 保留 | 能力探针结果的实际生效点；主进程 handleStream/群聊接话同步兜底 |
+
+## 十五、v2.3.17 新增（NHPP 主动消息 + MCP + 搜索/二级页导航）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 65 | `electron/proactive.ts` | 贝叶斯先验 `Gamma(α0=2, β0=2)`（先验均值 1，不缩放）；正反馈 α+=1 / 忽略 β+=0.5 / 负面 β+=2 | ⚠️ 保留 | 用户规格中的 Gamma-Poisson 共轭参数 |
+| 66 | `electron/proactive.ts` | 时段基线 8:00-24:00=0.35 条/小时、0:00-8:00=0.03；疲劳 `exp(-0.35×近6h已发数)`；采样窗口 4h | ⚠️ 保留 | L1 强度函数参数；后验缩放与判断层硬上限共同控制总量 |
+| 67 | `electron/proactive.ts` | 反馈判定：发送后 30 分钟内有用户消息=正反馈，否则忽略；负面关键词正则；feedback 滚动保留 500 条 | ⚠️ 保留 | L2 证据采集规则 |
+| 68 | `electron/proactive.ts` | 承诺抽取节流 5 分钟/聊天；回访最长 8 小时；待回访历史保留 3 条；心跳 60s；MCP 连接超时 15s/调用超时 60s/服务器上限 10 个/工具循环 3 轮 | ⚠️ 保留 | 防失控与防 LLM 频繁调用 |
+| 69 | `electron/main.ts` `handleProactive` | 新增可选 `extraInstruction` 参数（定向回访语境）；不传时行为与旧版完全一致 | ⚠️ 保留 | 向后兼容扩展，经典机制不受影响 |
+| 70 | `src/types.ts` `DEFAULT_SETTINGS` | `proactiveEngine: 'legacy'`（新引擎默认关闭，用户手动切换） | ⚠️ 保留 | 用户要求：老机制仍可用、默认不动 |
+
+## 十六、v2.3.34 新增（伪流式输出 + TTS 语速/音调 + 提供商清单）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 71 | `src/types.ts` | `PSEUDO_SPEED_MIN=0.05` / `PSEUDO_SPEED_MAX=1` / `PSEUDO_SPEED_DEFAULT=0.8`（秒/字） | ⚠️ 保留 | 用户指定：动画速度（单字渐显时长）可调，最小 0.05s、最大 1s；v2.3.36 默认从 0.2 改为 0.8（触发间隔自动 = 0.8÷4 = 0.2s，与旧默认观感一致）；已集中在 types.ts 并对外导出 |
+| 71a | `src/types.ts` | `PSEUDO_QUEUE = 5`（动画队列字数） | ⚠️ 保留 | v2.3.36 新增：任意时刻动画队列中共 5 个字处于渐显动画中；相邻字触发间隔 = 动画时长 ÷ (PSEUDO_QUEUE-1)——第 5 字开始渐显时第 1 字恰好完成，首尾无缝。v2.3.35 的 `PSEUDO_ANIM_*` / `clampPseudoAnim` / `pseudoStreamAnimSpeed` 已随单滑条重构删除 |
+| 71b | `electron/main.ts` `doExtractMemories` | 记忆提炼 `max_tokens=1500`；单次入库上限 `.slice(0, 6)` 条 | ⚠️ 保留 | v2.3.36：`max_tokens` 从 600 上调（总结记忆提示词可配置后输出更长，600 会截断）；入库 6 条上限保持不变，与默认总结提示词「最多输出 6 条」对齐 |
+| 71c | `electron/floatingBall.ts` 光标在窗轮询 | `CURSOR_POLL_MS = 200`（毫秒） | ⚠️ 保留 | v2.3.36 新增：修复悬浮球动态光标移出不隐去——穿透 forward 模式下渲染端收不到窗口离场事件，主进程按此间隔轮询系统光标是否在窗口矩形内，离开时推送渲染端走隐藏链路（隐去延迟 ≈ 200ms 轮询 + 120ms 渲染端防抖 ≈ 0.3s） |
+| 71d | `src/components/NodeBanner.tsx` 横幅时序 | 弹入 `1000`ms → 停留 `3500`ms → 渐隐 `600`ms（相位切换点 1000/4500/5100ms） | ⚠️ 保留 | v2.3.37 新增：剧情节点横幅动画时序（用户指定「1s 弹入等待 3.5s 后渐隐」）；音效文件固定 `sounds/universfield-achievement-unlock-243762.mp3`（跟随音效总开关/音量） |
+| 71e | `electron/floatingBall.ts` / `electron/main.ts` 窗口置顶层级 | 悬浮球 `'screen-saver'` 层；小窗 `'floating'` 层 | ⚠️ 保留 | v2.3.37 新增：显式 z 序分层，保证悬浮球 > 小窗 > 其他软件窗口；覆盖创建与设置页动态切换全部路径 |
+| 71f | `electron/db.ts` `forkChatFromNode` 记忆截取口径 | 自动记忆：`sourceMsgIds` 全部 ∈ 节点前消息；手动/无关联：`created_at` ≤ 节点消息 timestamp | ⚠️ 保留 | v2.3.37 新增：「从剧情节点开始」的记忆分叉口径；已知边界：跨节点前后的长间隔自动提炼可能被误判（可手动在记忆面板补删） |
+| 72 | `src/utils/pseudoStream.ts` | 每字间隔下限 `Math.max(20, ...)` ms | ⚠️ 保留 | 浏览器计时器兜底，防止极端小值把计时器压爆；非业务可调项 |
+| 73 | `src/utils/pseudoStream.ts` | `PENDING_MAX = 500`（待渐显标记集合上限） | ⚠️ 保留 | 防内存泄漏的安全上限：超过即整体清空（极端情况才会触发） |
+| 74 | `src/types.ts` | `TTS_SPEED_MIN=0.5` / `TTS_SPEED_MAX=2` / `TTS_SPEED_DEFAULT=1` | ⚠️ 保留 | 语速可调范围（1=原速）；界面滑条范围 |
+| 75 | `src/types.ts` | `TTS_PITCH_MIN=-12` / `TTS_PITCH_MAX=12` / `TTS_PITCH_DEFAULT=0` | ⚠️ 保留 | 音调偏移范围（近似半音，0=不变） |
+| 76 | `electron/ai.ts` `normSpeed` / `normPitch` | 归一化钳制区间 `0.25~4` / `-12~12` | ⚠️ 保留 | 归一化兜底（覆盖各家参数范围），非法值回退 1 / 0 |
+| 77 | `electron/ai.ts` `ttsMiniMax` | `voice_setting.speed` 钳制 `0.5~2.0`；`pitch` 钳制 `-12~12` | ⚠️ 保留 | MiniMax 官方参数范围 |
+| 78 | `electron/ai.ts` `ttsByteDance` | `speed_ratio` 钳制 `0.2~3.0`；`pitch_ratio` 钳制 `0.1~3.0`（半音→频率比 `2^(n/12)`） | ⚠️ 保留 | 火山引擎官方参数范围 |
+| 79 | `electron/ai.ts` `ttsByteDanceV3` | `speech_rate` 映射 `Math.round((speed-1)*100)` 后钳制 `[-50,100]` | ⚠️ 保留 | 豆包 2.0 官方标度：0=原速、100=2.0 倍、-50=0.5 倍 |
+| 80 | `electron/ai.ts` `ttsAzure` | SSML `rate` 用百分比（`(speed-1)*100`，取整）、`pitch` 用半音（`±Nst`） | ⚠️ 保留 | Azure prosody 官方语法 |
+| 81 | `electron/ai.ts` `ttsTencent` | `Speed` 分段线性映射后钳制 `[-2,6]`（≤1.5 与 >1.5 两段） | ⚠️ 保留 | 腾讯官方标度：0=原速、1=1.2 倍、2=1.5 倍、6=2.5 倍 |
+| 82 | `electron/ai.ts` `ttsBaidu` | `spd = speed*5` 钳制 `0~15`；`pit = 5 + pitch*5/12` 钳制 `0~15` | ⚠️ 保留 | 百度官方标度：5=正常语速/音调，取值 0~15 |
+| 83 | `electron/ai.ts` `ttsElevenLabs` | `voice_settings.speed` 钳制 `0.7~1.2` | ⚠️ 保留 | ElevenLabs 官方有效范围（超出会被钳制，已在 UI 清单注明） |
+| 84 | `electron/ai.ts` `ttsFishAudio` | `prosody.speed` 钳制 `0.5~2.0` | ⚠️ 保留 | Fish Audio 官方范围 |
+| 85 | `electron/ai.ts` `ttsCartesia` | `generation_config.speed` 钳制 `0.6~1.5` | ⚠️ 保留 | Cartesia 官方范围 |
+| 86 | `electron/ai.ts` `ttsByteDanceV3` | 旧版凭据兼容头 `X-Api-App-Key: aGjiRDfUWi` | ⚠️ 保留 | 火山引擎旧版控制台公开固定 App 标识（非用户密钥），仅在使用 `AppID:AccessToken` 旧写法时附带 |
+| 87 | `electron/main.ts` `ttsCacheKey` | 键新增 `speed` / `pitch` 段，默认 `1` / `0` | ✅ 已纳入 | 避免「调了语速却命中旧缓存」；旧缓存因键变化自然失效（会重新合成一次） |
+| 88 | `electron/ai.ts` `ttsTencent` | 国际站默认地域 `ap-singapore`；指定地域域名 `tts.<region>.…` 取域名第 2 段 | ⚠️ 保留 | 仅显式识别出地域时才写 `X-TC-Region`（并参与签名），默认国内站不带该头 |
+| 89 | `electron/main.ts` `audio:tts` | 语速/音调取值优先级：角色级 `rvCfg.speed` → 全局 `v.ttsSpeed` → `1`；音调同理默认 `0` | ✅ 已落地 | 角色留空即回退全局；两者都未设时用原速/原调 |
+| 90 | `src/components/MiniChat.tsx` / `ChatWindow.tsx` | 流式末字闪烁判定阈值 `340ms`（沿用 v2.3.19 既有值） | ⚠️ 保留 | 非本次新增，仅在伪流式改造中确认未受影响 |
+| 91 | `electron/main.ts` `waitNote` | 固定文案「（已按限速等待 N 秒）」+ 触发阈值 `1000`ms（等待≥1秒才提示） | ⚠️ 保留 | v2.3.40 探测/测试连接接入 QPS 限速后的结果提示；主进程消息约定简体中文 |
+| 92 | `electron/main.ts` `draftRateKey` | 未保存草稿限流键前缀 `__draft__:`（键=Base URL+模型名） | ⚠️ 保留 | v2.3.40：纯草稿探测/测试的限流键合成规则，不与真实模型 id 冲突 |
+| 93 | `src/components/ChatModelPicker.tsx` | 选择器弹层宽 `300`px / 最大高 `340`px、列表最大高 `220`px、结果下拉最大高 `150`px、搜索结果最多 `8` 条、命中闪动 `3200`ms | ⚠️ 保留 | v2.3.41 新增：主窗/小窗共用的聊天模型选择器尺寸与搜索口径（闪动时长沿用设置页模型搜索同款 `.model-flash`） |
+| 94 | `electron/db.ts` `rollbackMessages` | 回滚记忆/朋友圈清理以「被删消息最早时间戳」为锚点（`>= sinceTs` 即删）；时间戳全无效时跳过（仅删消息关联记忆） | ⚠️ 保留 | v2.3.41 新增：无消息 ID 关联的纯手写记忆按创建时间判定；朋友圈不论点赞/收藏一并删除 |
+| 95 | `src/styles/index.css` `popupLinearIn` | 弹层动画时长 `0.16s` + 位移 `-6px`（linear 线性） | ⚠️ 保留 | v2.3.44：模型选择器与右键菜单统一线性弹出；受「动效开关」（`.anim-off` 全局禁用动画）控制 |
+| 96 | `electron/ai.ts` `geminiEndpoint` | Gemini 原生端点默认 `https://generativelanguage.googleapis.com/v1beta`；拼接 `:generateContent` / `:streamGenerateContent?alt=sse` | ⚠️ 保留 | v2.3.44：Gemini 原生接口适配（x-goog-api-key 鉴权）；能力探针仅探测连通性与流式，其余返回「未判定」 |
+| 97 | `src/types.ts` `DEFAULT_SETTINGS` | `modelTagMode: 'api'`（默认显示 API 配置名）、`voice.ttsEnabled: true`（默认开启全局 TTS） | ⚠️ 保留 | v2.3.44：模型标签显示模式与全局 TTS 总开关的默认值 |
+| 98 | `electron/updater.ts` | 更新检查：启动延迟 `8` 秒、间隔 `6` 小时、请求超时 `20` 秒、下载进度广播节流 `200`ms；仓库固定 `qufang888/Nianyu-Chat`；校验用 `.sha256` 资产 URL 模板 `https://github.com/qufang888/Nianyu-Chat/releases/download/v<ver>/<name>.sha256`（复用 `REQUEST_TIMEOUT_MS=20s`） | ⚠️ 保留 | v2.3.45 新增、v2.3.50 增强：自动检查更新与下载 + 下载后完整性校验（大小 + SHA-256 比对发布页 `.sha256`，不符则删文件报错不交差）；间隔/延迟/URL 模板改动需同步告知用户。检查走匿名 GitHub API（60 次/小时额度，6 小时一次足够），403 时提示「API 请求受限」 |
+| 99 | `src/types.ts` `DEFAULT_SETTINGS` | `autoCheckUpdate: true`（启动自动检查）、`autoDownloadUpdate: false`（不自动下载） | ⚠️ 保留 | v2.3.45：更新相关默认值；忽略提醒的版本存 `updateDismissedVersion` |
+| 100 | `src/components/QueueDock.tsx` | 贴边把手 `22×56px`、`right:0`、左侧圆角 `12px`；拖动范围 clamp `[8, innerHeight-64]`；面板 top clamp = `max(8, min(把手Y, innerHeight − 面板实测高度 − 12))`（ResizeObserver 实测面板高度，防溢出视口底部）；位移 `>4px` 判定为拖动（否则视为点击展开/收起）；无队列时图标 `opacity:0.35` | ⚠️ 保留 | v2.3.46：贴边排队图标仅能沿右缘上下拖动；位置存 `settings.queueDockY` |
+| 101 | `src/components/QueueDock.tsx` / `src/styles/index.css` | 面板宽 `340px`、`maxHeight:60vh`、弹出动画 `0.18s linear`（transform+opacity）；拖动中 `cursor:ns-resize`；**鼠标离开面板（或把手）`1500`ms 后自动缩回**（`onMouseLeave` 调度 `setTimeout` 1500ms → `setExpanded(false)`、`onMouseEnter` 立即清除计时、拖动中 `dragging` 守卫不自动收） | ⚠️ 保留 | v2.3.46：线性弹出为用户点名需求；QueueDock 用 portal 挂 body（不在 `.anim-off` 子树内），动画启用与否按 `enableAnimations` 内联判定。v3.0.1-beta.8：补「离开 1.5s 自动收回」（用户明确要求），复用既有 `.queue-dock-panel`/`.expanded` CSS 过渡，受「动效总开关 / queue 分组」控制 |
+| 102 | `electron/queueManager.ts` | ETA 估算公式：队头 = `headDeadline-now`（未在飞时按 `rateWaitMsKey` 现算），第 k 项 = 队头 ETA + k×`round(60000/qps)` | ⚠️ 保留 | v2.3.46：估算值仅供面板展示；真实放行以 `rateWaitMsKey` 计算为准 |
+| 103 | `electron/main.ts` / `electron/proactive.ts` 各调用点第三参 label | 队列来源标签（硬编码简体中文，与主进程消息惯例一致）：心情判断 / 关系判定 / 朋友圈生成 / 场景图判定 / 右键翻译 / 聊天回复 / 群聊回复 / 群聊选人 / 群聊续写 / 主动消息 / 随机事件 / 记忆提炼 / 角色卡补全 / 对比测试 / 对比评分 / 待办回访抽取 / 测试连接 / 能力探测 / 草稿能力探测 / 一键检测全部 | ⚠️ 保留 | v2.3.46：`enqueueAndWait(key, qps, label)`，标签在排队面板中展示请求来源；v2.3.47 补齐 NHPP 待办回访抽取（`electron/proactive.ts`） |
+| 104 | `electron/main.ts` `backupFileName` | 备份文件名格式 `NianyuBackup_v{version}_{YYYYMMDD}_{HHMMSS}_{ms}{rand}.zip`（v2.3.33 本地时间命名基础上加版本号段） | ⚠️ 保留 | v2.3.48：文件名含创建时软件版本号，一眼识别备份创建版本；防覆盖 `uniquifyBackupDest` 追加 `_1/_2` 序号逻辑不受影响 |
+| 105 | `electron/backup.ts` | 备份包根目录版本清单 `_backup_meta.json`，字段 `appVersion` / `createdAt`（ISO 字符串）；恢复时自动剔除（zip 根与 `data/` 两个可能位置都删）；`peekBackupVersion` 兼容清单位于 `data/` 子目录的布局，任何异常返回 `null` | ⚠️ 保留 | v2.3.48：用于渲染层高版本备份恢复警告；旧备份无清单不警告 |
+| 106 | `src/types.ts` `AppSettings` | `updatePopupShownVersion`（已弹过更新提醒弹窗的版本号）、`disableUpdateReminder`（永久关闭更新提醒） | ⚠️ 保留 | v2.3.48：更新弹窗每版本只弹一次（任一按钮关闭即写入）；关闭提醒后不弹窗、聊天界面不显示更新提示条，设置页手动检查不受影响 |
+| 107 | `electron/updater.ts` / `src/utils/versionCompare.ts` | 版本比较 `compareVersions`：忽略 v 前缀与 -beta/+build 等后缀，按数字段逐段比较、缺段补零 | ⚠️ 保留 | v2.3.48：渲染层新增纯函数副本（不跨端 import electron 模块），与主进程 updater 副本语义一致 |
+| 108 | `electron/main.ts` `generateAIResponses` / `handleStream` | 识图路由 QPS 队列标签 `识图回复`（硬编码简体中文，与 #103 惯例一致） | ⚠️ 保留 | v2.3.51：带图消息路由到识图模型时，`enqueueAndWait(cfg.id, cfg.qps, '识图回复')`；未路由仍用 聊天回复/群聊回复 |
+| 109 | `electron/main.ts` `import:dropFiles` | 快速导入扩展名白名单 `json/txt/md/yaml/yml/card/chara/text/lorebook`（+PNG 按文件头识别）；单次拖放最多处理 `20` 个文件 | ⚠️ 保留 | v2.3.51：白名单先行过滤防止二进制被当文本误建规则；上限防一次性拖入大量文件卡主进程 |
+| 110 | `src/components/ChatWindow.tsx` / `MiniChat.tsx` `IMAGE_FILE_EXT_RE` | 拖拽添加接受的图片扩展名 `png/jpg/jpeg/gif/webp/bmp`（与主进程 `dialog:pickImage` 过滤器一致） | ⚠️ 保留 | v2.3.51：拖入输入区仅接受图片；其他类型 toast 提示后忽略 |
+| 111 | `src/components/Settings.tsx` 识图徽标 | 「识图」徽标用主题变量描边样式（`--color-primary` 边框+文字），不引入新硬编码色值 | ⚠️ 保留 | v2.3.51：遵循 14 主题变量规范，徽标与「默认」实心徽标视觉区分 |
+| 112 | `electron/floatingBall.ts` / `src/floating-ball.ts` | 悬浮球双窗口架构：**球窗 68×68 恒定**（球 DOM 60×60 内边距 4，角标溢出 4px 恰在窗内，除拖拽外永不 setBounds）；**面板窗 320×460 独立定位**（面板窗内边距 14，面板 DOM 284 宽 / max-height 432），收起即 `hide()`（隐藏窗零鼠标命中）；`coordVer` 坐标语义版本（<2 时旧配置 +14 一次性迁移：旧窗内球偏移 18 − 新窗偏移 4） | ⚠️ 保留 | v2.3.54 重构：单窗方案（88×88 收缩 + switching 瞬隐）无法同时满足「球纹丝不动」与「面板任意方向动画」，拆为球窗/面板窗两独立 BrowserWindow（面板窗 focusable:false 不抢焦点），悬停/展开/换向/收起全程球窗零变化；收起后对面板区域相邻窗口的干扰彻底归零 |
+| 113 | `electron/floatingBall.ts` / `src/floating-ball.ts` | 面板窗方向定位：`x = ballX + (right?62:-304)`、`y = ballY + (down?62:-454)`（面板与球隙 12px，面板窗内边距 14）；`calcPanelDir` 四向可行性（rightOk=ballX+382≤wa.right / leftOk=ballX-304≥wa.x / downOk=ballY+522≤wa.bottom / upOk=ballY-454≥wa.y）；`DRAG_CLAMP=72`（球缘 ballX+64 距屏幕边 8px）；拖动换向两阶段 `200`ms；右键菜单 clamp `6/160/120`；面板动画缓动强制 `linear` | ⚠️ 保留 | v2.3.52 引入方向自适应、v2.3.54 改双窗定位公式：球在屏幕左侧面板向右弹、右侧向左弹（垂直同理），展开前/拖动中四向边界检测，保证面板完整可见；换向 = 面板窗重新定位 + linear 重弹，球窗全程不动 |
+| 114 | `electron/floatingBall.ts` | 双窗 hover 状态机（主进程权威）：`hoverBall`/`hoverPanel` 电平 + 球 mouseenter 边沿展开（expandOnly 防轮询回弹）+ `scheduleCollapse` 160ms 防抖 + cursorPoll 双窗矩形维护电平兜底；`undoCollapse()` 撤销收起（collapseTimer2 存续期 hover 回归/右键菜单即撤销隐藏并重播弹出）；拖拽期间 `if (dragTimer) return` 禁止收起决策 | ⚠️ 保留 | v2.3.54：v2.3.53 的 switching 瞬隐机制已随双窗架构删除（球窗恒定后不再需要）；跨窗 hover 协调、点击球后轮询防回弹、收起动画期右键均由本状态机覆盖 |
+| 115 | `electron/floatingBall.ts` / `electron/preload.ts` / `src/floating-ball.ts` | 拖拽 mouseup 丢失自愈：光标连续 `DRAG_LOST_TICKS=30` 个 tick（≈480ms@16ms）在球窗矩形外 → `finishDrag()` 收尾 + 推 `ball:drag-force-end`（渲染端复位 dragging/解绑 mouseup/恢复穿透）；正常拖拽窗口每 tick 贴合光标、光标恒在窗内，贴边钳制出窗深度 ≤8px | ⚠️ 保留 | v2.3.54：根治拖拽贴边释放丢 mouseup 导致球永久吸附光标的隐患（承袭旧单窗设计的存量问题）；配套拖拽期间 cursorPoll 跳过球窗离窗推送、收起决策守卫 |
+| 116 | `electron/floatingBall.ts` / `electron/preload.ts` / `src/floating-ball.ts` | 右键菜单独立窗：`MENU_W=180`/`MENU_H=140`、`MENU_GAP=8`（菜单与球/面板间距）、`MENU_OFF_TICKS=2`（光标离开菜单/球/面板窗 400ms 双采样自动关闭）、窗内菜单位置 (10,10)、缩入余量 `180`ms（160ms 动画+20ms）、动画 `0.16s linear` + scale .92→1；`calcMenuRect` 候选序 = 面板水平反侧 → 垂直反侧 → 面板不可见默认序（右→左→下→上）→ 兜底贴底 | ⚠️ 保留 | v2.3.55：右键菜单从面板窗内迁出为独立 180×140 菜单窗（focusable:false 不抢焦点），与面板异侧定位永不重叠；linear 弹出/缩入动画；菜单显示期间光标在菜单上不误收面板；面板条目「取消置顶」菜单顺带获得 linear 弹出动画 |
+| 117 | `electron/floatingBall.ts` / `src/floating-ball.ts` / `src/notify.ts` | ①菜单悬停防误收三重防护：cursorPoll 悬停菜单窗 → `cancelCollapseTimer()`（取消排队收起防抖）；`menu:ignore(false)`（menu mousemove 100ms 节流上报）即时取消；收起防抖到期回调补 `menuVisible` 复查。②动效开关全局覆盖：悬浮球三窗 setupTheme 同步 `enableAnimations`（根元素挂/卸 `.anim-off`）+ baseCSS/notify 模板增补 `.anim-off` 全局禁用规则（与 index.css:1756 同语义）；notify 每次显示读当前设置 | ⚠️ 保留 | v2.3.56：修复光标悬停右键菜单被 160ms 收起防抖到期连带误收的问题（三重防护）；动效开关从「只控主界面/小窗」扩展到悬浮球三窗与桌面通知窗（settings:changed 广播实时生效）；聊天列表卡片右键菜单补 popupLinearIn 动画 |
+| 118 | `electron/updater.ts` / `src/types.ts` | 应用内更新下载通道重构：安装包与 .sha256 校验文件改走 `electron.net.request`（Chromium 网络栈，默认系统代理——与浏览器官网下载同通道）；`DOWNLOAD_IDLE_TIMEOUT_MS=30s` 空闲超时（data 重置自管计时器）；`SHA256_RETRY_MAX=2`（哈希不匹配自动重试 1 次）；`SHA256_ASSET_MIN_VERSION='2.3.51'`（.sha256 必选化版本阈值：≥ 阈值时校验文件缺失/失败一律中止，< 阈值回退大小校验）；UpdateStatus 增 `sumAssetUrl`/`sumAssetSize` 可选字段（release assets 透传，与安装包同源同通道） | ⚠️ 保留 | v2.3.58：修复软件内下载安装包损坏而官网正常的问题（根因：旧 Node fetch 不走系统代理 + .sha256 下载失败静默跳过哈希校验）；下载完成等 fd 释放再 rename（Windows EBUSY 防护）、abort 后残留计时器清理、下载入口并发锁 |
+| 119 | `electron/floatingBall.ts` / `src/floating-ball.ts` / `src/styles/index.css` | ①calcMenuRect clamp 化：所有候选 x/y 先 clamp 进 workArea（±4 边距）——反侧出界拉回球旁屏内边缘，「跑很远」结构性不可能；「不与面板重叠」降为优先项，全部重叠取 firstClamped（菜单窗 Z 序在面板之上）；兜底改球正下方同 clamp。②面板/菜单互斥：模块级 `cursorInMenu` 电平（cursorPoll 沿触发 + menu:ignore 即时维护 + destroy 复位）——光标进菜单 `if (panelVisible) doCollapse()`（连带收菜单被拦截）、光标进面板 `requestMenuHide()`、doCollapse 连带收菜单条件 `menuVisible && !cursorInMenu`。③条目右键菜单缩入动画：closeCtxMenu 从瞬失改为 remove('show') linear 缩入 160ms + 180ms 后移除 DOM（受 .anim-off 总控）。④index.css 补 3 处浮层动画：.mention-pop/.more-dropdown/.sel-popup 各加 `popupLinearIn 0.16s linear` | ⚠️ 保留 | v2.3.59：修复菜单超出屏幕边缘时跑到屏幕底缘「非常远」的问题；实现面板/菜单互斥交互（光标在任一上另一个自动缩回）；条目菜单缩回补动画；全量浮层动画排查补齐 3 处缺失 |
+| 120 | `src/types.ts` `API_PENALTY_MIN` / `API_PENALTY_MAX` / `API_PENALTY_STEP` | 词频惩罚 / 存在惩罚的滑块范围 `-2 ~ 2`、步长 `0.1` | ⚠️ 保留 | v2.3.61：取 OpenAI 官方标准范围；主进程与渲染层共用同一组常量，避免 UI 与实际发送的取值范围不一致 |
+| 121 | `src/components/ModelEditor.tsx` 高级设置折叠区 | 折叠区默认收起（`advOpen` 初值 `false`）；Headers textarea `rows=3`、Body textarea `rows=5`；「None」按钮文案 `model.apiParamNone` | ⚠️ 保留 | v2.3.61：默认收起以免拉长模型编辑器；行数仅影响视觉，不影响取值 |
+| 122 | `src/types.ts` `parseCustomHeaders` | 自定义请求头解析规则：按 `\r\n\|\r\|\n` 拆行；跳过空行与不含冒号的行；**只按第一个冒号切分**（故 value 可含冒号，如 URL）；key 大小写不敏感去重（按小写归一化判重，后出现者覆盖先出现者，连同其大小写写法一并覆盖——实测发现 JS 对象字面量赋值天然区分大小写，不做归一化会导致 X-A 与 x-a 同时保留）；解析不出任何合法行时返回空对象（不抛错） | ⚠️ 保留 | v2.3.61：**主进程与渲染进程共用同一实现**——渲染层用它做输入实时校验、主进程用它实际注入请求头，规则一旦分叉就会出现「界面显示合法但实际被丢弃」。改动此规则会同时影响保存校验与请求行为 |
+| 123 | `electron/ai.ts` `applySamplingParams` / `applyCustomHeaders` | 采样参数「未设置」判定一律用 `=== undefined`（**不可用真值判断**，因 0 是有效值）；`applyCustomHeaders` 允许覆盖任何请求头（含 `Authorization` / `x-api-key` / `x-goog-api-key`），即合并进请求头对象而非替换整个对象 | ⚠️ 保留 | v2.3.61：API 级参数优先级为「全局设置 < API 级设置 < 自定义 Body」；Body 侧受保护字段仍为 `messages` / `model` / `stream`（沿用既有 `applyCustomParams`）。**探针/测试请求（`postChatRaw` / `probeStream` / `listModels` / `fetchModelContextWindow`）刻意不接入**——探针须探测模型真实能力，注入用户自定义参数会污染判定 |
+| 124 | `src/components/ModelEditor.tsx` `.api-params-panel` / `src/styles/index.css` glass 加深名单 | 高级设置折叠区背景 `var(--color-panel-alt)`；**说明文字用 `--color-text`（不用 `--color-text-secondary`）**；`.api-params-panel` 已加入 `[data-theme='glass']` 浮层加深名单（`rgba(18,16,38,0.88)`） | ⚠️ 保留 | v2.3.61：实测 `--color-text-secondary` 落在 `--color-panel-alt` 上时wechat 3.31 / vibrant 3.38 / frost 4.28 / sand 3.67 均<4.5:1，glass 因半透明白底叠加仅 1.00:1（白字叠白底，实际不可读）。改用 `--color-text` 后 **14 主题实测 10.75:1 ~ 17.05:1 全部达标**；glass 靠加深名单兜底。⚠️ 后续任何新增浮层若要用 `--color-text-secondary` 做正文，须重新核对 14 主题 |
+| 125 | `electron/main.ts` `effectiveModel`（全局回退白名单） | 仅对 `temperature` / `topP` / `topK` 三项做 `cfg.x ?? g.x` 回退；`frequencyPenalty` / `presencePenalty` / `customHeaders` 等**不在白名单**，原样透传 | ⚠️ 保留 | v2.3.61：`frequency_penalty` / `presence_penalty` 在全局模型参数里**没有对应项**，故无全局回退——None 后该字段完全不发送，交服务端默认值。⚠️ 若日后给全局模型参数新增这两项，必须同步在此处加入回退，否则高级设置里「跟随全局」提示会显示错误值（UI 用 `g.temperature ?? 1` / `g.topP ?? 0.95` 兜底，与此处回退逻辑强耦合，改一处必须改两处） |
+| 126 | `electron/main.ts` `showNotifyCard(item)` + `anyNotifyWindowVisible()` | 后台卡片与 `notification` 提示音的唯一门控：`mainWindow` / `miniWindow` 任一 `isVisible() && !isMinimized()` 即直接 return，不弹卡片、不播提示音；仅**双窗均隐藏或最小化（软件在后台运行）**时投递 `action:'show'` 卡片，由 `src/notify.ts` 的 `show()` 播放 `notification` | ✅ 已删除 | v3.0.40：删除 `force` 参数、`pendingNotifySound` / `flushNotifySound()` / `ready-to-show` 补发与 `action:'sound'`（v3.0.1「窗口可见只放提示音」及 v2.3.63 主动消息 force 豁免一并移除），正常聊天零消息提示音；静默模式 `silent` 与 `1500ms` 同签名防抖去重约束仍保留 |
+| 127 | `electron/queueManager.ts` 队列来源标签（v2.3.63 新增 3 条） | `续写` / `重写` / `AI代写回复`（硬编码简体中文，与既有 20 条标签惯例一致） | ⚠️ 保留 | v2.3.63：`chats:aiAction` 三个动作各接`enqueueAndWait(cfg.id, cfg.qps,标签)`，标签在排队面板展示请求来源 |
+| 128 | `src/components/ChatWindow.tsx` 折叠摘要 | 摘要 = `(用户消息加「我: 」前缀 + 正文)` → 空白折叠为单空格 → 首尾 trim → **超过 60 字截断加「…」**；折叠态点单条走完整气泡渲染（`collapsed ? expandedIds.has(id) : !expandedIds.has(id)`） | ⚠️ 保留 | v2.3.63：折叠视图只显示一行字。60 为纯展示阈值，改动只影响视觉密度不影响数据。**摘要条样式用 `--color-text` + `--color-panel-alt`**（14 主题实测 10.75~17.05:1 全达标；`--color-text-secondary` 在此组合下 5 个主题不达 4.5:1） |
+| 129 | `src/components/ChatWindow.tsx` 三图标显示条件 | 仅 `m.id === lastMsgId`（**最后一条消息是 AI 消息**）时显示；`allMessages.length > 6` 才显示折叠快捷按钮条 | ⚠️ 保留 | v2.3.63：用户要求「图标默认都在最后一条消息的下方，前面的消息下面不会有」。6 为快捷按钮条的显示阈值，纯视觉 |
+| 130 | `src/components/ChatWindow.tsx` / `src/components/MiniChat.tsx` `.msg-action-bar` | 气泡下方操作栏渐显：初始 `opacity:0` + `translateY(3px)` + `pointer-events:none`；加`.is-in` 后 `opacity:1` + `translateY(0)` + `pointer-events:auto`；过渡 **`0.22s linear`**。挂载后经 `requestAnimationFrame` 才加类（不下一帧则初始态从未被绘制，transition 不会播放） | ⚠️ 保留 | v2.3.64：语音 + 三图标统一移到气泡下方并只在「回复全部生成完毕」后渐显。**下一帧加类是必需的**（同v2.3.60 右键菜单瞬现问题）；`pointer-events:none` 保证渐显完成前不可点。**受 `.anim-off` 全局动效开关禁用**，关动效时最终态立即生效不会卡透明 |
+| 131 | 两端 `streamed` 判定 | 主窗 `streamed = !typing && !streaming`；小窗 `streamed = !(streaming && !msg.content)`（小窗无 `typing` prop，靠 `msg.content` 是否为空判断占位期）。二者均表示「回复已全部生成完毕」 | ⚠️ 保留 | v2.3.64：操作栏的出现时机判据。**两端写法不同是因props 不同**（小窗 `MiniMessageRow` 无 `typing`），不是不一致；改动任一处须同步另一处，否则会出现「主窗显示了但小窗还没」或反之 |
+| 132 | `src/styles/index.css` `.msg-action-divider` | 分组隔断竖线：宽 `1px`、高 `14px`、左右margin `4px`；用色 **`--color-text-secondary`**（**不是** `--color-border`）；毛玻璃主题单列覆盖为 `rgba(18,16,38,0.55)` | ⚠️ 保留 | v2.3.65：分隔「语音组🔊⟳」与「AI 操作组 ✍⟲💬」——顺时针 ⟳（语音重播）与逆时针 ⟲（AI 重写）方向相反极易混淆，必须视觉分组。⚠️ **`--color-border` 不可用于此**：它是按边框设计的淡色，实测仅 1.20~1.50:1（glass 1.00:1）当隔断线等于看不见；改 secondary 后 13/14 主题 3.54~6.59:1，glass 靠单列深色达 18.62:1。装饰线条判据为非文本 **≥3:1（WCAG 1.4.11）**，非正文 4.5:1 |
+| 133 | `src/styles/index.css` `.msg-row` / `.msg-action-bar` | `.msg-row` 加 **`flex-wrap: wrap`**；`.msg-action-bar` 用 **`flex: 0 0 100%`**（独占第二行）+ `max-width:100%`（绕开 `.msg-row` 的 `max-width:78%`）；`.msg-row.user` 的操作栏 `justify-content: flex-end` | ⚠️ 保留 | v2.3.66：操作栏必须**独占一行**才能位于气泡下方。`.msg-row` 是 flex 容器（头像 + 气泡容器），操作栏若作为第三个子项会被压成窄列竖排（v2.3.64/65 的实际缺陷，用户截图确认）。**纯 CSS 方案的好处：DOM 不动 → 主窗与小窗共用同一套样式自动同时生效。** ⚠️ 改 `.msg-row` 的 flex 属性前先确认是否影响其他子项布局 |
+| 134 | `src/styles/index.css` `.msg-action-bar` | 操作栏动画（v2.3.77 改为缩放式）：初始 `transform: scale(0.4) translateY(6px)`、**不用 opacity**（避免半透明残影）；`.is-in` → `scale(1) translateY(0)`；过渡 `transform 0.18s cubic-bezier(0.34,1.3,0.64,1)`（回弹）；`transform-origin: left center`，用户消息（row-reverse）为 `right center` | ⚠️ 保留 | v2.3.77：用户明确要求「缩回/弹出」而非渐显渐隐。占位始终渲染（只改transform），故图标出现/收起**不引起气泡高度跳动**。缩放原点必须分左右，否则用户消息的弹出方向会反。**动效开关 `.anim-off` 会禁用 transition → 立即跳到终态，不会"弹一下"** |
+| 135 | 内联动画动效判定（跨 5 文件共 9 处） | `.anim-off *` 的 `!important` **只作用于类选择器**，内联 `style` 优先级更高会逃逸总控 → 全部改为内联判定：`transition: animOn ? '<原值>' : 'none'`。涉及 `CustomTitleBar`(2) / `CustomScrollArea`(1) / `Settings`(1) / `StatsView`(2) / `VideoBubble`(1)，`QueueDock`(2) 早有内联 `anim` 判定 | ⚠️ 保留 | v2.3.77：**新增任何内联 `transition`/`animation` 时必须同步加 `animOn` 判定**，否则动效开关对该处失效。判定来源：`useTheme().settings.enableAnimations !== false`（`Settings`/`StatsView`/`VideoBubble`）或读根元素 class + `MutationObserver`（`CustomScrollArea`，避免给其引入 ThemeContext 依赖）。审计脚本 `_tmp_trash/audit_inline_anim_v2377.cjs`。注意 `showToast(..., { animation: 'linear' })` 是组件配置参数走 CSS 类，**不算逃逸** |
+| 136 | `src/styles/index.css` `.msg-body` | 气泡容器（头像右侧那一列）的 `min-width: 0`。JSX 侧：`<div className="msg-body">`（小窗为 `<div className="msg-body" style={{maxWidth:'100%'}}>`） | ⚠️ 保留 | v2.3.78：**flex 子项默认 `min-width:auto`（=min-content）**，长消息（长段落/无空格长串）会把该列撑出 `.msg-row` 的 78% 上限 → 换行把气泡挤到头像下方、人物名称夹在中间。`min-width:0` 让该列可收缩，由气泡内部自行换行。⚠️ **新增 flex 子项容器时若里面有长文本，必须给 `min-width:0`**，这是 flex 布局最常见的塌陷原因 |
+| 137 | `src/components/ChatWindow.tsx` `ttsSynthRef` | TTS「正在合成」的消息 id（**ref，不是 state**——state 更新异步挡不住连点）。置位在 `await api.textToSpeech` 之前，清除点共4 处：合成返回后、失败 catch、朗读范围为空的提前 return、组件卸载 cleanup | ⚠️ 保留 | v2.3.78：修「连点朗读产生重复音频」。三重保护：① 同消息合成中直接 return；② 返回时 `ttsSynthRef.current !== msg.id` 则丢弃过期结果；③ 建新 Audio 前显式 pause 旧实例并 `removeAttribute('src')` + `load()`。**漏清任一路径都会导致按钮永久失效** |
+| 138 | `src/styles/index.css` `.msg-row` / `.msg-body` / `.bubble`（长气泡防塌陷三件套） | ① `.msg-row { flex-wrap: nowrap }`（**注意：v2.3.66 曾是 `wrap`**，为「操作栏独占第二行」而设；v2.3.78 起操作栏已移入 `.msg-meta`，`wrap` 反而导致长气泡被挤到头像下方）；② `.msg-body { min-width: 0; flex: 1 }`（**两者缺一不可**）；③ `.bubble { overflow-wrap: anywhere }`（`word-wrap: break-word` 对零断点超长串无效） | ⚠️ 保留 | v2.3.79：v2.3.78 只加了 `min-width:0` 而漏 `flex:1` 与 `nowrap`，用户实测「横向拉长就正常、窗口一窄就复现」—— 窗口越宽越不容易触发换行，正是 `wrap` 所致。**排查 flex 布局塌陷的标准三件套：`min-width:0` + `flex:1` + 父级 `nowrap`；超长无空格串再加 `overflow-wrap:anywhere`。** 修改 `.msg-row` 的 flex 属性前须确认没有子项依赖换行 |
+| 139 | `electron/main.ts` `messages:rollback` | 回滚时第 4 个参数固定传 `true`（`dm.rollbackMessages(chatType, chatId, fromMsgId, true)`）→ **连带删除该时间点之后的剧情节点** | ⚠️ 保留 | v2.3.79：按用户要求，回滚与「修改重发」行为对齐（此前只有 `rollbackForEdit` 传 true，普通回滚不删剧情节点，导致节点指向已消失的消息）。`rollbackMessages` 的 `withStoryNodes` 默认 `false` 保持 db 层向后兼容；`deleteStoryNodesSince` 对时间戳不可解析的节点**保守保留**（宁可漏删不误删） |
+| 140 | `electron/db.ts` `deleteStoryNodesByMsgIds` / `deleteStoryNodesSince` | 主路径 `deleteStoryNodesByMsgIds(chatType, chatId, msgIds)` 按 `msg_id` 精确删；兜底 `deleteStoryNodesSince` 保留 `t < sinceTs`（即删 `t >= sinceTs`，**边界那条必须删**）。`rollbackMessages` 中两路径串联且 **`msg_id` 路径不受 `fromTs > 0` 短路** | ⚠️ 保留 | v2.3.80：修「回滚后剧情节点残留」。① 节点 `timestamp` 是**创建时刻**（`addStoryNode` 的 `new Date()`）≠ 消息 timestamp，纯时间戳法不可靠，`msg_id` 才是确定关联；② **必须按 chat 过滤**——消息 id 是 `nextId()` 全局自增，不同聊天 id 空间不隔离，不过滤会误删他聊节点；③ 边界 `t === sinceTs`（消息自己那条）必须删，别写成 `<=`；④ `msg_id == null` 的脏数据保守保留。测试脚本 `_tmp_trash/verify_storynode_v2380.cjs`（15 断言） |
+| 141 | 剧情节点刷新链路 | 四层缺一不可：① db 按 `msg_id` 删 ② `messages:rollback`/`rollbackForEdit` 在 `deletedNodes > 0` 时 `broadcast('story:changed', {chatType, chatId, enabled})` ③ 两端 `onStoryChanged` 改`async` 并 `setStoryNodes(await api.listStoryNodes(...))` + `setEditingNodeId(null)` ④ 两端回滚路径（普通回滚 + 修改重发）也补重拉 | ⚠️ 保留 | v2.3.80：`onStoryChanged` 原本**只 `setStoryOn(data.enabled)` 不重拉列表** → 补发广播也救不了面板；`handleRollback` 只 `reload()`（消息）不碰 `storyNodes` → 节点列表仅在切换聊天时更新。**只修数据层会「数据删了面板还是旧的」，只修展示层会「面板少了重载后又冒出来」** |
+| 142 | `src/utils/dominantColor.ts` `extractDominantColor` | 主体色提取：向 **`32×32` canvas** 降采样 → `getImageData` 逐像素 → 按 **频次 × 饱和度** 加权评分取最高者；纯白/纯黑/无彩色/高透明像素判为无效 → 返回 `null`（**不触发染色**） | ⚠️ 保留 | v2.3.101：32×32 是「够用且快」的折中（取色要跟手，且只需「主要色」不需精确直方图）。返回 `null` 是**刻意的**：纯白/纯黑背景没有「主体色」可言，强行取色只会得到灰而无意义的主题色；也正因如此，「纯白/纯黑背景图」在对比度分析里属**不可达面**，无需为其调 ink |
+| 143 | `src/utils/dominantColor.ts` `deriveAccent` / `deriveInkForSurfaces` | ① `deriveAccent`：主体色 → 主题主色，**仅调整到「恰好达标」**，饱和度下限 `0.55`。② `deriveInkForSurfaces`（文字色求解）：候选 = accent 同色相同饱和度、明度按 **`0.01` 步长**扫 `l∈[0,1]`，并额外评估纯黑/纯白；**分级阈值：先 `min ≥5.0`，次 `≥4.5`，都不存在才最大化 `min`**；同档内按「明度最接近 accent」择优，差 `≤0.02` 时以次要承载面最小对比度决胜；退化分支取 `maxPrim` 容差 `0.05`、次级平局容差 `1e-9`；承载面为空兜底 `#ffffff`，accent 解析失败兜底蓝 `#3a8fd0`，渐变色标抽空兜底中灰 `#808080` | ⚠️ 保留 | v2.3.101：**`5.0` 是「余量」而非审美**——承载面由 `--color-panel` 合成**估算**得出，**未建模 `backdrop-filter: saturate(1.15)`**，实测存在偏差，故不可贴 4.5 及格线交付（曾出现 `dark/#7c6cf0 = 4.54` 的贴线值）。改用 5.0 档后全矩阵最小由 **4.50 → 5.07**，且色相保留（Δhue ≤**1.01°**）。⚠️ 改该阈值会同时影响全部主题的 ink，改前必须跑 `verify-dye-contrast.mjs` |
+| 144 | `scripts/verify-dye-contrast.mjs` | 闸门阈值（**9 条断言**）：G0/G0b 主题覆盖完整性（源码 `[data-theme=` 声明数 == 解析数，防静默漏解析；同时支持单/双引号选择器）；G1【产品线】非 `glass` ≥**4.5**（AA 硬线）；G1c【策略线】≥**4.99**（证明「≥5.0 取池」策略仍在）；G4【产品线】次要承载面 ≥**4.5**；`glass` 断言「等于穷举可达上界 ±`0.01`」；色相 **Δhue ≤2°**（**样本为空时判失败**，防空集真空通过）；穷举复核网格步长 **`8`**（32³）；样本 = **10 个 accent × 全部主题**（16 项 = 160 格） | ⚠️ 保留 | v2.3.101：**真 oracle**——利用 Node 原生 type-stripping **直接 import 真实源码**，而非另抄一份公式（影子实现会与被测代码一起跑偏，是无效 oracle）。可证伪性实测：`NY_DYE_DROP_HOVER=1` 使最小塌到 **4.237**（约 90 格跌破 4.8）、`NY_DYE_FORCE_BLACK=1` 亦失败——二者如期 `exit 1`，证明断言非空转、`--color-hover` 登记确实承重。⚠️ 新增主题会被**自动**纳入（脚本自动解析 `variables.css`） |
+| 145 | `src/utils/dominantColor.ts` `deriveInkForSurfaces`（glass 上限，**已披露**） | `glass` 主题 6 个承载面（`#808080`… 见 `variables.css`）下，**任何单一 ink 的可达上界仅 `3.64:1`**，低于 AA 4.5 | ⚠️ 保留（数学不可达，非缺陷） | v2.3.101：已穷举 32³ RGB 网格 + 精确黑白复核确认无更优解（纯黑反而只有 `2.58:1`）。根因是 `--color-panel = rgba(255,255,255,0.22)` 的白色叠加把深蓝紫渐变抬进中紫区间。**这是 glass 主题自身的既有性质**——其 `--color-text(#f4f4ff)` 压在同一最亮面仅 `3.33:1`，比本 ink 更差；本版染色反而把该位从 ~`1.3:1` 提升到 `3.64:1`。⚠️ 若要根治需重做 glass 的面板/底色（会改变该主题全部观感），属独立课题 |
+| 146 | `src/theme/variables.css` `@property --color-chat-scrim` | 把聊天磨砂遮罩令牌注册为 `<color>`，`initial-value: rgba(127, 127, 127, 0.7)`（中灰 70%，仅作「未求值」兜底） | ⚠️ 保留 | v2.3.101：**不注册则次要承载面维度静默失效**——`--color-chat-scrim` 默认值是 `color-mix(in srgb, var(--color-bg) 70%, transparent)`，未注册时 `getComputedStyle` 返回**未求值的 token 流**文本，`parseCssColorWithAlpha` 解析不了 → `computeSecondarySurfaces` 返回 undefined → 「以磨砂面为次要目标求解」对 12/15 主题**形同虚设**。注册后浏览器求出实际颜色，该维度才真正生效（实测：非 glass 次要承载面最小对比度 5.29:1 由「不可测」变为「可测且达标」）。安全性：仅 bg 为渐变的三套主题会引用 `var(--color-bg)`（color-mix 遇渐变为非法值），而 glass/vibrant/liquid 均已在各自主题块内显式覆盖为 rgba，故永不触发非法求值 |
+| 147 | `src/utils/flash.ts` `FLASH_MS` | 闪动高亮总时长固定 `5000`（ms）= **闪 5 次 × 每次 1 秒** | ⚠️ 保留 | v2.3.102：需求 4「统一闪 5 次、一次 1 秒」的落点。此前散落各处的 3200ms / 5000ms / 手写 timer 全部收敛到这一个常量；`scripts/verify-flash-unify.mjs` F3 断言**解析**两侧等式（`1s × 5 === 5000ms`），避免只比对字面量。改此处必须同步改 `index.css` 的 `flashPulse` 动画时长与次数 |
+| 148 | `src/styles/index.css` `.setting-flash, .model-flash` | `animation: flashPulse 1s linear 5`；`@keyframes flashPulse` 由 0.5→0.5 透明渐变 | ⚠️ 保留 | v2.3.102：`1s × 5` 与 `FLASH_MS` 必须成对（F3 双侧解析校验）。`linear` 是刻意的——闪动是提示而非装饰，缓动会使「同一次闪动」时长不可预期。选择器合并后 `.model-flash` 的圆角曾退化为字面量 `8px`，已改回 `var(--radius-sm, 8px)` |
+| 149 | `src/theme/variables.css` `--color-flash-bg` / `--color-flash-ring` | `--color-flash-bg: var(--color-primary)`；`--color-flash-ring: color-mix(in srgb, var(--color-primary) 40%, transparent)`（`:root` 各主题块统一派生，L124-131） | ⚠️ 保留 | v2.3.102：需求 4「闪动颜色跟随主题」。**缺陷背景**：旧值 `var(--color-primary-shadow, rgba(58,143,208,0.4))` 里 `--color-primary-shadow` **全仓库从未定义**，故恒落到字面量蓝——15 个主题闪动全是同一个蓝色。改用 `color-mix` 后随各主题 `--color-primary` 自动派生。**不需要 `@property` 注册**：该令牌只被纯 CSS 的 `box-shadow` 消费，不经 `getComputedStyle` 回读（与 `--color-chat-scrim` 情形不同） |
+| 150 | `src/utils/flash.ts` `flashElement` | `WeakMap` 去抖 + `clearTimeout` → 摘类 → `void el.offsetWidth` 强制重排 → 加类 → `setTimeout(FLASH_MS)` 摘类 | ⚠️ 保留 | v2.3.102：`void el.offsetWidth` 是**必要**的——不加则连续两次给同一元素加同一个类，浏览器不会重启动画（表现为「第二次点击没反应」）。`WeakMap` 保存上一次的 timer 句柄，保证去抖且不泄漏。**记忆面板**原先只 `classList.add` 而**没有移除计时器**，类名永久留在元素上，是真实 bug（本版修） |
+| 151 | `src/styles/index.css` `.advanced-body` / `.advanced-caret` | `grid-template-rows: 0fr → 1fr`，`transition: grid-template-rows calc(0.28s * var(--anim-speed)) linear`；caret `transition: transform calc(0.28s * var(--anim-speed)) linear` | ⚠️ 保留 | v2.3.102：用 `grid-template-rows: 0fr/1fr` 而非 `max-height`——`max-height` 需预设一个上限值，会在动画末期产生「已到顶但还在走」的停顿感；`0fr→1fr` 内容高度自适应且全程线性。**必须随 `--anim-speed` 缩放**（全局动效档位要求）。⚠️ `.advanced-caret` 不在 `.advanced-body` 内，父级的 `transition: none !important` **够不到它**，故必须**单独登记**进 `animControl.ts` 的 `panel` 分组，否则自定义档位下箭头动画关不掉（本版修） |
+| 152 | `src/styles/index.css` `.msg-avatar-col` / `.msg-time-above` | `flex: 0 0 44px`（头像列宽）；`.msg-time-above { width: 44px; white-space: nowrap; text-align: center }` | ⚠️ 保留 | v2.3.102：`44px` 是头像尺寸，时间列与之同宽以求视觉对齐；`white-space: nowrap` + `text-align: center` 下，**超宽文本会向两侧对称溢出**（不是只往一边撑），所以时间串必须**保证不超过 44px**。这正是本版把时间统一为 `HH:MM`（≈27.8px，与语言无关）的原因：原本地化「刚刚」在 de/es/fr/pt 四种语言里连**算术下界**都 >44px，任何字体都溢出 |
+| 153 | `src/components/ChatWindow.tsx` / `MiniChat.tsx` 时间串生成 | 固定 24 小时制 `HH:MM`（`getHours`/`getMinutes` 各 `padStart(2,'0')`），**不做任何本地化格式化**；仅「同一分钟内」抑制重复显示 | ⚠️ 保留 | v2.3.102：刻意**不用** `toLocaleTimeString`——各 locale 会输出「上午9:05」「9:05 AM」等变长形式，44px 列宽下必溢出。`scripts/verify-time-label-width.mjs` W2 断言时间串体内**无 `t(...)` / 无 `toLocaleString`**，W3 断言 `HH:MM` 在 `font-scale=1` 下 ≤44px 且 locale 无关。i18n 键 `msg.justNow` 仍保留全部 10 处（不删键以免键集合churn），只是不再进入该列 |
+| 154 | `electron/db.ts` `rollbackMessages` `keepAnchor` | `keepAnchor=true` 时过滤改为 `m.id > fromMsgId`（保留锚点那条用户消息本身），否则 `m.id >= fromMsgId` | ⚠️ 保留 | v2.3.102：「重发」的语义是**保留**你发的那条消息、只删它之后的 AI 回复，故必须传 `keepAnchor=true`。⚠️ 默认 `false` 保持向后兼容——普通回滚 / `rollbackForEdit` 的语义是「连同该条一起重来」，若误改为 `true` 会凭空多留一条消息。`scripts/verify-resend-interrupted.mjs` G2 逐处扫**调用点实参个数**（6 处：main.ts 4/4/5、ChatWindow 1、MiniChat 1、ipc 1），防止漏传/错位 |
+| 155 | `electron/main.ts` `messages:regenerateReply` 串流参数 | `handleStream({ ..., skipUserMessage: true, anchorUserMsgId })`；`userMsg = skipUserMessage ? (dm.getMessages(chatType, chatId).find(m => m.id === anchorUserMsgId) ?? addUserMessage(p)) : addUserMessage(p)` | ⚠️ 保留 | v2.3.102：`skipUserMessage` 防**重复插入**用户消息（重发时那条已在库中）。⚠️ 取回锚点必须走 `dm.getMessages(...).find(...)`——**`dm` 上不存在 `getMessage(msgId)` 单条方法**，误写会运行时崩。`??` 兜底 `addUserMessage` 是**刻意**的防御：锚点被并发删除时不至于整轮失败。删除消息 + 广播 `moments:changed`/`story:changed` 均**条件触发**（`deletedMoments/deletedNodes > 0` 才发），避免无谓刷新 |
+| 156 | `src/components/ChatWindow.tsx` `computeInterruptedAnchorId`（**有意偏离设计**） | 用 `tail.some((m) => m.sender_type !== 'user' && m.interrupted)` 判定该轮是否被打断，而非初版设计的「最后一条 AI 消息是否 interrupted」 | ⚠️ 保留（有意偏离） | v2.3.102：**同一轮里只要有一条 AI 消息被打断，就说明这一轮没走完**，即应允许重发——用 `.some()` 比「只看最后一条」更贴合「这一轮失败了」的语义。反例形态 `[用户, 已打断AI, 已完成AI]` 在串行流被 `abortStreamsForChat(chatId)` **整体中断**的前提下几乎不可能出现。该函数**导出**供 `MiniChat.tsx` 复用（单一真源，避免两窗逻辑分叉） |
+| 157 | `scripts/verify-chat-ui-contrast.mjs` 棘轮基线表 | 6 个主题的**既有**时间戳对比度下限：wechat `3.03` / glass `1.24` / dark `4.28` / vibrant `3.12` / frost `3.43` / liquid `1.26`；另含 15 主题按钮/折叠标题基线 | ⚠️ 保留（棘轮） | v2.3.102：时间戳 `--color-text-muted` 这 6 个主题**低于 AA 4.5**，但逐行比对 `HEAD` 版本确认属**既有性质**（本版只挪位置，用色与承载背景未变）→ 不强行改色，改为**棘轮**（C7a 要求每个主题都有基线，新增主题必须补；C7b 断言不劣于基线）。同时把 glass 的**数学上界**（按钮 `2.89` / 折叠标题 `3.33`）写成断言（C5/C6），主题变动即时报出 |
+| 158 | `scripts/verify-resend-interrupted.mjs` / `verify-flash-unify.mjs` 可证伪开关 | `NY_RESEND_NO_KEEP=1`、`NY_RESEND_NO_SKIP=1`、`NY_FLASH_UNIFY_BREAK=1` | ⚠️ 保留 | v2.3.102：每个新闸门都必须能**被注入的缺陷判红**，否则等于空转。实测：`NY_RESEND_NO_KEEP=1` → 26 通过/1 失败（exit 1）；`NY_RESEND_NO_SKIP=1` → 25/2（exit 1）；`NY_FLASH_UNIFY_BREAK=1` → 5/2（exit 1）。`verify-flash-unify.mjs` F4 要求 `src/` 下手写 `classList.add/remove('*-flash')` **严格为 0**（必须全走 `flashElement`），F5 要求调用点 ≥5（防空集真空通过） |
+| 159 | `src/theme/variables.css` `[data-theme='liquid']` 新增令牌 | `--radius: 22px` / `--radius-sm: 14px`（覆盖 :root 10/6px，统一大圆角）；`--liquid-edge: rgba(190,220,255,0.40)`（细淡玻璃描边）；`--liquid-highlight: inset 0 1px 1px rgba(255,255,255,0.42)`（顶部柔和高光）；`--liquid-shadow: 0 16px 48px rgba(2,8,22,0.30)`（弥散柔和阴影）；`--liquid-press: inset 0 2px 6px rgba(2,8,22,0.30)`（按下内陷）；`--liquid-btn-sheen: linear-gradient(105deg, transparent 32%, rgba(255,255,255,0.55) 50%, transparent 68%)`（悬浮光斑） | ⚠️ 保留 | v2.3.103：液态玻璃重做。全部色值走 variables.css（不破坏「index.css 不写死色值、其注释不含 #hex」铁律）。`--radius/--radius-sm` 是增强(1)「统一大圆角」的单一变更点。承载面令牌（--color-panel/--color-bg 等）未动，故对比度不受影响（verify-liquid-glass 147 断言 0 失败） |
+| 160 | `src/styles/index.css` `[data-theme='liquid']` 4a–4e 增强块（约 L7160–7289） | 4a 面板/卡片/浮层 → `border:1px solid var(--liquid-edge); box-shadow: var(--liquid-shadow), var(--liquid-highlight)`；4b 输入控件同款+`:focus` 主色光环；4c 按钮 `overflow:hidden`+玻璃边+高光，`cubic-bezier(.34,1.56,.64,1)` springy，`::before` 光斑 hover 流动，`:active scale(0.96)`+内陷；4d 滚动条 7px 半透明；4e 弹窗/菜单 `animation-timing-function: cubic-bezier(.34,1.56,.64,1)` | ⚠️ 保留 | v2.3.103：4e 仅覆盖 timing-function、不动既有 keyframes 基态，故 `animation:none` 下元素仍静态可见（不隐形）；4c 光斑基态 `opacity:0`，关动效只是没有流动。4a–4e 全部 `var(--liquid-*)` + `calc(Ns*var(--anim-speed))`，受 `animControl.ts` 既有 theme/ctxmenu 组覆盖，无需改 ANIM_GROUPS |
+| 161 | `src/styles/index.css` `[data-theme='liquid'] .app-root/.mini-shell` 背景流动 | `data-liquid-flow` 属性驱动 `--color-bg` 渐变极缓漂移（water motion），`[data-liquid-flow='off']` 可关 | ⚠️ 保留 | v2.3.103：本就存在（更早的液态流动实现），本次未新增 keyframes。该开关已登记进 `animControl.ts` 的 `theme` 组，受三档动效开关约束 |
+| 162 | `src/styles/index.css` `.msg-action-divider` 改为常驻 DOM + `.is-shown` 切换 | 基态 `width:0; margin:0; opacity:0`；`.is-shown { width:1px; margin:0 4px; opacity:1 }`；`transition: width/margin/opacity calc(0.18s*var(--anim-speed)) ease` | ⚠️ 保留 | v2.3.103 需求 2：原来「仅当 voice 与 AI 操作组同时存在才挂载」→ 现在**常驻 DOM、用类切换**，显隐走 transition，实现「弹出/消失都带动画」。规则：仅「朗读」一个按钮时（AI 操作组不在）`.is-shown` 不加 → 竖线收起（不挂悬空竖线）；出现代写/重写/续写等才展开。用 transition 而非 @keyframes，故 `transition:none` 下只是无过渡、不会消失 |
+| 163 | `src/components/ChatWindow.tsx` / `MiniChat.tsx` 重发按钮改写 | 重发按钮由「`.msg-meta` 之后的块级 `<button class=msg-resend-btn>`」改为包在 `<div class='msg-action-bar msg-resend-bar'>` 内（`.is-in` 由 `interruptedAnchorId===msg.id` 控制），常驻 DOM、随中断状态切换显隐 | ⚠️ 保留 | v2.3.103 需求 1 收口：兼得「横向按钮行式样」与「0.5s 弹出动画」。常驻 DOM 是为让「无→有」能触发过渡（与 AI 操作栏同机制）；`.msg-resend-bar` 覆盖 `justify-content:flex-start` + `margin-top:4px` 保持左对齐与原间距。主窗/小窗同构（ChatWindow/MiniChat 同步改） |
+| 164 | `src/utils/autoContrast.ts`（新建）看门狗常量 | 合成提前停阈值 `alpha ≥ 0.97`；自定义背景图离屏 canvas 降采样 `8×8`；小浮层判定 `尺寸 < 3×blur半径(30px)` 取采样亮度 **P10 低分位**；WCAG 阈值 `4.5`；body 观察防抖 `120ms`、resize 防抖 `200ms`；`--auto-contrast-base` 读取失败 fallback `rgba(14,30,62,1)`（仅 JS 常量，CSS 侧零硬编码） | ⚠️ 保留 | v2.3.104 需求 2 延伸：文字自动对比度调节。P10 低分位 = blur 边界效应下「宁深勿浅」的保守估计；fallback 常量与 variables.css 令牌默认值一致。仅 glass/liquid 两主题激活，其余 13 主题早退零开销；动效开关不影响（可读性功能非动画） |
+| 165 | `src/utils/autoContrast.ts` `trySample` 图片采样就绪判定 | `img.complete && img.naturalWidth > 0` 判就绪；未就绪走 `img.decode()` 异步重试，成功后写 URL 缓存 + `scheduleApply()` 120ms 内重判自愈；decode 拒绝（图裂）**不缓存**、回退 `--auto-contrast-base` 基准色 | ⚠️ 保留 | v2.3.104 QA F1 修复：`drawImage` 对未加载图**静默 no-op 不抛错**，原「首评采成纯黑并按 URL 永久缓存」会使看门狗在自定义亮背景场景静默失效；「成功前绝不写缓存」防坏值永久化 |
+| 166 | `src/hooks/useMenuRelocate.ts`（新建）退役快照参数 | 快照卸载定时器 `scaledRetractMs(160)`（import 自 useRetract，`--anim-speed` 缩放）；退役快照 `zIndex:299` / 活菜单 `300`（连续重定位重叠时新菜单盖住快照）；suppressed 判断与 `useRetract.ts` L72-78 同逻辑（`anim-off` 或 `data-anim-off~=ctxmenu`） | ⚠️ 保留 | v2.3.104 需求 3：同气泡重定位「旧隐新弹」并行。effect **不返回 per-deps cleanup**（React「下轮 effect 前先跑上轮 cleanup」时序下选择性不返回拦不住误清），定时器显式管理、卸载兜底由独立 `[]` effect 负责——QA F2 修复，杜绝关菜单后快照滞留（切 anim-off 显形假菜单） |
+| 167 | `src/theme/variables.css` `[data-theme='liquid']` 新增 10 令牌 | `--liquid-backdrop: blur(30px) saturate(1.6)`（透底，第一优先）；`--liquid-content-backdrop: blur(12px) saturate(1.15)`（内容层轻磨砂）；`--liquid-specular: inset 0 1px 0 rgba(255,255,255,0.55)`；`--liquid-refract: inset 0 -1px 0 rgba(4,10,24,0.38), inset 0 0 0 1px rgba(255,255,255,0.06)`；`--liquid-shadow-sm/lg`（0 8px 24px / 0 24px 64px，尺寸分级）；`--liquid-ambient`（环境溢色 radial 柔光）；`--liquid-sheen-panel`（面板 hover 扫光）；`--liquid-content-bg: rgba(10,20,46,0.78)`；`--liquid-scroll-fade`（滚动边缘 mask 渐隐） | ⚠️ 保留 | v2.3.104 需求 2：对齐苹果 Liquid Glass 官方 11 要素的 CSS 可达项。全部进 variables.css（index.css 零硬编码铁律）；saturate(1.6) 为「不像玻璃」的主因修复 |
+| 168 | `src/theme/variables.css` glass/liquid 两块各 4 个 auto-contrast 令牌 | `--auto-contrast-base`（liquid `rgba(14,30,62,1)` / glass `rgba(24,28,66,1)`，窗口底等效基准）；`--auto-contrast-scrim`（boost 加深层）；`--auto-contrast-flip-bg`（浅底）；`--auto-contrast-flip-text: #0b1220`（深字） | ⚠️ 保留 | v2.3.104：看门狗数据契约（JS 读 + CSS 消费两端同源）；glass 值按该主题底色独立定标。flip 翻转对应苹果官方「小元素由浅变深」机制 |
+| 169 | `src/styles/index.css` liquid 4a 三分组 / 4c-2 扫光 / 4f 溢色 / 4g 滚动边缘 / §4.6 消费端 | 4a 大面板（shadow-lg+specular+refract）/ 4a-1 小浮层菜单（shadow-sm）/ 4a-2 内容层标准材质（`.main-pane/.list-pane/.panel` 去玻璃化：content-bg + 轻 blur + 无 specular/refract）；4c-2 七个已定位浮层面板 hover 扫光（振幅 ≤6px）；4f 五个大面板叠 ambient；4g `.messages/.mini-messages` 挂 `mask-image: var(--liquid-scroll-fade)`；`[data-theme='glass|liquid'] [data-auto-contrast='boost'/'flip']` 四条消费规则（boost=overlay+scrim 叠层、flip=浅底深字） | ⚠️ 保留 | v2.3.104：全部消费 variables.css 令牌；hover 扫光/新过渡走 `calc(Ns*var(--anim-speed))` 并受 animControl 既有组覆盖；`data-liquid-flow=off`/自定义背景两分支（L7051-7066）零改动 |
+| 170 | `src/styles/index.css` `.more-dropdown` 基础块（L1435）下沉三行 | `border: 1px solid var(--color-border); border-radius: 8px; box-shadow: var(--shadow-panel, 0 8px 24px rgba(0,0,0,0.18));`（原 ChatWindow.tsx 内联三件套逐字下沉，inline 移除） | ⚠️ 保留 | v2.3.104：内联以更高优先级压过各主题 border/box-shadow 定制（liquid 4a 玻璃描边、glass L4906 border-color），下沉后 15 主题视觉与 v2.3.103 完全一致、liquid/glass 覆盖链路恢复 |
+| 171 | `src/notify.ts` liquid 卡片字面量 | `backdrop-filter` 追加 `saturate(1.6)`；box-shadow 头部追加 1px 镜面高光 `inset 0 1px 0 rgba(255,255,255,…)` | ⚠️ 保留 | v2.3.104：通知窗为独立 vite 入口**不加载 variables.css**，沿用该文件既有字面量约定（文件内注释已说明）；与主窗 liquid 观感对齐 |
+| 172 | `src/utils/autoContrast.ts` `allowsFlip()`（新建）flip 闸门 | 判据：自元素沿祖先链向上（止于 body）查 `getComputedStyle(node).position`，命中 `absolute`/`fixed` 即允许 flip；静态流内一律降级为 `boost` | ⚠️ 保留 | v2.3.105 需求 6：修复「液态玻璃主题非常恶心」——看门狗把**文档流内的静态内容面**（`.theme-card` 主题预览卡网格）也判成 flip，在深色渐变上糊出 15 块近白色块（实测 `rgb(226,233,243)`，与 `--auto-contrast-flip-bg` 压深底的合成值逐通道一致）。**看祖先而非只看自身**：`.modal-card`（自身 static）嵌在 fixed 的 `.modal-mask` 内、`.chat-model-picker` 嵌在 absolute 容器内，这些确实浮在动态背景上、翻转必要且合理；`.theme-card`/`.sidebar`/`.role-card` 整条链皆 static，翻白即事故。判级签名追加 `allowFlip ? 'f' : 's'`，布局变化后不残留旧判级。守卫脚本 `scripts/verify-liquid-flip-gate.mjs`（19 断言，其中 B3 断言**不存在裸 `return 'flip'`**，防闸门被绕过） |
+| 173 | `src/styles/index.css` `.mem-item.setting-flash/.model-flash` 圆角收敛 | `border-radius: 10px`（覆盖 `.mem-item` 自身的 `var(--radius)`） | ⚠️ 保留 | v2.3.105 需求 3（**返工一次**）：初版用 `.setting-flash,.model-flash{border-radius:var(--radius-sm)!important}` 统一所有目标形状，用户明确否决——「有一些界面本来就是正常的就不要改了…要根据控件的大小来确定，而不是我说正方形就全部改成正方形」，已撤回。headless Edge 实测各闪动目标真实布局后定位：仅 `.mem-item`（**712×44，比例 16:1**，自身圆角 22px > 高度一半）渲染成扁椭圆；`.theme-card`(404×62,22px)、`.select-menu-trigger`(712×42,14px) 均正常，`.section-title`/`.list-item` 本身 radius 0 即方形。**故只对 `.mem-item` 局部收敛到 10px（≈高度 23%）**，其余零改动。⚠️ 踩坑：`border-radius: min(var(--radius-sm), 50%)` 这类写法**不可用**——实测 Chromium 对 border-radius 的 `min()` 不参与计算（computed 原样返回 `min(22px, 40%)`），且会连方形控件一起改掉。守卫 `verify-flash-unify.mjs` F8/F9/F10（10 断言）固化「形状跟随控件、禁止 `!important` 一刀切」 |
+| 174 | `src/styles/index.css` 气泡入场关键帧四值 | `msgAvatarIn` scale `0.82`（原 0.92）/ `msgBubbleIn` scale `0.9`（原 0.98）+ `translateX ±12px`（原 ±8px）；时长 `0.30s`/`0.40s`（原 0.34/0.42）、延迟 `0.08s`（原 0.10s）；缓动恒 `linear` | ✅ 已删除（v2.3.110） | v2.3.105 需求 4：加大位移与缩放幅度使「从头像一侧线性弹出」更明显。**沿用项目铁律**：基态保持可见、`animation-fill-mode: both` 仅挂在 `.anim-enter`、时长全部 `calc(N * var(--anim-speed))` 缩放、受 animControl `bubble` 组门禁；`animation:none` 时元素退回可见基态（不存在「关了动画就消失」）。切聊天不重放、流式收尾由 `suppressEnterIdRef` 抑制，两条既有行为零改动 | **v2.3.110 注：气泡入场动画已按用户要求整体删除（非关闭）——关键帧/CSS 规则/JS 触发端（entering/enterSnap/常量）/animControl 登记一并删净，verify-bubble-anim.mjs 闸门随之移除。本行仅作历史记录。**
+| 175 | `src/theme/ThemeContext.tsx` 玻璃三项默认值与联动系数 | `glassTint` 缺省 `'#ffffff'`；`glassOpacity` 缺省 `20`（越界回退 20）；`glassBlur` 缺省 `30`（`<=0` 时移除 `--blur`）；联动系数 chat-bg `×0.45`、input-bg `×0.95`（按 variables.css 原 alpha 0.09/0.19 相对 0.20 的比例） | ⚠️ 保留 | v2.3.105 需求 2：三项默认值与 variables.css 既有 `--color-panel`(0.20)/`--blur`(30px) **完全一致**，故老用户升级零视觉变化。系数取自原比例而非拍脑袋，使「不透明度」滑块对面板/气泡/输入框等比生效、观感统一。非 glass/frost/liquid 主题一律 `removeProperty` 回退主题自带值 |
+| 176 | `src/components/Settings.tsx` 玻璃三项搜索关键词 | `sec-glass-tint`（9 词）/ `sec-glass-opacity`（6 词）/ `sec-glass-blur`（7 词）/`sec-anim-speed`（14 词）中英文关键词；`add()` 新增 `STATIC_ID_SET.has(el.id)` 早退守卫 | ⚠️ 保留 | v2.3.105 需求 5：动态索引原会对每个控件执行 `el.id = stableId(...)` **覆盖**静态登记项的稳定 id → 点搜索结果跳到错误控件。守卫让静态项保留自身 id 与手写关键词。`sec-glassbg` 刻意**不**静态登记（条件渲染，仅三套玻璃主题出现），交由动态规则⑥ + `staticAlive` 按 DOM 存在性过滤，避免「搜得到点了没反应」死条目 |
+| 177 | `src/styles/index.css` `[data-theme='liquid'] .theme-card` 卡片底 | `background: var(--liquid-content-bg)`（即 `rgba(10,20,46,0.78)`） | ⚠️ 保留 | v2.3.105 需求 6 配套：`.theme-card` 基态**原本无 background**（仅 2px 边框），在深色渐变上呈「悬空描边框」且自身不构成稳定承载面（对比度随背景漂移）。补的是variables.css 既有令牌、非新色值，15 主题中仅 liquid 受影响；实测文字对比度 17.27:1（≥ AA 4.5） |
+| 178 | 零引用历史 keyframe | `@keyframes floatUp`、`@keyframes popIn`（原 index.css ~L2478/~L2788） | ✅ 已删除（v2.3.109） | v2.3.105 动效全量审计发现零引用（调用点 v2.3.97 起已统一为 `popupLinearIn`），当时备案保留；v2.3.109 需求 1 审计收尾正式删除——保留死代码只会诱导误用（popIn 还含被用户两次否定的 scale(0.96) 表现），git 历史可随时找回。verify-modal-animations.mjs G 段新增删除断言固化 |
+
+## 十九、v2.3.107 新增（气泡错峰入场 / 重新发送 / 设置搜索修复 / 液态玻璃主题删除）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 179 | `src/components/ChatWindow.tsx` `ENTER_BATCH` / `ENTER_STAGGER_MS`（导出，主窗/小窗共用） | 打开聊天时「气泡自上而下错峰入场」参数：`ENTER_BATCH = 12`（只对**末尾 12 条**做错峰，避免长历史一次性齐闪）、`ENTER_STAGGER_MS = 45`（相邻两条入场延迟步长 45ms）；CSS 侧经 `--msg-enter-stagger` 变量下发、随 `--anim-speed` 一起缩放；单条新消息该变量为 0ms（与旧版一致） | ✅ 已删除（v2.3.110） | v2.3.107 需求 2：打开聊天界面的气泡入场。总时长有界 `0.6 + (12-1)×0.045 ≈ 1.1s`（最末一批 12 条全部落完的耗时上限），不随历史长度增长；`MiniChat.tsx` 通过 import 复用同一常量（单一真源，避免两窗错峰口径分叉），改此处须同步影响小窗 | **v2.3.110 注：气泡入场动画已按用户要求整体删除（非关闭）——关键帧/CSS 规则/JS 触发端（entering/enterSnap/常量）/animControl 登记一并删净，verify-bubble-anim.mjs 闸门随之移除。本行仅作历史记录。**
+| 180 | `src/components/*.tsx` 重新发送按钮入场 | 复用既有 `.msg-action-bar` 的 `popupLinearIn 0.16s linear`（见 #95/#134），`.msg-resend-bar` 仅覆盖 `justify-content/margin`（见 #163），**本版无新增入场常量** | ⚠️ 保留（复用，无新增） | v2.3.107 需求 3：重新发送按钮沿用 v2.3.103 已落地的横向按钮行 + 0.16s 线性弹出，不引入新硬编码；如日后要改其弹出节奏，须同步改 `.msg-resend-bar` 的 `popupLinearIn` 时长（受 `.anim-off` 总控） |
+
+
+## 二十、v2.3.108 新增（琉璃幻境主题 / liquid 残留清零）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 181 | `src/theme/variables.css` `[data-theme='aura']` 令牌块 | 深海靛极光渐变四色标 `#062e38/#0b2f55/#1c2a68/#2c1e5e`；强调色 `#45e0c8`（primary）/ `#7df0dc`（nav-active）；`--blur: 34px`、`--window-bg-blur: 36px`、`--titlebar-blur: 28px`；`--app-bg` 渐变 alpha 0.80-0.82（透出桌面）；`--auto-contrast-base rgba(8,26,44,1)` / scrim rgba(4,12,24,0.55) / flip-bg rgba(238,248,252,0.95) / flip-text #0a1826 | ⚠️ 保留 | v2.3.108 新主题。设计决策同 glass 族（低 alpha 锁亮度保 AA、auto-contrast 契约令牌与 glass 同构）。零新增动画（静态 inset 高光模拟液态玻璃折射），不触碰动效开关登记面 |
+| 182 | `src/notify.ts` aura 通知卡字面量 | 卡底 `linear-gradient(135deg,rgba(8,38,52,.94),rgba(20,36,84,.94))`；`backdrop-filter blur(20px) saturate(1.6)`；镜面高光 `inset 0 1px 0 rgba(220,246,255,.35)`；头像渐变 `#45e0c8→#3f7fd6`（深字 #06222a） | ⚠️ 保留 | 通知窗独立 vite 入口不加载 variables.css，沿用该文件既有字面量约定（同 #171 的 liquid 卡，liquid 分支已删、aura 接替）；结构与其余深/浅分支逐字段一致 |
+| 183 | `electron/db.ts` 老主题迁移目标 | `theme === 'liquid'` → `saveSettings({ theme: 'aura' })`（constructor + reloadAll 两处；比较写作 `(this.settings.theme as string)`） | ⚠️ 保留 | v2.3.107 曾迁移到 glass，v2.3.108 改为同设计语言继任主题 aura。`as string` 断言是有意的：ThemeName 类型已不含 'liquid'，但磁盘老数据仍可能为 liquid |
+| 184 | `scripts/lib/dominantColor.ts`（新建，测试 oracle） | 原 `src/utils/dominantColor.ts` 完整实现**原样**移入（算法零改动），文件头注明测试专用 | ⚠️ 保留（移位） | 取色染色子系统随 liquid 删除后，产品代码不再需要它；但 verify-chat-ui-contrast / verify-flash-timing 依赖其 WCAG 数学作为真实口径（避免影子 oracle 漂移），故移入 scripts/lib/ 继续服务闸门 |
+| 185 | `scripts/verify-chat-ui-contrast.mjs` C7 棘轮基线 | 删 `liquid: 1.26` 条目；新增 `aura: 1.19`（实测 time-muted 对比度，与 glass=1.24 同族既有性质，待后续版本统一处理） | ⚠️ 保留 | 新主题必须补棘轮基线（C7a 断言强制）；aura 的 muted 次要文字压聊天面为既有设计性质，如实登记不许变差 |
+
+## 二十一、v2.3.109 新增（aura 动态化 / 主题色可调 / 气泡新时序 / body 透明）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 186 | `src/styles/index.css` `auraFlowDrift` / aura 流动叠层 | 周期基准 **36s**（linear + alternate 往返）；3 层 radial-gradient 的 background-size 190%/230%/270%（同周期不同速度）；第一层色 `color-mix(in srgb, var(--aura-accent) 20%, transparent)`，第二/三层固定 `rgba(63,127,214,0.16)` / `rgba(124,58,237,0.14)`；载体 `.app-root`/`.mini-shell` 的 `::before`（z-index:-1，依赖两容器 translateZ(0) 堆叠上下文） | ⚠️ 保留 | v2.3.109 需求 2a。infinite 循环按 verify-anim-speed 的既有豁免规范拆 longhand：duration 行（calc(36s * var(--anim-speed,1))）参与缩放检查、iteration-count 行走豁免。`html[data-glass-custom-bg='on']` 时叠层整层隐藏（用户自定义背景 = 素材，跑流动是 bug） |
+| 187 | `src/styles/index.css` `auraSheen` 镜面扫光 | 高光 `rgba(255,255,255,0.08)`（透明度 ≤0.10 硬约束）、周期基准 **14s**（≥8s 硬约束）、linear 无弹跳；载体 `.modal`/`.modal-card` 的 background-image 层（基态 background-position 220% 0 = 停在画外，关动画时面板纯深色底照常可见） | ⚠️ 保留 | v2.3.109 需求 2b。与 popupLinearIn 入场以 animation longhand 列表共存；与 aura deepening 的 `background !important` 共存依赖「声明顺序在后 + 同特异性长手覆盖」。刻意不用 ::after（会迫使 .modal 加 position:relative，弹窗内视口锚点的绝对定位子元素会改锚） |
+| 188 | `src/theme/variables.css` `[data-theme='aura']` 色相可变改造 | `--aura-accent` 缺省 `#45e0c8`；bg 渐变四色标 base `#001a28/#06204b/#181a60/#2a1257`（mix 10%/8%/8%/6%）；bubble-user 首标 base `#04706c`（mix 60%）；nav-active base `#b5fff0`（mix 50%）；border 内层 base `#a0dceb`（mix 40% 后再 mix 22% transparent 保 alpha） | ⚠️ 保留 | v2.3.109 需求 2c。base 色经校准：base = (原色 − N%×默认accent) ÷ (1−N%)。校准精度（QA 复核修正）：**不透明令牌**（bg 四色标 / bubble-user / nav-active）默认 accent 下与 v2.3.108 原值逐通道一致（±1/255）；**三个含 transparent 的令牌**（hover/border/titlebar-btn-hover）与 transparent 混合时 premul 贡献偏差 ≤9/255（视觉不可辨、无对比度违规，base 无法补偿，如实披露）。aura 全部对比度指标不劣化（verify-chat-ui-contrast 实测 C1 6.57 / C7 1.19 与基线一致）。改 accent 比例或 base 色必须重跑该闸门 |
+| 189 | `src/utils/auraAccent.ts` 派生基准 | 深字 `#06222a`（aura 出厂 primary-text，亮 accent 配字）/ 白字 `#ffffff`（暗 accent 兜底）；WCAG 2.x 相对亮度 + 对比度二选一；accent 只接受 `#rgb/#rrggbb`，非法视为未设置 | ⚠️ 保留 | v2.3.109 需求 2c。最小纯函数，**不复活** dominantColor 染色体系；ThemeContext 作用域 `theme==='aura'`（防止把 aura 主色漏进 glass/frost 的通用令牌 --color-primary） |
+| 190 | `src/styles/index.css` 气泡入场新时序 | avatar `0.24s`；bubble 延迟 `(0.04s + stagger)`、时长 `0.22s`（全程 0.26s，硬性快于 0.5s）；from 态 clip 最小可视宽度 `calc(100% - (2 * var(--bubble-radius, var(--radius))))`（完整 round R 药丸起点，修复细条阶段圆角被压缩成直角的跳变） | ✅ 已删除（v2.3.110） | v2.3.109 需求 3。幅度/缩放参数不变只动时序；verify-bubble-anim（56 断言）固化新时序 + 「不得回退为 effect 挂载 anim-enter」红线（render 阶段派生基线 enterSnap，首帧即带类） | **v2.3.110 注：气泡入场动画已按用户要求整体删除（非关闭）——关键帧/CSS 规则/JS 触发端（entering/enterSnap/常量）/animControl 登记一并删净，verify-bubble-anim.mjs 闸门随之移除。本行仅作历史记录。**
+| 191 | `src/styles/index.css` `body { background: transparent }` | 主窗/小窗共用的 body 底色从 `var(--app-bg)` 改为全透明 | ⚠️ 保留 | v2.3.109 需求 4（真圆角）：窗口 transparent:true，背景职责完全交给 `.app-root`（--app-bg）/ `.mini-shell`（--color-bg），body 刷底会把视口填成方形（「方形套圆角」根因）。[data-maximized='true'] radius 0 行为保留；玻璃家族由双层叠加变单层、透明度略升（设计本意，见 variables.css 注释） |
+| 192 | `scripts/verify-chat-ui-contrast.mjs` color-mix 求值器 | sRGB 逐通道 + premultiplied alpha 的 color-mix(in srgb, …) 递归求值（变量表取值 + transparent 支持） | ⚠️ 保留（测试 oracle 能力） | aura 令牌改挂 color-mix 后，oracle 解析器必须先求值否则 aura 承载面塌到灰色兜底给出假结果；求值按出厂 accent 进行，与「未自定义」的真实渲染一致 |
+
+## 二十二、v2.3.110 新增（玻璃透明度调回 / 气泡入场动画删除 / 悬浮球菜单跟随 / frost 对比度修复 + 全主题普查）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 193 | `src/theme/variables.css` `[data-theme='glass'] / [data-theme='aura']` `--app-bg` | glass 各色标 alpha `0.55 → 0.80`、aura `0.80~0.82 → 0.96`（= 1-(1-a)² 双层合成补偿） | ⚠️ 变更 | v2.3.110 需求 1：v2.3.109 body 透明化后「双层叠加 --app-bg」变「.app-root 单层」，有效不透明度回落、观感太透；按合成公式上调恢复 v2.3.108 前观感。alpha 提高只会让底色更实、对比度只增不减（verify-chat-ui-contrast 全绿，C5/C6 披露值不变——闸门建模的是 --color-bg 而非 --app-bg） |
+| 194 | `electron/floatingBall.ts` 菜单跟随拖动 | 拖拽开始记录 `menuDragBase`（menuVisible 时菜单窗 getBounds）；拖拽 tick 内 `menu.setPosition(base + (nx-dragStartX, ny-dragStartY))`，与球窗同一 16ms tick、同一位移；钳制于主屏 workArea（与 calcMenuRect 同口径）；`finishDrag` 置空基线（菜单保持新位置） | ⚠️ 新增 | v2.3.110 需求 3：右键菜单弹出后拖动球，菜单跟随球移动、无跳动。纯 setPosition 位移、无 CSS 动画/过渡，无需登记 animControl。坐标全程 DIP 逻辑坐标（与球窗/面板窗既有移动逻辑同一坐标系），多显示器/ DPI 缩放天然一致 |
+| 195 | `src/theme/ThemeContext.tsx` 玻璃细化作用域 | 新增 `glassTintScope = theme === 'glass' || theme === 'aura'`；色调/不透明度 → --color-panel/--color-chat-bg/--color-input-bg 覆写收窄到 glass/aura；frost 退出半透明细化（恢复 variables.css 自带不透明白面板） | ⚠️ 变更 | v2.3.110 需求 4（用户截图实测 bug）：frost 面板被覆写为白 20% 半透明后，叠加自定义深色背景图/深色桌面 → 深底深字不可读。isGlass 本身保持 glass/frost/aura 不变（verify-liquid-glass E 断言 + frost 用户的 glassBgImage/glassToken 自定义继续生效）；设置面板的色调/不透明度/模糊度滑块组在 frost 下不再渲染（搜索索引按 DOM 存在性过滤，无死条目） |
+| 196 | `src/theme/variables.css` 对比度令牌修复（12 主题 25 处） | wechat secondary/muted #888→#6b6b6b、system-msg #999→#6b6b6b；dark muted #777→#848484、system-msg #666→#808080、bubble-user #4a9eff→#3572b8；vibrant secondary #9a7f8c→#6e5a64、muted #a08090→#7a6570、system-msg #b08aa0→#7a6570、bubble-user-text #fff→#6b2430、nav-icon/titlebar-text/titlebar-icon #fff/rgba .85→#4a2028；azure #3688d8→#2d72b5；galaxy #9376e0→#7a62ba；pine #2a9d8f→#217c71；ember #f27127→#b5551d；rose #c97386→#a15c6b；graphite #7a869a→#667181；sand #a16f49→#946643 + secondary/system-msg #8a7866→#6e5c48；frost secondary #64748b→#5d6b81、muted #7a879a→#64748b、bubble-user #2478d0→#2271c4 | ⚠️ 变更 | v2.3.110 需求 4 普查：15 主题 × 13 格验算（scripts/verify-theme-surface-matrix.mjs），修复前 31 格 <4.5（正文/次要）或 <3.0（图标），全部按真实 oracle（scripts/lib/dominantColor.ts）求值修到 ≥4.7（留 0.2 余量）；glass/aura 半透明面板已知上界维持披露并棘轮（M3 基线 = v2.3.110 实测）。verify-chat-ui-contrast C7 时间戳棘轮数值全部上升、基线无需放宽 |
+| 197 | `scripts/verify-theme-surface-matrix.mjs`（新闸门） | 15 主题 × 13 格矩阵硬门（M1）+ frost 深/浅自定义背景合成工况（M2）+ glass/aura 深色工况棘轮（M3）+ 自证活性（M4）；可证伪注入 NY_QA_SURFACE_BREAK=1 | ✅ 已纳入 | v2.3.110 需求 4：全主题 × 全界面文字对比度普查常驻闸门；verify-bubble-anim.mjs（气泡入场动画 33 断言）随被测对象删除而移除，全量脚本 33 → 33（删 1 增 1） |
+| 198 | `src/floating-ball.ts` 拖拽跟随注释 | 渲染端文件头注释补充「菜单窗显示中按同一 delta 跟随球窗」说明 | ⚠️ 保留 | 文档同步，无行为变化 |
+
+## 二十三、v2.3.111 新增（玻璃色调预设 / 饼图指纹 / 五套主题音效 / 头像缓存 / 单聊门槛 / 开屏门控 / 磁盘名兜底）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 199 | `src/components/Settings.tsx` `GLASS_TINT_PRESETS` | 6 个预设色值：云雾白 `#ffffff` / 暖珊瑚 `#ffd9c7` / 薄荷绿 `#c9f2e4` / 薰衣草紫 `#d9ccff` / 蜜桃粉 `#ffc9dd` / 天青 `#c7e8ff`（各配 i18n 名键）；`GLASS_TINT_DEFAULT = '#ffffff'`（重置回填值，与 ThemeContext 缺省口径一致） | ⚠️ 保留 | v2.3.111 需求 1：色值是产品设计选择（契合毛玻璃深蓝紫底 / aura 深海靛底的通透感），无「正确值」可推导，故硬编码 + 本清单登记；每色仅作 draft.glassTint 的快捷写入，用户仍可继续用 color input 任意调 |
+| 200 | `scripts/gen-builtin-sounds.mjs` 主题音效合成参数 | 5 套主题 × 6 类音效的基频/终点频率/时长/衰减/噪声量表（`THEME_RECIPES`，如 aurora.click = 784→800Hz/0.20s/k15；wood.click = 523→510Hz/0.12s/k42/噪声0.5；chime.error = 392→349Hz/0.36s/k8）；泛音结构 `THEME_VOICES`（aurora 非谐 2/3/4.2/5.4 倍、crystal 2/3/5/6.5 倍、wood 2.4/3.8 倍、bubble 2/3/4.5 倍、chime 2.01/3.02/4.97/6.03 倍微失谐）；`PEAK_MINUS_3DB = 10^(-3/20)`；噪声瞬态窗口 12ms、LCG 种子 7 | ⚠️ 保留 | v2.3.111 需求 3：全部为**音色设计参数**（作曲家式的选择），无算法可推导；脚本可复跑且确定性（同种子字节稳定），改任一参数重跑 `node scripts/gen-builtin-sounds.mjs` 即可，脚本末尾读回自检（时长 0.1~0.45s / 非静音 / 峰值 <32767）兜底 |
+| 201 | `src/components/StatsView.tsx` 饼图动画依赖 | 动画 effect 依赖 `[animOn, slicesFingerprint]`；外层 `slices = useMemo(() => slicesRaw, [slicesFingerprint, palette])`；指纹 = `pieFingerprint`（key+名称+tokens+ratio.toFixed(10)） | ⚠️ 保留（设计约束） | v2.3.111 需求 2：**刻意**不用 `[animOn, slices]` 引用依赖——refresh 每 3 秒重建数组引用，引用依赖会让展开动画每 3 秒重播（用户反馈「固定时间重新打开」）。palette 必须进稳定化依赖（换主题 → 配色换 → 引用换，但内容指纹不变 → 不重播只换色）。指纹依赖由 verify-pie-no-replay.mjs 锁死（含「改回引用依赖必须变红」的可证伪注入） |
+| 202 | `src/components/ChatList.tsx` 头像缓存与兜底 | `avatarDataCache`（path→dataURL，模块级、无上限）；`avatarInflight` 并发去重；失败兜底字形 `👤`（字号 62%、flex 居中） | ⚠️ 保留 | v2.3.111 需求 4：缓存无上限是刻意选择（头像数量有限、单张几百 KB，桌面端内存压力可忽略）；兜底字形沿用全仓「无头像」既有约定（StatsView 等用 🤖，此处用 👤 表示「这个人」） |
+| 203 | `src/components/GroupEditor.tsx` 单聊门槛 | 新建模式 `selected.size === 1` → 单聊（不建群、隐藏群名输入、按钮「创建单聊」）；`onSaved(singleRole?)` 回调契约 | ⚠️ 保留 | v2.3.111 需求 5：1 = 单聊、>1 = 群聊是产品规则（用户原话「单选=单聊，多选=群聊」）；编辑已有群时行为不变（仍可减到 1 人并保留 ignoreConvert 语义） |
+| 204 | `electron/main.ts` 开屏门控判定 | `splashGroupOff = saved.animMode === 'all-off' \|\| (saved.animMode === 'custom' && saved.animGroups?.splash === false)` → 冷启动也补 `?nosplash=1` | ⚠️ 保留（与渲染层双写） | v2.3.111 需求 6：主进程在读盘后**同步**判定，早于渲染层异步拿 settings，从根上杜绝「关掉开屏仍闪一帧」。口径与 `src/utils/animControl.ts` 的 isGroupEnabled(settings,'splash') 逐条对应（db.ts 读盘时已把老配置迁移出合法 animMode，故无需再映射 enableAnimations 旧字段）；渲染层 App.tsx 另有一道同口径兜底（双保险） |
+| 205 | `src/components/FilePickerModal.tsx` `placeLabel` | `drive-*` → `t('filepicker.place.driveFormat', { letter: pl.label })`；其余 key 缺键时（t() 结果 === key 本身）回退 `pl.label` | ⚠️ 保留 | v2.3.111 需求 7：盘符 key 每台机器动态生成（`drive-C`~`drive-Z`），字典不可能穷举也不必穷举；双兜底（格式键 + label 回退）保证任何未来新增的 place key 都不裸露原始键名 |
+
+## 二十四、v2.3.112 新增（搜索候选项准确性修复 / 跳转置顶 + 闪动）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 206 | `src/components/ChatModelPicker.tsx` 结果区「还有 N 项」口径 | 可见行数按 **5** 计：`results.length > 5 ? t('search.moreItems', { n: results.length - 5 }) : null` | ⚠️ 保留 | v2.3.112 F5：结果区 `maxHeight:150px + overflowY:auto` 的实际可见行数随字体/行高浮动，无法精确计算，按 5 行等价口径（与 MessageSearch 的 `total - matches.length` 同风格）。结果区本身不截断（全部命中项都渲染），5 只用于「是否需要提示还有更多」，不影响可搜索/可点击的候选范围 |
+| 207 | `src/components/Settings.tsx` `STATE_WORDS` | 状态词集合 16 个：开/关/开启/关闭/启用/禁用/是/否/有/无/on/off/yes/no/true/false（忽略大小写） | ⚠️ 保留 | v2.3.112 F2：`nameOf` 取到这些词（或长度 ≤1）时判定「取到的是控件当前值而非设置名」，按回退链改取 `.field` 标题等更可信来源。中英文双语是因为 i18n 下同一复选框的状态文案随语言变（`model.streamOn/streamOff`） |
+| 208 | `src/components/Settings.tsx` `nameOf` 名称长度护栏 | 单一来源名称长度上限 **40** 字符（`tooLong`） | ⚠️ 保留 | v2.3.112 F2 附加护栏：超过 40 视为「把多个控件的文本拼在一起了」（如整个 .field 的 textContent），继续按回退链找更短的可信名称；全部来源都超长则不登记（`add` 的 `if (!label ...) return`），避免长串错误名称进入候选。40 为经验阈值：实测最长设置名（中文）约 20 字符，留一倍余量 |
+
+## 二十五、v2.3.116 新增（冷启动启动界面 / 光标飞入 / 悬浮球拖拽双光标）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 209 | `electron/main.ts` `LAUNCH_I18N` | 启动界面状态文案 2 句 × 10 语言：`starting`（正在启动念语…）/ `loading`（正在加载界面…） | ⚠️ 保留 | v2.3.116：启动界面是独立 `public/launch.html`（不走渲染端 i18n 的 10 处 locales），文案由主进程按 `getAppLang()` 选取后 `executeJavaScript` 推送，与 `TRAY_LABELS`/`MENU_LANGS` 同源口径。应用名「念语」为品牌固定不翻译。若后续要让启动文案进设置/可改，可提取为设置项 |
+| 210 | `electron/main.ts` `showLaunchWindow` | 启动窗尺寸 **380×460**、`backgroundColor:'#0e1526'`、`frame:false`、居中、`skipTaskbar` | ⚠️ 保留 | v2.3.116：启动窗为固定品牌外观（不随 14 主题切换）， opaque 实底以确保启动瞬间即刻可见（透明窗有首绘延迟）。尺寸为设计定值 |
+| 211 | `electron/main.ts` 启动进度推送 | 进度百分比 **12%**（starting）/ **60%**（loading）；二段文案延迟 `setTimeout(..., 300)`ms | ⚠️ 保留 | v2.3.116：主进程初始化极快，进度为「分段提示」而非真实百分比；300ms 延迟用于确保启动窗已 `ready-to-show`、文案能通过 `executeJavaScript` 落地。启动窗在主界面 `ready-to-show` 即关闭，进度只为「有动画 + 有提示」，不做精确百分比 |
+| 212 | `src/cursor/cursorEngine.ts` `onMouseMove` 进入吸附 | 指针坐标直接取事件坐标 `e.clientX/e.clientY` → 落到指针 | ⚠️ 保留 | v2.3.126 重做：字形层改为 DOM + `translate3d` **同步**定位，位置直接取事件坐标，**全程无 lerp** → 显示位置恒等于点击位置；配合淡出完成块把 `pointerX/Y` 复位 `OFFSCREEN`（见 213），下次进入直接落在指针处 |
+| 213 | `src/cursor/cursorEngine.ts` `finishHide` | 淡出 `t>=1` 时 `pointerX/Y = OFFSCREEN` | ⚠️ 保留 | v2.3.116：失焦（被覆盖）走淡出路径隐藏，此前未复位渲染坐标导致再次进入飞入；现淡出收尾一并复位，与 `hideCursorImmediate` 口径统一 |
+| 214 | `electron/floatingBall.ts` + `src/floating-ball.ts` | 拖球期间广播 `ball:dragging`（true/false），面板窗压制自身动态光标 | ⚠️ 保留 | v2.3.116：无魔法数字，为状态广播。拖球期间球窗独占光标（整机一个光标），面板 `mouseenter`/文档 `mousemove` 在 `ballDragging` 时直接 return，拖拽结束按 `panel.matches(':hover')` 恢复 |
+| 215 | `src/cursor/cursorEngine.ts` 字形定位 | 光标本体与真实指针的滞后 **恒为 0**（字形层用 DOM + translate3d 同步定位，全程无 lerp） | ⚠️ 保留 | v2.3.126 重做：旧版靠「滞后 >6px 直接贴合」近似消除视觉滞后，仍有 ≤6px 误差；现字形层改为 DOM + `translate3d` 同步定位，滞后**恒为 0**（更彻底）。液态观感完全交给拖尾/粒子承担 |
+| 216 | `electron/main.ts` `LAUNCH_MIN_MS` | 启动界面最短展示 **900ms** | ⚠️ 保留 | v2.3.117：修「启动界面闪一下就没了」。主界面很快 ready 时启动界面随之秒关；现至少展示 900ms（主界面更早 ready 则把关闭推迟到时长达标，主界面本就透明、无白屏风险）。900ms 为观感定值：够看清徽标呼吸 + 读到进度提示，又不至于让冷启动明显变慢 |
+| 217 | `electron/main.ts` `LAUNCHER_PROFILE` + `启动念语.bat` | Edge 启动界面独立 profile 目录名 **`nianyu-launch-profile`**（`%TEMP%\` 下） | ⚠️ 保留 | v2.3.118：bat 经 Edge 无边框窗口打开启动界面时用此独立 profile 隔离；主进程 `closeBatLaunchScreen()` / bat 收尾按命令行里的该唯一名 `Stop-Process` 精准结束启动界面那个 Edge 实例，绝不影响用户其它 Edge 窗口/标签。目录名为固定约定（主进程与 bat 两侧一致） |
+| 218 | `electron/main.ts` `disable-gpu-rasterization` | 关闭 GPU 光栅化（Chromium 命令行开关） | ⚠️ 保留 | v2.3.118：修 Windows 偶发 `[ERROR:command_buffer_proxy_impl.cc] GPU state invalid after WaitForGetOffsetInRange`（自定义光标 Canvas 等 GPU 光栅操作触发命令缓冲状态非法）。保留 GPU 合成，毛玻璃/透明/圆角不受影响。若后续仍有 GPU 稳定性问题，可加「关闭硬件加速」设置（`app.disableHardwareAcceleration()`，但影响性能，故暂仅用光栅化开关） |
+| 219 | `electron/floatingBall.ts` 球窗光标所有权推送策略 | 无魔法数字；设计约定：球窗 `ball:cursor-window` **每轮 level 推**、面板窗仅 **edge 推** | ⚠️ 保留 | v2.3.118：修「快速掠过悬浮球后球上残留静止动态光标」。球窗 level 推保证光标一离开即被强制隐藏（不依赖可能不触发的 mouseleave）；面板窗 `suppressPanelCursor` 即时无防抖，level 会在「移入面板的轮询滞后窗口」误伤且 true 是 no-op 无法自恢复，故保持 edge |
+| 217 | `electron/main.ts` `LAUNCHER_PROFILE` + `启动念语.bat` | Edge 启动界面独立 profile 目录名 `nianyu-launch-profile` | ✅ 已删除 | v2.3.118 引入、v2.3.119 回退：Edge 外挂启动界面是 Windows 原生窗口样式、不跟主题、且靠 PowerShell 杀进程关闭（滞留几秒与主界面共存），改回念语自有 Electron 主题化启动窗（进程内立即关闭）。相关 Edge/NIANYU_LAUNCHER/.launch-theme/taskkill 一并移除 |
+| 220 | `electron/floatingBall.ts` + `preload.ts` + `src/floating-ball.ts` | `ball:menu-open` IPC（菜单弹出广播，无魔法数字） | ⚠️ 保留 | v2.3.119：修悬浮球右键菜单弹出、鼠标划过去双光标。菜单弹出即广播；球窗收到 → `setInteractive(false)`+`cursor-gate-off`+合成 `mouseout` 立即隐藏自身光标（不等 120ms 防抖 + 200ms 轮询），面板窗 → `suppressPanelCursor`。菜单窗独占光标 |
+| 221 | `src/cursor/cursorEngine.ts` `canvasDpr` + DPR 监听 | 记录建画布时的 DPR；`clearRects` 用它（而非当前 `window.devicePixelRatio`）换算清除边界；`matchMedia(resolution)` 变化即 `setupCanvas` | ⚠️ 保留 | v2.3.119：修全屏/换显示器/显示缩放时 DPR 变而 CSS 尺寸不变（`resize`/`ResizeObserver` 不触发）→ 用错 DPR 算错清除边界 → 旧帧清不掉、光标叠成一片。建画布 DPR 与 backing store 始终一致；DPR 变化自动重设画布 |
+| 222 | `electron/main.ts` 启动界面全套 / `disable-gpu-rasterization` / `CURSOR_SNAP_PX` | 多项于 v2.3.120 移除 | ✅ 已删除 | v2.3.120：① 冷启动启动界面（`showLaunchWindow`/`closeLaunchWindow`/`pushLaunch`/`LAUNCH_I18N`/`launchWindow`/`public/launch.html`）整体移除——bat 不再 rebuild、冷启动约 1 秒，启动界面失去意义；② `disable-gpu-rasterization`（#218）撤销——它令整窗走 CPU 光栅、拖动悬浮球/主界面/小窗卡顿，GPU 报错多为瞬态可接受，日后如规避应做「关闭硬件加速」设置项；③ `CURSOR_SNAP_PX`（v2.3.117）删除——光标本体改为始终一步贴合指针（`renderX/Y=mouseX/Y`），修「动态光标显示位置与真实点击位置偏移」 |
+| 223 | `src/theme/variables.css` `[data-glass='on']` 模糊令牌 | `--blur: 34px` / `--window-bg-blur: 36px` / `--titlebar-blur: 28px` | ⚠️ 保留 | v2.3.122：毛玻璃效果开关点亮的三个模糊令牌（原毛玻璃主题为 35/40/30，取同级略收敛值）。已注册 `@property <length>` 并在 `:root` 加 transition，开关切换/磨砂态切主题时模糊半径平滑渐变。承载面半透明不在此覆写（自引用成环），由 index.css `[data-glass='on']` 消费端 color-mix 派生 |
+| 224 | `src/styles/index.css` `[data-glass='on']` 承载面半透明比例 | 侧栏 72% / 列表·聊天头·输入 78% / 主聊天区 72% / 根容器 86%（vibrant/aura 根容器另给显式半透明渐变） | ⚠️ 保留 | v2.3.122：毛玻璃开关的半透明派生比例（color-mix 只降 alpha、保留主题自身色相 →「配色不变」）。vibrant/aura 的 `--app-bg` 是渐变，color-mix 遇渐变为非法值，故这两个主题的根容器背景按主题显式写半透明渐变（alpha 0.86~0.88） |
+| 226 | `src/components/ChatWindow.tsx` / `src/components/MiniChat.tsx` + `src/styles/index.css` | Skill 调用状态条：完成时停留 **3000ms** → 渐隐（CSS `transition: opacity 0.4s`）→ 再 **420ms** 移除节点；状态条背景 `color-mix(in srgb, var(--color-panel) 72%, transparent)`；旋转指示器 12px / 0.7s / 2px 边框，完成勾 13px | ✅ 已删除 | v3.0.40：对话中「本轮已注入 Skill / 回复完成」状态条整体删除，相关常量、JSX、`.skill-call-*` 样式与 i18n 键一并移除；技能注入提示词逻辑不变 |
+| 227 | `src/floating-ball.ts` `[data-glass='on']` 承载面比例 | 面板背景 **90%**（原 78%）；行悬停 / 置顶行白色叠加 **0.16**（原 0.10） | ⚠️ 保留 | v3.0.1：用户反馈「悬浮球背景太透、背后文字透出干扰阅读」。调高不透明度只让下层文字不再透出；悬浮球本就是独立定位元素，不改变布局、不与其它图层文字重叠 |
+| 228 | `src/types.ts` `DEFAULT_SETTINGS` + `electron/db.ts` `loadSettings()` | 出厂占位角色 id `dc_builtin_placeholder`、名称「小念」、`kind:'placeholder'`、`enabled:true`、`scale:1`；`characterRuntime.enabled: true` | ⚠️ 保留 | v3.0.1：修「开启桌宠后桌面什么都没有」——原先默认角色列表为空且角色窗默认关闭，`createDesktopCharacter()` 在建窗前即 return。现出厂即带一只原创几何角色并默认开启；对「角色列表为空」的老用户读档时同样注入。`db.ts` 复用 `DEFAULT_SETTINGS` 为单一真源，避免两处各写一份默认值而走偏 |
+| 225 | `electron/db.ts` glass→galaxy 迁移 | 老数据 `theme==='glass'` → `theme:'galaxy'` + `glassEffect:true` | ⚠️ 保留 | v2.3.122：毛玻璃主题删除后的读盘层单向迁移（仿 liquid→aura 先例）。galaxy 是配色最接近的原玻璃主题（紫灰）的现存主题；同时自动开启毛玻璃开关，磨砂观感接续。构造与 reloadAll 两处、幂等 |
+| 229 | `src/character/CharacterApp.tsx` `onCharacterWheel` + `electron/desktopCharacter.ts` `dc:set-scale` | 桌宠滚轮缩放范围 **0.6~5.0**（默认 1）、单步 **0.05**、两位小数四舍五入（`Math.round((cur+step)*100)/100`）；主进程持久化时**二次钳制同一区间** | ⚠️ 保留 | v3.0.1：实现「鼠标悬停在桌宠本体上滑动滚轮调节桌面角色大小」。0.6~5.0 为桌宠合理尺寸区间（过小不可见、过大遮挡操作）；0.05 为单步微调粒度；两位小数避免浮点累积误差。渲染层约束 + 主进程落盘双重钳制，杜绝越界值写进 `settings.desktopCharacters[i].scale` |
+| 230 | `src/utils/skillStatus.ts` `SKILL_STATUS_LINGER_MS` / `SKILL_STATUS_FADE_MS` | Skill 状态条完成后停留 **3000ms** → 渐隐；淡出后再 **420ms** 移除条目 | ✅ 已删除 | v3.0.40：状态条整体删除，`src/utils/skillStatus.ts` 及其 `verify-skill-status.mjs` / `i18n-skill-status.mjs` 一并移除；技能注入提示词逻辑不变 |
+| 231 | `src/utils/stickToBottom.ts` `STICK_BOTTOM_THRESHOLD_PX` | 滚动「贴底」判定阈值 **120px**（距底部小于此值视为用户仍在底部） | ⚠️ 保留 | v3.0.1-beta.4：修「模型回复时无法向上滚动看历史，每往上一滚就被强制拽回底部」。120px 为业界通用量级（Slack / Telegram 同量），既容忍末像素抖动，又不至于在长气泡底部误判为「已离开底部」。仅在用户**本来就贴底**时才跟随新内容；一旦上翻即停止跟随 |
+| 232 | `src/styles/index.css` `.typing .typing-bar` / `.typing-inline` 底槽 | 加载条底槽 = `color-mix(in srgb, currentColor 30%, transparent)` | ⚠️ 保留 | v3.0.1-beta.4：修「加载动画与气泡背景融为一体、根本看不清」。原先写死 `rgba(128,128,128,0.18)`（固定中性灰，不随主题走）→ 在部分主题的气泡底色上几乎同色。现以 `currentColor`（= 所在气泡的文字色）按 **30%** 混合作底槽、前景用 `currentColor` 100%，**任何主题自动满足 WCAG**，无需逐主题硬编码色值。30% 为「可分辨但不抢眼」的观感取值（验算见 verify-chat-loading-contrast.mjs：14 套主题底槽/前景对比度全部达标） |
+| 233 | `electron/windowLevels.ts` `FLOATING_BALL_LEVEL` / `DESKTOP_CHARACTER_LEVEL` / `MINI_WINDOW_LEVEL` | `'screen-saver'` / `'pop-up-menu'` / `'floating'` | ⚠️ 保留 | v3.0.1-beta.9：Electron `setAlwaysOnTop(flag, level)` 的 level 字面量，集中为唯一真源，表达层级契约「悬浮球 > 桌宠 > 小窗/普通窗口」。**macOS** 上不同 level 由系统排序（同 level 才由创建顺序 / 焦点决定）；**Windows** 上 level 不参与 z_order、仅决定「是否置于任务栏后」，所有 topmost 窗口同属一个 band，故实际顺序必须由 #239 的 `moveTop()` 兜底。`applyAlwaysOnTop()` 在 flag=false 时仍传 level，保证重新置顶后不退化 |
+| 234 | `electron/main.ts` `CHARACTER_LINE_MIN_GAP_MS` | 桌宠语句主进程最小生成间隔 **30000ms** | ✅ 已删除 | v3.0.3：固定 30s 护栏是「60 条/分」的隐形杀手（30s ⇒ 最多 2 条/分），直接违反用户拍板的 R3-AC5。改为**按角色频率派生**：主路径用渲染层带来的 `targetIntervalMs`（方案 A），缺失时按绑定对话反查角色的 `speakRate` 自行派生（方案 B 兜底），两端共用 `src/utils/lineSchedule.ts` 的 `deriveLineSchedule`，护栏与调度不可能漂移。`characterLineInFlight` 并发锁保留（#256 见 `characterLineLastAt` 改为按对话分键的 Map） |
+| 235 | `src/character/CharacterApp.tsx` `CHARACTER_LINE_TICK_MS` / `CHARACTER_LINE_MIN_INTERVAL_MS` | 试探周期 **15000ms** / 两次请求最小间隔 **45000ms** | ✅ 已删除 | v3.0.3：两个写死常量一律由 `deriveLineScheduleForCharacter(c)` 按角色 `speakRate` 派生（探测 tick = `clamp(intervalMs/4, 500, 15000)`，最小间隔 = `intervalMs`，两者同源）。调度器改为**自续期 setTimeout**，改频率后下一次调度即按新频率执行（无需重启）。`speakRate = 0` 时**连调度定时器都不创建**（零请求 / 零气泡 / 零写库）。硬下限 1000ms 保证任何频率都不突破「最多 60 条/分」 |
+| 236 | `src/character/CharacterApp.tsx` `CHARACTER_LINE_TIMEOUT_MS` | 单次生成请求软超时 **20000ms** | ⚠️ 保留 | v3.0.1-beta.9：模型长耗时 / 离线挂起时静默放弃本次结果并释放并发锁，避免后续语句被永久堵死；超时不显示气泡、不报错、不使用固定文案兜底 |
+| 237 | `src/character/CharacterApp.tsx` `CHARACTER_BUBBLE_MAX_CHARS` / `CHARACTER_BUBBLE_MS` | 气泡最大 **80** 字 / 停留 **4200ms** | ⚠️ 保留（部分删除） | v3.0.3：`CHARACTER_BUBBLE_MS = 4200` **已删除** —— 停留时长改由 `src/utils/bubbleTiming.ts` 的 `bubbleHoldMs(text, params)` 按**展示文本的码点数**分档计算（基准 3s / 每 20 字 +1s / 上限 10s，三参数全部开放给用户）。`CHARACTER_BUBBLE_MAX_CHARS = 80` **保留**：仍只裁剪气泡展示文本，写入绑定对话的仍是模型原文 |
+| 238 | `electron/main.ts` `CHARACTER_LINE_INSTRUCTION` | 「短句模式」提示词里的 **30 字以内** 约束 | ⚠️ 保留 | v3.0.1-beta.9：喂给模型的生成指令（约束输出一句话、口语、无引号/括号/动作描写），**不是给用户看的文案**，绝不作兜底显示；30 字与气泡 80 字上限留有余量 |
+| 239 | `electron/floatingBall.ts` `Z_ORDER_REASSERT_MS` | Windows Z 序兜底低频重申间隔 **1000ms**（复用既有 200ms `CURSOR_POLL_MS` 光标轮询） | ⚠️ 保留 | v3.0.1-beta.9 QA Round 1 P0：Windows 上 level 不参与 z_order，「用户点击桌宠抬升焦点 / Z 序」无法靠枚举路径覆盖，故在既有光标轮询里以 1s 节流对悬浮球三窗 `moveTop()`。仅当「悬浮球置顶开启 且 桌宠窗存在且置顶」（由 `main.ts` 注入的 `setBallPeerOnTopProbe()` 判定）时执行；`&&` 短路使 probe 每 1s 才被调用一次。1s 是修正延迟与调用成本的折中，`moveTop()` 不抢焦点 / 不改位置尺寸 / 不触发内容重绘，成本可忽略，不改变单光标仲裁与拖球性能 |
+| 240 | `electron/desktopCharacter.ts` `CURSOR_TICK_MS` | 桌宠眼神跟随全局光标采样周期 **33ms**（≈30Hz） | ⚠️ 保留 | v3.0.1-beta.10：桌宠窗默认整体穿透、窗内 mousemove 收不到屏外光标，故由主进程轮询 `screen.getCursorScreenPoint()` 换算成相对角色窗左上角的 DIP 坐标，经 `dc:cursor` IPC 推给渲染层让眼神全屏跟随。33ms 是流畅度与 IPC 频次的折中（拖拽弹簧已验证该坐标系与窗口 DIP 对齐，无需额外 DPI 换算） |
+| 241 | `src/character/CharacterApp.tsx` 眼神偏置除数 | 角色眼睛偏移灵敏度除数 **170**（px→归一化 [-1,1] 换算），沿用原 `onMouseMoveEye` 灵敏度 | ⚠️ 保留 | v3.0.1-beta.10：由窗内 mousemove 改为主进程 `dc:cursor` 推送后，复用同一除数反算眼神偏移，保证手感不变 |
+
+## 二十六、v3.0.1-beta.11 新增（剧情节点侧栏首帧定位 / 图标锚点弹出动效）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 242 | `src/styles/index.css` `.stories-panel` 基态 `transform` | 收起缩放系数 **0.92**（`scale(0.92)`）；朝图标侧微移 **6px**（`translateX(-6px)`） | ⚠️ 保留（新增） | v3.0.1-beta.11：与 `.queue-dock-panel` 的 `scale(0.92)` / `translateX(6px)` 镜像同款（请求队列图标在面板右侧，剧情节点图标在面板左侧，故位移符号取反）。0.92 是「轻微撑开」而非用户否定的「先很小再放大」；6px 只是把基态往图标方向轻推，给出「从图标弹出」的轴心感，**不是**旧版 224px 级别的位移滑入。与 `transform-origin: left center` 配合，保证收起朝图标侧收拢、不卡在图标中间 |
+| 243 | `src/styles/index.css` `.stories-panel` / `.stories-panel.open` `transition` | 动画时长 **0.24s**；缓动 `cubic-bezier(0.22, 0.61, 0.36, 1)`；`visibility` / `pointer-events` 用 **0s** 时长 + 延时切换 | ⚠️ 保留（沿用 + 改写） | 0.24s 与 ease-out 缓动沿用 v3.0.1-beta.7 的观感定值，本版未改数值；**改写**的是 `visibility` / `pointer-events` 从「0.24s 时长」改为「0s 时长 + `calc(0.24s * var(--anim-speed,1))` 延时」，与 QueueDock 同款延时切换，保证动效被门禁 kill 时元素直接落基态（收起）、不会卡在展开末态。所有时长写成 `calc(... * var(--anim-speed, 1))`，**时长类乘倍率**（不是除），受设置内「动效速度」控制 |
+| 244 | `src/styles/index.css` `.stories-panel` `transform-origin` | `left center` | ⚠️ 保留（新增） | v3.0.1-beta.11：把缩放轴心钉在面板左缘（紧邻 `.stories-tab` 图标那一侧），是「从图标开始弹出去」的几何依据；与 `.queue-dock-panel` 的 `right center` 镜像。非数值，但属本轮动画契约的关键定值，一并登记 |
+| 245 | `src/hooks/useStoriesPanel.ts` `useState` 缺省 / `bounds` 兜底 | `top` 缺省 **64** px、`bottom` 兜底 **120** px、`bounds` 兜底 `minTop: 8` / `maxTop: 100000` / `bottomOffset: 120` | ⚠️ 保留（未改动） | 本轮**未改数值**。这些只是 JS 首帧前的占位，修复后由「节点挂载感知 → paint 前同步 `recomputeBounds()`」在首帧 paint 前覆盖为按地标实测钳制的值，故 64/120 不再会被用户看到。登记以备审计：若今后改条件渲染时序，必须保证钳制仍发生在 paint 前 |
+| 246 | `src/hooks/useStoriesPanel.ts` 边界常量 | `TOP_GAP = 6` / `BOTTOM_GAP = 4` / `MIN_PANEL_H = 120` / `STORIES_PEEK_MS = 1500` | ⚠️ 保留（未改动） | 均为 v3.0.1-beta.7 / beta.8 既有定值，本轮零改动；列出以说明首帧钳制复用的就是这套既有边界语义（顶部停在 chat-header 底线 + 6px 下，底部停在 composer toolbar 顶线 + 4px 上，最短高 120px，悬停未进面板 1500ms 自动收回） |
+| 247 | `scripts/verify-stories-panel.mjs` 变异自证用例数 | **15** 组内置变异（首帧钳制 / 动画锚点 / 分组登记 / 位置记忆首帧同步 / StrictMode 重登记） | ⚠️ 保留（新增） | 每组把源码按典型回退方式改坏后重跑断言，要求 `fail > 0`（闸门变红），否则闸门本身判失败。15 为当前断言面覆盖的回退路径条数，新增断言时应同步补变异用例 |
+
+## 二十七、v3.0.1 正式版新增（桌宠多窗口同显 / 拖放贴边 / 看门狗 / 展开置顶）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 248 | `electron/desktopCharacter.ts` `CASCADE_OFFSET` | 多窗口级联偏移 **28**（px） | ⚠️ 保留（新增） | 每个勾选「显示」的角色各拥独立桌面窗，按启用序号相对右下角默认位额外偏移 n×28，避免多个角色完全重叠。28 为肉眼可分辨又不至于拉得太散的观感取值 |
+| 249 | `electron/desktopCharacter.ts` `CHAR_BODY_W` / `CHAR_BODY_H` / `CHAR_BODY_BOTTOM_GAP` | 角色本体几何 **190×228** / 距窗口底 **10px**（与 `src/styles/character.css` 的 `.dc-character` 一致） | ⚠️ 保留（v3.0.11 扩展用途） | 原用于「按角色可见区而非整窗（340×420）」做位置钳制（修拖不到上半屏/左边沿）。v3.0.11 起同时作为**动态窗口尺寸 + 脚点锚点**的唯一真源：`winSizeForScale` 用 190/228/10 反推窗外扩量，`footFromStored` 用 10 反推脚点。三值与 CSS 严格对应，改 CSS 必须同步改这里 |
+| 250 | `electron/desktopCharacter.ts` `DC_SCALE_MIN` / `DC_SCALE_MAX` | 钳制 scale 合法区间 **0.6~5.0** | ⚠️ 保留（v3.0.11 扩展用途） | 与滚轮缩放范围一致；`clampPos` 读 per-window 有效 scale（预览期由主进程先写入 st.scale）反解窗口原点合法区间。v3.0.11 起同一区间还驱动 `winSizeForScale` 的动态尺寸，并参与脚点补偿；越界值统一钳回合法区间 |
+| 251 | `electron/desktopCharacter.ts` `DRAG_WATCHDOG_MS` / `DRAG_WATCHDOG_POLL_MS` | 拖拽看门狗「光标静止」超时 **9000ms** / 检查周期 **1000ms** | ⚠️ 保留（新增，P2 硬化） | 修「偶发松开鼠标仍在拖动」：`drag-start` 以当时物理光标位置建立心跳基线（`watchdogCursorX/Y`），每 1s 采样 `screen.getCursorScreenPoint()`——光标仍在位移则刷新 `dragStartedAt` 视为活跃拖拽（正常长按 ≥9s 不被误伤）；只有光标静止满 9s 仍 dragging 才强制收尾（清标志 + persistPos + 恢复穿透）。绝不在 `springStep` 内刷新 `dragStartedAt`，否则 pointerup 丢失后看门狗永不触发。9s 远大于正常静止停顿、又不至于让卡死状态太久；1s 低频检查独立于 60Hz 物理定时器，成本可忽略。renderer 侧 window 级 pointerup/cancel/blur 兜底为主，看门狗是最后一道 |
+| 252 | `electron/floatingBall.ts` `reassertFloatingBallOnTop('panel-expand')` | 面板展开 / 重播动画时立即重申 Z 序（新增 reason 字面量 `'panel-expand'`） | ⚠️ 保留（新增） | 修「悬浮球面板展开动画期间被桌宠盖住、约 1s 后才突然顶上」：在此之前只靠 1s 节流的 poll 兜底。现在 `expandPanel` / `undoCollapse` 在面板可见后立即 moveTop 三窗，动画全程在桌宠之上。非数值，但属本轮 Z 序契约关键分支标识，一并登记 |
+| 253 | `electron/desktopCharacter.ts` `DC_BUBBLE_MAX_LEN` | 桌宠气泡推送的正文最大长度 **120** 字（超出截断加省略号） | ⚠️ 保留（新增） | v3.0.2 新增「绑定对话新消息实时弹气泡」：桌宠头顶是文字气泡，长消息整段塞入会挤爆气泡框，故超长截断。120 字与气泡 max-width 286px 相称；完整原文始终在对话列表里可见，气泡只是预览 |
+| 254 | `src/character/CharacterApp.tsx` `DC_MENU_ANIM_MS` | 右键菜单收回动画时长 **140** ms | ✅ 已删除 | v3.0.3：改为 `menuAnimMs(s)` 派生 —— `readCharacterAnimParams(s).menuSec × 1000 × getGroupAnimSpeed(s, 'character')`，与 CSS 端 `calc(var(--dc-menu-anim) × var(--anim-speed))` **严格同源**。仍用 setTimeout 而非 `animationend`（动效被关时该事件不触发，依赖它会导致菜单关不掉）。⚠️ 倍率必须取 **character 分组倍率**，用 `readAnimSpeed(document)` 会读到全局倍率，与自定义档下 CSS 实际生效的分组倍率不一致 ⇒ 菜单「闪一下消失 / 卡住不消失」 |
+| 255 | `src/components/CharacterStage.tsx` `STAGE_ZOOM_MIN` / `STAGE_ZOOM_MAX` / `STAGE_ZOOM_STEP` / `WHEEL_SENSITIVITY` | 舞台缩放区间 **0.6~5.0** / 步长 **0.05** / 滚轮灵敏度 **0.0012** | ⚠️ 保留（区间已调整） | v3.0.2 新增「模型大小」滑块，与舞台滚轮缩放共用同一套常量。**v3.0.3：上限由 1.9 收窄到 1.6**（用户拍板 Q1：舞台与桌面滚轮区间必须**完全一致**，1.9 档位彻底删除 —— 不保留、不钳制、不提示）。滑块与滚轮范围一致，避免两者互相把模型调出预期范围；灵敏度 0.0012 为滚轮单像素增量对应的缩放比例 |
+| 256 | `src/styles/character.css` `dcBubbleIn` / `dcMenuIn` / `dcMenuOut` 时长与缓动 | 气泡 **0.18s linear** / 菜单弹入 **0.14s linear** / 菜单收回 **0.14s linear forwards** | ✅ 已改造（时长变量化） | v3.0.3：时长不再写死，改为 `calc(var(--dc-*-anim, 默认) * var(--anim-speed, 1))`，默认值为气泡 0.18s / 菜单 **0.20s**（用户拍板由 0.14s 上调，使动画肉眼可辨）；菜单幅度加 `scale 0.96→1` + `translateY 6px`，缓动仍为 **linear**（用户偏好）。新增 `dcBubbleOut` 关键帧与 `.dc-bubble.closing` 收回态（`pointer-events: none`）。`--anim-speed` 此前角色窗 CSS 完全没接，本轮接上后菜单/气泡才真正受速度倍率影响（呼吸动画 `dcBreathe` **不接**，见 Q-5） |
+
+## 二十九、v3.0.3 新增（桌宠体验增量：频率可调 / 动画可细调 / 舞台高清）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 257 | `src/utils/lineSchedule.ts` `LINE_MIN_INTERVAL_MS` / `SPEAK_RATE_MAX` / `SPEAK_RATE_DEFAULT` | 最小请求间隔硬下限 **1000ms** / 频率上限 **60** 条每分钟 / 出厂默认 **2** 条每分钟 | ⚠️ 保留（新增） | v3.0.3：频率派生的**唯一真源**，渲染层（角色窗调度器）与主进程（第二道防线护栏）共用同一份 `deriveLineSchedule` ⇒ 护栏与调度不可能漂移。1000ms 硬下限保证任何频率都不突破「最多 60 条/分」（用户拍板口径）；出厂 2 条/分与 v3.0.2 的 30s 护栏同值，存量用户升级后行为不回退 |
+| 258 | `src/types.ts` `DesktopCharacter.speakRate` | 角色级主动说话频率（条/分钟，0~60，缺省 2） | ✅ 已提取（新增） | v3.0.3：角色级可调，持久化于 `settings.desktopCharacters[]`，写入遵守「整数组覆盖」（HC-8）。0 = 完全不主动说话（连调度定时器都不创建）。UI 位于「桌宠角色」面板的角色卡片内 |
+| 259 | `src/types.ts` `AppSettings.animCharacterMenuSec` / `animCharacterBubbleSec` / `animCharacterBubbleBaseSec` / `animCharacterBubbleStepSec` / `animCharacterBubbleMaxSec` | 桌宠动画细调五参数（菜单时长 / 气泡时长 / 停留基准 / 每档递增 / 停留上限） | ✅ 已提取（新增） | v3.0.3：三参数（基准 / 每 20 字 / 上限）**全部开放**给用户（用户拍板 Q5），菜单与气泡时长亦可调。放在 `AppSettings` **顶层扁平字段**（`db.ts` 的 `saveSettings` 是顶层浅合并，嵌套对象需额外写合并分支，扁平字段零风险）。默认值 0.20 / 0.18 / 3 / 1 / 10，钳制区间由 `readCharacterAnimParams` 统一负责 |
+| 260 | `src/styles/character.css` `--dc-menu-anim` / `--dc-bubble-anim` | 菜单/气泡动画的**基准秒数**（由设置写入，非写死） | ⚠️ 保留（新增） | v3.0.3：CSS 侧一律写成 `calc(var(--dc-*-anim, 默认) * var(--anim-speed, 1))`，基准秒数只有一个真值（设置）。JS 侧卸载计时用 `menuAnimMs` / `bubbleAnimMs` 从**同一份** `readCharacterAnimParams` + `getGroupAnimSpeed(settings,'character')` 派生 ⇒ 两侧严格同源，不会出现「闪一下消失 / 卡住不消失」 |
+| 261 | `src/styles/character-panel.css` `.stage-model` 盒子尺寸 / `.stage-viewport` `perspective` | 舞台模型盒子 `calc(190px × var(--stage-zoom,1))` / 视口透视 `calc(900px × var(--stage-zoom,1))` | ⚠️ 保留（新增） | v3.0.3：舞台缩放从「视口内放大（transform: scale 插值）」改为「**角色真实大小**」—— 盒子按 zoom 真实放大，浏览器按最终尺寸重采样 ⇒ 与桌面桌宠同一条渲染路径（清晰）。透视距离同步放大 ⇒ 相对畸变不变，旋转手感与 v3.0.2 一致。同时**移除** `will-change: transform`（合成层会强制按 1× 栅格化后插值，是模糊根因之一） |
+
+| 262 | `electron/main.ts` 桌宠主动说话兜底护栏 `gap = 30_000` | 主进程派生间隔两路都缺失时的**最后兜底 30000ms**（warn 一次，不再静默） | ⚠️ 保留（新增，显式登记） | v3.0.3 QA O3：固定 30s 已删除，但「角色未绑定对话或 speakRate 缺失」时仍无从判定真实频率，宁可保守回落到 30s 并打一次 `[nianyu] 桌宠语句间隔无法判定，回退 30s 护栏` 告警。这是设计上的兜底而非遗留常量：正常路径永远走方案 A（渲染层 `targetIntervalMs`）或方案 B（按绑定对话反查角色 `speakRate`），仅两路皆空才触发；不再静默，便于审计 |
+| 263 | `src/components/CharacterStage.tsx` `lastCommittedZoomRef` / `STAGE_ZOOM_EPS=1e-6` | 落盘判重 ref 与 **1e-6** 容差 | ⚠️ 保留（新增） | v3.0.3 QA D1：pointerup 提交后浏览器还会派发 blur，且拖动停顿 >200ms 时去抖也会先提交一次；若不判重 ⇒ 一次拖动落盘 2 次 + 广播 2 次（违反 PRD A5 / R1-AC5）。`lastCommittedZoomRef` 在组件生命周期内只增不减，与 `lastWrittenZoomRef`（回声抑制、用完即清）语义不同不可混用；1e-6 与 STAGE_ZOOM_STEP=0.05 同口径判「同值」 |
+| 264 | `src/character/CharacterApp.tsx` `CHARACTER_BUBBLE_MAX_CHARS = 80` | 桌宠气泡正文上限 **80 个码点**（按 `[...s]` 截断，emoji 代理对不切半） | ⚠️ 保留（新增） | v3.0.3 QA O4：原实现用 UTF-16 `slice(0,80)`，遇到 emoji 会把代理对切成半个乱码。改为码点切片，字数上限不变；80 与气泡 max-width 相称，完整原文仍在对话里 |
+
+
+## 三十、v3.0.4 新增（多时间单位 / 舞台与动画修复 / 关于页）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 265 | `src/utils/lineSchedule.ts` `UNIT_MINUTES` / `RATE_PRECISION` | 单位换算系数 **min=1 / hour=60 / day=1440**；归一精度 **12 位小数** | ⚠️ 保留（新增） | v3.0.4：单位只作视图换算，真源恒为条/分钟。12 位精度保证「每天 1 条」= 1/1440 ≈ 0.000694444444 条/分不被抹成 0，且派生间隔精确 86400000ms；若用 6/9 位会有 55ms 级误差 |
+| 266 | `src/components/CharacterCollection.tsx` 单位滑块范围 | 分钟 **0~60** / 小时 **0~3600** / 天 **0~86400**（均由 `rateMaxForUnit = 60 × 系数` 派生） | ⚠️ 保留（新增） | 用户明确取消秒档。上界由 60 条/分 × 换算系数派生，保证「显示值 = 实际值」，不出现过去「设了 N 实际只有 M」的幽灵 Bug；成本警示阈值仍按真源判断 |
+| 267 | `src/styles/character.css` reduced-motion 降级时长 | 菜单/气泡在系统减少动画时保留 **0.01ms** 极短线性淡入淡出；无限呼吸动画彻底关闭 | ⚠️ 保留（新增） | v3.0.4 P1：旧实现 `animation:none!important` 抹掉菜单/气泡四个关键帧，而基态可见⇒用户完全看不到动画。0.01ms 兼顾无障碍（无大幅运动）与视觉反馈（非瞬现） |
+| 268 | `src/theme/ThemeContext.tsx` `animDocKind` | 角色窗传 `'character'`，本组件不再以 `'main'` 调用 `applyAnimControl` | ⚠️ 保留（新增） | v3.0.4 P1：同 document 两套门禁样式互相覆盖（缓存按 document 单例）⇒ character 分组对菜单/气泡的门控静默失效。非数值但属本轮动画契约关键分支标识 |
+| 269 | `src/components/AboutModal.tsx` GitHub 链接 | `https://github.com/qufang888/Nianyu-Chat` | ⚠️ 保留（新增） | 关于页新增 GitHub 按钮；经 `api.openExternal()` 打开，失败静默降级。作者署名中文系保持「前方」 |
+
+## 三十一、v3.0.5 新增（频率输入框 / 单位持久化 / 关于页 / 动画 reduced-motion）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 270 | `src/components/CharacterCollection.tsx` `RATE_UNIT_ORDER` | 自动兜底尝试顺序 **`['min','hour','day']`** | ⚠️ 保留（新增） | v3.0.5：**仅在角色没有持久化单位偏好时**（老数据/升级用户）用于自动挑第一个能显示 ≥1 条的单位。已有偏好则严格尊重用户选择，绝不自动切换——否则会出现「用户选分钟→界面跳成天→再点分钟又被跳回天」的下拉框打回死循环，观感等同「设置点了没反应」 |
+| 271 | `src/types.ts` `DesktopCharacter.speakRateUnit` | 新增 **展示单位偏好** 字段（`'min'|'hour'|'day'`，缺省 `'min'`） | ✅ 已提取（新增） | v3.0.5 P1：此前单位只是组件内 state，重开面板即重置回「分钟」，导致「5 条/天」的真源 0.003472 条/分在分钟档被 `Math.round` 抹成 0 ⇒ 界面显示「0 条/分钟」但角色仍在说话。本字段**只影响展示与输入单位，不参与频率派生**（派生仍只看 `speakRate`），随角色写入 `settings.desktopCharacters[]`，遵守 HC-8 整数组覆盖 |
+| 272 | `src/components/CharacterCollection.tsx` `resolveRateDisplay` 的 `tooSmall` 判据 | `tooSmall = rate > 0 && value === 0` | ⚠️ 保留（新增） | v3.0.5：三态标签的唯一判据——`0` ⇒「已关闭」；`tooSmall` ⇒「不足 1 条/{unit}」；其余 ⇒「N 条/{unit}」。与 `rate===0` 分支互锁后**逻辑上不可能输出「0 条/单位」**（QA 用 102 组边界组合实跑验证无一组命中） |
+| 273 | `src/styles/character.css` `@media (prefers-reduced-motion: reduce)` 保留范围 | 仅 `.dc-svg` / `.dc-modelimg` 置 `animation: none !important`；`.dc-bubble` / `.dc-menu`（含 `.closing`）**已彻底移出** | ✅ 已收窄（关键决策） | v3.0.5 P1（用户第三次反馈动画失效）：Windows「设置→辅助功能→视觉效果→动画效果」关闭即命中该媒体查询，前两版分别用 `animation:none` 与 `0.01ms`，**用例都等价瞬现**。现在只压制无限循环的呼吸/游走；菜单/气泡是短促的进/出反馈（0.18s/0.20s 一次结束），且应用内「动效三档」已是唯一权威（关掉后由 `html.anim-off` 切到可见终态，不卡首帧）。⚠️ 不要把它们塞回本块——渲染级实证见《版本更新记录》v3.0.5 §D |
+| 274 | `src/App.tsx` 三个桌宠导航 handler 的 `setAboutOpen(false)` | `onDcOpenChat` / `onDcOpenStage` / `onDcOpenCollection` **首行**关闭关于弹窗 | ⚠️ 保留（新增） | v3.0.5 P1：`AboutModal` 根节点是 `.modal-mask`（`position:fixed; inset:0; z-index:10001`）全屏遮罩，只切 view 不关弹窗 ⇒ 界面被盖住，用户以为「点了没反应」。async 的 `onDcOpenChat` 该调用必须在所有 `await` 之前。同类全屏模态（QIP 预览 / 各类编辑器 / onboarding）**有意不关**，理由见 App.tsx 注释 |
+| 275 | `src/components/CharacterCollection.tsx` `SpeakRateInput` 提交口径 | 空串 / 非数字 / 纯 `-` ⇒ **回退当前真源值**（不写 0）；负数 ⇒ 0；越界 ⇒ 钳到当前单位上界；小数 ⇒ 四舍五入 | ⚠️ 保留（新增） | v3.0.5：输入框最大的坑是「用户清空输入框」——若按常规归一化写成 0，等于**静默关闭主动说话**（功能消失了却没有任何提示）。故空值一律回退当前值而非 0；编辑中间态只存本地草稿，失焦/回车才提交，且 `editingRef` 守卫保证编辑中不被外部更新覆盖 |
+
+## 三十二、v3.0.6 新增（VRM 生命感 / 桌面分辨率 / 模型包编码兼容）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 276 | `src/character/ThreeModelView.tsx` `VRM_BLINK_MIN_GAP_MS=2200` / `VRM_BLINK_RANDOM_MS=3000` / `VRM_BLINK_DURATION_MS=130` | 自动眨眼间隔 **2.2~5.2s** 随机、单次时长 **130ms**（约 8 帧@60fps） | ⚠️ 保留（新增） | v3.0.6：接近真人无意识眨眼频率；130ms 用正弦脉冲（0→1→0）避免硬切。与 `blink` prop 取并集 |
+| 277 | `src/character/ThreeModelView.tsx` `VRM_BREATH_PERIOD_SEC=4.2` / `VRM_BREATH_ANGLE=0.019` / `VRM_IDLE_PERIOD_SEC=7.5` / `VRM_IDLE_ANGLE=0.023` | 呼吸 **4.2s / ≈1.1°**、待机摆头 **7.5s / ≈1.3°** | ⚠️ 保留（新增） | v3.0.6：基于 normalized bone 的 rest 角度做正弦位移（不是累加），长跑无漂移；幅度极低避免变形异常。用户模型无内嵌动画（animations=0），这些是"像真人在动"的唯一来源 |
+| 278 | `src/character/ThreeModelView.tsx` `DESKTOP_RESOLUTION_SCALE_MIN=1.5` / `MAX_PIXEL_RATIO=12` | 【v3.0.12 改写】1.5× 超采样常量**已退役**（仅留导出兼容，不再被渲染链使用）；桌面 `resolutionScale` 恒 **1**、pr=**dpr**；`MAX_PIXEL_RATIO=12` 保留作极端 dpr 兜底 | ⚠️ 保留（语义变更） | v3.0.6~v3.0.11：桌宠画布被 CSS `transform: scale()` 放大，须同步抬缓冲。v3.0.12：角色改 1:1 布局盒 + 窗口物理放大，继续按 scale 抬 rs 会在每档滚轮触发 `setPixelRatio` → **帧缓冲重分配**（「一跳一跳」闪动首因），故退役；上限 12 断言（K20）仍保留 |
+| 279 | `electron/characterAssets.ts` `decodeZipName()` | ZIP 文件名按 **UTF-8 flag(bit11)** 判断；flag 未置时用「半角假名⇒GBK / 全角假名⇒CP932 / GB2312 一二字库命中数」区分编码 | ⚠️ 保留（新增） | v3.0.6：adm-zip 默认 decoder 无条件 UTF-8。GBK 中文包解出乱码、SJIS 日系包"静默错名"（早瀬優香→憗悾桪崄，不产生 U+FFFD），导致 GLTF/Live2D 外链资源 404。两编码字节空间重叠、round-trip 无法区分，必须用编码特征判别。已端到端验证 UTF-8/GBK/SJIS/CP932 九组全对 |
+| 280 | `src/character/ThreeModelView.tsx` GLB clip 选择 `prefers` 正则 | `/idle\|loop\|breath\|stand\|taiki\|待機\|アイドル/`（带单词边界） | ⚠️ 保留（新增） | v3.0.6：此前只播 `animations[0]`，首段若是 T-pose/瞬时动作则"看起来不动"。现按命名优先（带边界避免 `standard` 误命中 `stand`），无命名命中则取时长最长 clip |
+
+## 三十三、v3.0.7（可见待机动作幅度上调）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 281 | `src/character/ThreeModelView.tsx` v3.0.7 动画幅度组 | 呼吸 **0.12rad/缩放3%**、转头 **0.28rad**、点头 **0.15rad**、侧倾 **0.06rad**、手臂外张/前后 **0.16rad**、身体摇摆 **0.052rad**；周期 3.6/6.4/5.3/9.7/4.8/5.7/8.3s | ⚠️ 保留（上调） | v3.0.6 的 0.019/0.023rad 在 228px 角色上位移 <0.4px 肉眼不可见（QA 实证），用户反馈「只有眼睛眨、身体头手都不动」。v3.0.7 提升 8~20 倍至 2.7~8px 可见区间。各周期刻意错开避免机械感；所有幅度基于 rest 姿态做正弦增量，不累加不漂移。门禁 K17 用**区间下限**断言（≥0.1/≥0.25/≥0.12/≥0.14/≥0.05），微调不误报 |
+
+## 三十四、v3.0.8（VRM 自然站姿 / 视线跟随 / 动作幅度）
+
+> 补注：舞台窗视线归一化**复用角色窗 #241 的 170px 除数**（`STAGE_EYE_DIVISOR`），口径不变、不新增编号。
+
+> 本节与《使用说明.md》《README.md》《软件内使用指南》的「VRM 自然站姿 / 视线跟随 / 动作幅度（v3.0.8）」条目口径一致：加载时探测骨骼真实臂角，从 T-pose 摆成手臂下垂约 **15°** 的自然站姿（兼容 A-pose 与 VRM0），叠加呼吸/摇头/摆臂；眼球与头部跟随鼠标（角色窗走全局光标，角色舞台走主窗鼠标）；**眼睛跟随是独立功能**，幅度 0% 身体静止时眼神仍跟随；角色卡片「动作幅度」滑块 0~100%、步长 5%、缺省 100%；设置页「桌宠动画细调」新增「待机动作」「视线跟随鼠标」两个子开关，受「桌面角色动画」分组与动效三档门禁约束。
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 282 | `src/character/vrmPose.ts` `VRM_BASE_ARM_SLOPE_DEG` | 自然站姿目标：臂干离竖直 **15°** | ⚠️ 保留（新增） | T-pose（≈90°）修正 −75°；选 15° 避免手臂插进身体。用户拍板采纳默认值；想更外张可改 20~25° |
+| 283 | `src/character/vrmPose.ts` `VRM_ARM_NATURAL_THRESHOLD_DEG` | 探测角 **<25°** 视为已自然，不修正 | ⚠️ 保留（新增） | 兼容坐姿 / A-pose 导出模型，防止把已经下垂的臂强行外张 |
+| 284 | `src/character/vrmPose.ts` `VRM_BASE_ARM_MAX_CORRECT_DEG` / `VRM_BASE_ARM_FALLBACK_DEG` | 单次修正上限 **80°**、探测失败回退 **−70°** | ⚠️ 保留（新增） | 挡住异常绑定数据导致的手臂翻折 |
+| 285 | `src/character/vrmPose.ts` `VRM_BASE_ARM_FORWARD_DEG=10` / `VRM_BASE_ELBOW_BEND_DEG=12` / fallback `6` | 上臂前屈 **10°**、肘微屈 **12°**（缺前臂骨骼时前屈退到 6°） | ⚠️ 保留（新增） | `frontSign = sign(lookAt.faceFront.z)` 自动适配 VRM0 / VRM1；前臂骨骼本次首次抓取 |
+| 286 | `src/character/vrmPose.ts` `VRM_GAZE_MAX_YAW_DEG=30` / `VRM_GAZE_MAX_PITCH_DEG=22` | 眼球最大左右 **30°** / 上下 **22°** | ⚠️ 保留（新增） | 与 `eye` 的 ±1 饱和值对应；再大眼球会翻白。屏幕下方 ⇒ pitch 正 ⇒ 低头 |
+| 287 | `src/character/vrmPose.ts` `VRM_GAZE_HEAD_RATIO=0.35` / `VRM_GAZE_SMOOTH_TAU=0.08` | 头部跟随比例 **35%** / 平滑时常数 **0.08s** | ⚠️ 保留（新增） | 眼球全量、头 35% 才自然；30Hz 光标靠 τ 抹平。幅度=0 时头部凝视分量**不乘幅度**，保证眼神独立 |
+| 288 | `src/character/vrmPose.ts` `VRM_GAZE_DISTANCE=5` | 视线目标距头部的世界单位 **5**（模型高 2 单位） | ⚠️ 保留（新增） | 足够远避免视差抖动；目标对象挂在 scene 下，`vrm.lookAt.target = gazeMarker` 自动跟随 |
+| 289 | `src/character/ThreeModelView.tsx` `VRM_BASE_BLEND_SEC=0.4` / `VRM_HOLD_SMOOTH_TAU=0.2` | 自然站姿淡入 **0.4s** / 拖拽菜单让位 **0.2s** | ⚠️ 保留（新增） | 防止从 T-pose 瞬跳；关闭门禁时加载瞬间直接落一次自然站姿，rAF 内不再写骨骼 |
+| 290 | `src/components/CharacterCollection.tsx` `MOTION_AMP_MIN=0` / `MAX=1` / `STEP=0.05` / `DEFAULT=1` | 幅度滑块范围 **0~1**、步长 **0.05**、缺省 **1** | ⚠️ 保留（新增） | 每角色独立持久化（`DesktopCharacter.motionAmplitude`），走 patchCharacter 整数组覆盖（HC-8）；缺省 1 保证老用户零感知 |
+
+## 三十五、v3.0.9（视线方向修正 / 缩放上限）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 291 | `src/character/vrmPose.ts` `mapEyeToAngles` | `pitchRad = -y * VRM_GAZE_MAX_PITCH_DEG` 中的**负号** | ⚠️ 保留（关键修复） | v3.0.9：屏幕 Y 向下为正、世界 Y 向上为正，必须翻转。删掉负号会导致「光标往上、眼球/头往下」（用户实测 bug）。K19 变异自证 27 专守此负号 |
+| 292 | `src/character/vrmPose.ts` `applyGazeHead` | `rig.gaze.pitch = smooth(..., -pitchRad * r, ...)` 中的**负号** | ⚠️ 保留（关键修复） | v3.0.9：head bone 的 rotation.x 正值=低头（QA 用真实 THREE 验证 VRM0/VRM1 一致），抬头需负值，故写入 gaze.pitch 时取反。与 #291 缺一不可；只改一处会造成眼球与头方向分裂 |
+| 293 | `electron/desktopCharacter.ts` `DC_SCALE_MAX=2.0` / `CharacterStage` `STAGE_ZOOM_MAX=2.0` / `CharacterApp` 滚轮 `min(2.0,…)` | 缩放上限 **2.0**（下限 0.6、步长 0.05 不变） | ⚠️ 保留（放宽） | v3.0.9：应「最大仍偏小」反馈由 1.6 放宽到 2.0；桌面滚轮与舞台滑块**同步**，避免两端口径漂移。旧 1.6 存量数据照常保留（在合法区间内） |
+
+## 三十六、v3.0.10（视线分版修正 / 500% 缩放不糊）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 294 | `src/character/vrmPose.ts` `faceSign = faceFrontZ<0 ? 1 : -1` | VRM0 ⇒ +1、VRM1 ⇒ -1 的头俯仰符号 | ⚠️ 保留（关键修复） | v3.0.10：真实 THREE 实测两版 head.rotation.x 俯仰符号相反（VRM0 正=抬头、VRM1 负=抬头）。写死会导致「光标上头却下」，反复修不好。K19 变异自证专守 |
+| 295 | `electron/desktopCharacter.ts` `DC_SCALE_MAX=5.0` / `CharacterStage` `STAGE_ZOOM_MAX=5.0` / `CharacterApp` 滚轮 `min(5.0)` | 缩放上限 **5.0**（500%） | ⚠️ 保留（放宽） | v3.0.10：应「最大 500%」要求由 2.0 放宽；下限 0.6/步长 0.05 不变；桌面与舞台同步 |
+| 296 | `src/character/ThreeModelView.tsx` `MAX_PIXEL_RATIO=12` / `Live2DView` `Math.min(12,…)` | pixelRatio 上限 **12**（仅作极端 dpr 兜底） | ⚠️ 保留（语义收窄） | v3.0.10 覆盖 dpr2×scale5 的极端 pr=10；v3.0.12 起桌面 pr=**dpr** 恒定（不再随 scale 走 `dpr×S` 公式），12 只防外部传入异常值 / 超高 dpr。K20「pr 上限 12 + 舞台盒子解耦」断言仍守此常量，勿删 |
+
+## 三十七、v3.0.11（动态窗口尺寸 / 脚点锚点 / 反转钳制 / 视线除数）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 297 | `electron/desktopCharacter.ts` `DC_PAD_X` / `DC_HEAD_TOP` | 左右留白 **75** = (340−190)/2、头顶留白 **182** = 420−10−228 | ⚠️ 保留（说明更正） | 由基准 340×420 与 190×228/10 派生。放大时角色在窗内左右各留 75px、头顶留 182px，与 scale=1 观感一致。**菜单定位 v3.0.15 改为锚定光标**：不再靠 `right:6px` 或角色 rect，改由 `computeMenuAnchor(e.clientX, e.clientY, win)` 算菜单左上角（光标右侧 10px、垂直居中；右侧空间不足翻到左侧、上下越界钳制），与角色尺寸 / `--dc-scale` 无关。气泡亦由固定 246px 改为 `bottom:calc(10px + 228px*var(--dc-scale,1) + 8px)`，#298 记录的 S=5 重叠 ≈904px 已解决 |
+| 298 | `electron/desktopCharacter.ts` `winSizeForScale` | `w=max(340,⌈190S+150⌉)`、`h=max(420,⌈228S+192⌉)` | ⚠️ 保留（公式冻结） | S≤1 不收缩；S>1 线性扩张。校验点：S=1→340×420、S=2→530×648、S=5→1100×1332。**与 CSS `.dc-character` 的 1:1 布局盒 `calc(190px*var(--dc-scale))`/`calc(228px*var(--dc-scale))`/bottom:10 严格同源，改 CSS 必须同步**。K21 + `verify-dynamic-window-behavior.mjs` 锁公式字面量，v3.0.12 一字未改。v3.0.12 补充：1:1 渲染后气泡重叠问题已由 calc bottom 解决（旧固定 246px 的缺陷见 #297） |
+| 299 | `electron/desktopCharacter.ts` `footFromStored` / `storedFromFoot` | 存储坐标 = 脚点 −**(170,410)** | ⚠️ 保留（新增） | 旧版窗口恒 340×420 ⇒ `foot=(x+170,y+410)` 对全部存量数据无条件成立；scale 变化只改窗口原点不改存储 ⇒ **零迁移、零双写**。所有读写 `DesktopCharacter.x/y` 的位置写入路径统一经 `storedFromFoot`（`persistPos`）；`dc:set-scale` 里 `next[idx]={...next[idx],scale:clamped}` 原样保留 |
+| 300 | `electron/desktopCharacter.ts` `clampAxis` | `min>max` 时**反转区间**（覆盖工作区） | ⚠️ 保留（关键修复） | 角色大于工作区（1080p+S=5：228×5=1140>1040）时 `minY>maxY`，旧 `Math.max(min,Math.min(v,max))` 钳死为单值 ⇒ 「空气墙」。反转后 `clampAxis(v,hi,lo)` 保留整段行程、仍可头贴顶。K21 可证伪用例专守此分支 |
+| 301 | `electron/desktopCharacter.ts` `DC_PREVIEW_RESTORE_MS` | 预览兜底 **3100ms** | ⚠️ 保留（新增） | 略晚于渲染层 3000ms 预览过期；舞台异常关闭未提交时让窗口尺寸回到落盘 scale（渲染层已回退，窗口必须同步回退）。提交时 `cancelPreviewRestore(id)` 撤销；`resizeCharacterWindow` 内绝不 `saveSettings`。**v3.0.12 补充**：预览期 resize 经 `ResizeCoalescer` 合并到每帧一次，提交时 `resizeCoalescer.cancel(id)` 清排队；滚轮每档 live 由 CharacterApp 180ms 去抖后一次 `dcSetScale` 落盘 |
+| 302 | `CharacterApp` `DC_EYE_DIVISOR` / `CharacterStage` `STAGE_EYE_DIVISOR` | 视线归一化除数基准 **170**，实际除数 **170 × scale/zoom** | ⚠️ 保留（新增） | 放大后光标扫过角色全宽的像素距离同比增大，除数不乘 scale ⇒ 眼球/头部转角随放大倍数缩小（「眼神跟不上手」）。两端口径同值 170，桌宠乘 `scale`（随 `.dc-root` 的 `--dc-scale`）、舞台乘 `zoom`（随 `--stage-zoom`）；effect 依赖加入 scale/zoom 保证重订阅。K21 门禁 + 可证伪用例覆盖 |
+
+## 三十八、v3.0.12（桌宠缩放架构重构：1:1 布局盒 / resize 合并 / 菜单贴身）
+
+> 本节与《README.md》《使用说明.md》《软件内使用指南》的桌宠缩放口径一致。P1~P6 拍板详见
+> `docs/desktop-scale-refactor-v3.0.12-design.md`。**窗口几何数学（winSizeForScale / 脚点互换 /
+> clampAxis / clampPos / resizeCharacterWindow / moved 守卫）全部冻结**，存量 x/y/scale 零迁移。
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 303 | `src/styles/character.css` `.dc-root` / `.dc-character` | `--dc-scale` 唯一渲染驱动写在 **`.dc-root`**（默认 1）；角色盒 `calc(190px*var(--dc-scale,1))` × `calc(228px*var(--dc-scale,1))`，`transform` 仅 `translateX(-50%)` | ⚠️ 保留（重构） | S=1/2/5 角色真实盒 190×228 / 380×456 / 950×1140；浏览器按最终尺寸栅格化，消除 transform 合成层插值跳变。I3 门禁 + 行为脚本实跑三档尺寸守此契约；不要再写回 `.dc-character` 的 scale 变换 |
+| 304 | `electron/desktopCharacter.ts` `ResizeCoalescer.FRAME_MS` | 合并窗口 **16ms** | ✅ 已移除（v3.0.14） | 恒定大窗后缩放零 resize，合并器失去用途；原 16ms 合并逻辑连同 `beginWheelGesture` / `wheelGestures` 一并删除。`verify-dynamic-window-behavior.mjs` 37 条零漂移断言仍直接实跑保留的导出工具 `resizeCharacterWindow` |
+| 305 | `src/character/CharacterApp.tsx` `DC_WHEEL_COMMIT_DEBOUNCE_MS` | 滚轮停手 **180ms** 后一次 `dcSetScale` 落盘 | ⚠️ 保留（说明更正） | 每档先 `dcSetScaleLive`（不落盘、不广播；**v3.0.14 起主进程零 resize**，旧描述「主进程合并 resize」已失效），停手后一次写盘 + 广播；拖拽中暂停滚轮响应避免与弹簧抢尺寸。旧实现每档 saveSettings + 广播是抖动与同步 IO 来源 |
+| 306 | `src/character/CharacterApp.tsx` `computeMenuAnchor` / `DC_MENU_*` | 光标右侧间距 **10px**、屏幕工作区留白 **6px**、外形上界 **182×200** | ⚠️ 新增（v3.0.15，取代 v3.0.12 的角色 rect 锚点） | 光标屏幕坐标 = `e.client + window.screenX/Y`；菜单屏幕左上角优先 `cursor+(10,−100)`，右空间不足（`x+10+182>avail.right−6`）则翻到 `cursor−10−182`；纵向钳到 `[avail.top+6, avail.bottom−200−6]`，最后换算回窗口局部。**边界全部用屏幕工作区**（`screen.avail*`），因恒定大窗原点常为负（如 −422），只夹窗口局部会让贴屏顶/底边右键的菜单出屏（QA P1）。`DC_MENU_H=200` 取真机实测高度保证垂直居中零偏差。位置只在右键那一刻算一次，无 `useLayoutEffect`、不随 scale 漂移；`.dc-menu` class / 动画 / 三条关闭路径一字未动（I5 守恒） |
+| 307 | `src/styles/character-panel.css` `.stage-inner` / `.stage-model` / `.stage-viewport` | 内层 **block + padding 12px + `margin:auto`**；外层 **`safe center`** | ⚠️ 保留（关键修复） | 旧 flex 居中在子元素大于视口时裁掉起点侧且不可滚（舞台放大显示不全根因）。block + auto margin：放得下时居中，放不下时退化为起点对齐、两端可滚；外层 safe center 兜住交叉轴。舞台放大仍按 `--stage-zoom` 真实盒（K7 不动） |
+| 308 | `src/character/CharacterApp.tsx` `resolutionScale={1}` / `src/styles/character.css` `.dc-bubble` | 桌面渲染分辨率倍率恒 **1**（pr=dpr）；气泡 `bottom=calc(10px + 228px*var(--dc-scale,1) + 8px)` | ⚠️ 保留（重构） | 窗口物理变大即 1:1 清晰，不再逐档 `setPixelRatio` 重分配帧缓冲（R1 首因）；气泡 S=1 仍 246px、S=5 为 1158px，顺带修 #298 重叠。i18n 无新增 key |
+
+## 三十九、v3.0.13（滚轮手势级窗口管理 / 舞台旋转可视盒完整可滚）
+
+> 本节与《README.md》《使用说明.md》《软件内使用指南》的桌宠缩放口径一致。窗口几何数学
+> （winSizeForScale / 脚点互换 / clampAxis / clampPos / resizeCharacterWindow 默认路径 /
+> moved 的 >0.5px 守卫）与 `scripts/verify-dynamic-window-behavior.mjs` 全文保持冻结。
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 309 | `electron/desktopCharacter.ts` `DC_WHEEL_GESTURE_IDLE_MS` / `wheelGestures` | 滚轮手势空闲 **220ms** | ✅ 已删除（v3.0.14） | 真机实测：手势首尾两次窗口大跳（原点 −912px / +684px）就是用户看到的瞬移/闪烁；恒定大窗后无需手势状态机。 |
+| 310 | `electron/desktopCharacter.ts` `beginWheelGesture` / `resizeCharacterWindow(..., skipClamp)` | 手势第一档一次性预扩到 `DC_SCALE_MAX=5.0`，**跳过 clampPos** | ✅ 已删除（v3.0.14） | 预扩策略已整体废弃。`resizeCharacterWindow` 保留为**导出工具**（`verify-dynamic-window-behavior.mjs` 37 条零漂移断言继续实跑），产品路径不再调用；`skipClamp` 参数仅接口兼容保留。 |
+| 311 | `electron/desktopCharacter.ts` `DC_FIXED_WIN_SIZE` / `dc:set-scale-live` / `dc:set-scale` | 窗口创建时固定为 `winSizeForScale(DC_SCALE_MAX)` = **1100×1332**；缩放期**零 setBounds** | ⚠️ 新增（v3.0.14，取代 309~311 旧策略） | 窗口从创建到销毁尺寸/位置不变，脚点由 `bottom:10px` 天然钉死；20 档滚轮窗口 bounds 逐字节相同、脚点 0px 漂移。`clampPos` 改用 `DC_FIXED_WIN_SIZE` 反解工作区边界（S=5 时与旧值逐像素一致）；`footFromStored`/`storedFromFoot` 仍以 340×420 为基准 ⇒ 存量 x/y 零迁移。3.1s 兜底改为只重发 `dc:state`（不再 resize）。 |
+| 312 | `src/components/CharacterStage.tsx` `rotatedOverflowY` / `.stage-inner` `padding-block` | 旋转视觉溢出 `= max(0, |sin a·sin b|·190z + |cos a|·220z − 220z)`，纵向内边距 `12 + 0.6×extra` | ⚠️ 新增 | 3D 旋转把水平边投影出竖直分量：S=5 + rotX=-40° + rotY=70° 时视觉高 1416px、布局盒 1100px、旧滚动区仅 1124px ⇒ 上下各约 146px 永远滚不到；解析值 316.5px 与真机 DOM 实测 316px 同量级，新增 padding 201.9px ≥ 需求 146px；rot=0 仍为 12px。 |
+| 313 | `src/styles/character-panel.css` `.stage-viewport` `contain: paint` / `ThreeModelView` `resize` / `Live2DView` `fit` | 舞台视口绘制硬裁剪；渲染器尺寸未变早退 + resize 后同帧补绘 | ⚠️ 新增 | `contain:paint` 防止 3D 合成层画出舞台边界；`setSize`/`renderer.resize` 会清空后备缓冲，同帧补一次 render 杜绝「滚轮闪一下」（不降低最终分辨率）。 |
+
+## 四十、v3.0.18（本地加密 / 日记身份隔离 / 加密备份容器）
+
+> 以下常量是 v3.0.18 加密与日记功能的唯一真源，改动必须同步本表与《使用说明.md》《版本更新记录.md》。
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 314 | `electron/secureStore.ts` `MAGIC` / `MAGIC_BYTES` / `HEADER_BYTES` | 魔数 **`NYENC001`**（8B ASCII）、IV **12B**、AuthTag **16B**、头 **36B** | ⚠️ 新增（v3.0.18） | 密文与旧明文靠魔数 O(1) 判定，迁移天然幂等；魔数不匹配一律按明文读，认证失败抛 `E_DECRYPT_FAILED`，绝不降级。`verify-diary-crypto-migration.mjs` 行为级断言 |
+| 315 | `electron/secureStore.ts` `KEY_FILE_NAME` / `loadOrCreateKey` | 密钥文件 **`nianyu-master.key`**，`userData` 根，JSON `{v:1,alg:"aes-256-gcm",key:base64(32B),created_at}`，非 Windows chmod 0600 | ⚠️ 新增（v3.0.18） | 独立于 dataDir，解决「先读设置才能定位数据目录」的鸡生蛋；**不进 dataDir / 不进备份**；丢失不可恢复，不提供重置 |
+| 316 | `electron/secureStore.ts` `writeAtomic` / `writeText` | 临时文件后缀 **`.nyenc.tmp`** + `renameSync` 原子替换 | ⚠️ 新增（v3.0.18） | 防止崩溃产生半密文；所有 db/skills/proactive/diary/matches 写盘均走此路径 |
+| 317 | `electron/secureStore.ts` 错误码 | **`E_KEY_MISSING` / `E_KEY_CORRUPT` / `E_DECRYPT_FAILED`** | ⚠️ 新增（v3.0.18） | 无密钥恢复抛 E_KEY_MISSING 且不清空数据；密钥损坏保持明文 status=failed；篡改/错密钥不回退明文 |
+| 318 | `electron/diary.ts` `DIARY_FILE` / `NO_SELF_ROLE` | 日记文件 **`diary.json`**，集合键 **`diaries`** / **`diary_summaries`**；内部兼容哨兵 **`'none'`** | ⚠️ 新增（v3.0.18） | 摘要是独立顶层集合，绝不复用 `MemoryEntry`；`selfRoleId='none'` 是字符串字面量而非 null，仅用于历史数据迁移/门控，不作为新建回退 |
+| 319 | `electron/diary.ts` `canRoleAccessDiary` / `collectArtifactsForRole` / `shouldGenerateComments` | 门控唯一真源：总开关 AND 名单；产物必须 roleId 归属 + 身份册匹配 + `sourceUpdatedAt` 一致 + 快照仍可见 | ⚠️ 新增（v3.0.18） | 只注入已产生且仍可见的留言/摘要，日记正文永不进 prompt；`verify-diary-ai-isolation.mjs` 行为级断言 |
+| 320 | `electron/diaryTone.ts` `DIARY_POS_MOODS` / `DIARY_NEG_MOODS` / 阈值 | POS **开心/撒娇/心动**，NEG **生气/低落/难过**；warm `affinity>=60 && POS`；NEG 且 affinity<30 → `skip`，其余 snarky；`affinity<40` 且非平静 → snarky | ⚠️ 新增（v3.0.18） | 低好感差情绪「本次不留言」是合法结果；后缀要求「以该角色身份」，不出现 AI / 模型 / 系统指令 |
+| 321 | `electron/backup.ts` `BACKUP_EXTENSION` / `BACKUP_META_NAME` / `encryptBackup` | 备份后缀 **`.ny`**（UI 写 `.NY`）；容器内清单 **`_backup_meta.json`** 只是加密前载荷；成品首字节 **`N`**（不是 `PK`） | ⚠️ 新增（v3.0.18，后缀覆盖旧 `.zip` 口径） | 念语自有二进制容器，通用解压工具打不开；磁盘固定小写避免跨平台歧义，`dialogBridge.ts` 的保存/恢复过滤器同时含 `ny` 与 `zip`。`verify-diary-backup-compat.mjs` 行为级断言 |
+| 321a | `electron/backup.ts` `convertLegacyBackup` | 旧 ZIP → 同目录 **`_converted.ny`**（重名追加 `_1`/`_2`）；只读原包、整体加密透传内部字节 | ⚠️ 新增（v3.0.18 追加需求） | IPC `backup:convertLegacy`；已加密包再转换抛 `E_ALREADY_CONVERTED`；不解密内部媒体、不改原 ZIP |
+| 321b | `electron/secureStore.ts` `readBinary` / `writeBinary` / `SENSITIVE_EXTENSIONS` | 媒体与文本共用 **NYENC001** 信封；`tts-cache` 为唯一目录级明文例外 | ⚠️ 新增（v3.0.18 追加需求） | 聊天图片、头像、朋友圈配图、生图/视频、角色素材一律密文落盘；`nianyuimg` / `nychar` 均以 buffer 协议内存解密，不落明文临时文件 |
+| 322 | `src/utils/animControl.ts` `ANIM_GROUPS` `diary` / `verify-anim-trimode.mjs` ADDED | 分组 id **`diary`**，选择器 `.diary-panel` / `.diary-card` / `.diary-comment` / `.diary-summary` | ⚠️ 新增（v3.0.18） | 三档动效总开关可独立控制；不使用通配，流式 `.stream-char` / `.pseudo-char` 恒开豁免 |
+
+## 四十一、v3.0.19（可携带备份：一次性口令 + 跨机全量还原）
+
+> 以下常量集中在 `electron/portableBackup.ts`（纯 Node，零 electron import），QA 直接读取断言；改动必须同步本表与《使用说明.md §21》《版本更新记录.md》。
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 323 | `electron/portableBackup.ts` `MAGIC_V2` / `FORMAT_VERSION` / `HEADER_BYTES` | 魔数 **`NYENC002`**（8B ASCII）、格式版本 **2**、明文头 **112B**、载荷长度 **u64 BE** | ⚠️ 新增（v3.0.19） | v2 = 112B 明文头 + v1 信封载荷；`detectBackupKind` 按魔数三态识别（v2/v1/PK），不看扩展名；长度必须 `112+PAYLOAD_LEN` |
+| 324 | `electron/portableBackup.ts` `CROCKFORD` / `RAW_KEY_BYTES` / `PASS_CHARS` | 字母表 **`0123456789ABCDEFGHJKMNPQRSTVWXYZ`**（无 I/L/O/U）、`randomBytes(15)` → **24 字符**、6 组 ×4 以 `-` 连接 | ⚠️ 新增（v3.0.19） | 输入归一化 I/L→1、O→0、去 `-`/空格/下划线、转大写；口令只显示一次、不落盘、不进 meta/log |
+| 325 | `electron/portableBackup.ts` `KDF` | scrypt **N=2^15, r=8, p=1, keylen=32, maxmem=64MB, salt=16B** | ⚠️ 新增（v3.0.19） | 参数固化可复现；maxmem 显式 64MB 避开 Node 默认 32MB 边界；改 N/r/keylen 会破坏既有备份解封 |
+| 326 | `electron/portableBackup.ts` `WRAP_IV_BYTES` / `WRAP_TAG_BYTES` / AAD | 封装 IV **12B**、TAG **16B**、AAD = **头前 44B**（MAGIC+VER+HDR_LEN+APP_VERSION+SALT） | ⚠️ 新增（v3.0.19） | AES-256-GCM 封装 32B 主密钥；篡改 appVersion/salt/版本 → 认证失败 `E_BAD_PASSPHRASE`；**绝不裸放主密钥** |
+| 327 | `electron/portableBackup.ts` `META_NAME` / `collectFullStateSources` / `isExcludedFromBackup` | 清单 **`_backup_meta.json`**；分区 **`data/`** + **`userdata/`**；排除 `path-config.json` / `custom-data-path.txt` / `nianyu-master.key` / `tts-cache/**` / `*.nyenc.tmp` | ⚠️ 新增（v3.0.19） | 全量清单 6 类源 + 采纳主密钥；显式白名单收集 userData，机器本地配置不进包、不覆盖 |
+| 328 | `electron/main.ts` 4 个新 handler / `electron/preload.ts` + `src/ipc.ts` 相应 4 对 | **`backup:createPortable` / `backup:exportPortable` / `backup:restorePortable` / `backup:peekInfo`** | ⚠️ 新增（v3.0.19，既有 backup/cursor 通道零改动） | create/export 返回 `{path,passphrase}`；peek 免口令；restore 仅成功才 reload+relaunch+exit |
+| 329 | `src/main.tsx` document 捕获阶段拖放 / `src/utils/backupBus.ts` `isPortableBackupFile` | 仅 **`/\.ny$/i`** 接管，命中才 `preventDefault`+`stopPropagation`（drop 加 `stopImmediatePropagation`）；控件事件 `showCreated` / `requestRestore` / `dragActive` | ⚠️ 新增（v3.0.19） | 主窗与小窗共用入口，零改 MiniChat/ChatWindow/cursorCoverState；其他文件（zip/vrm）放行，快速导入零回归 |
+| 330 | `src/components/PassphraseDialog.tsx` / `BackupRestoreHost.tsx` | 自绘弹窗复用 `.modal-mask/.modal` + `useRetract(...,'theme')`；无 `window.alert/confirm/prompt` | ⚠️ 新增（v3.0.19） | 动画复用 theme 组不新建分组；正文 `var(--color-text)`、无新增硬编码色值；14 主题 WCAG AA |
+
+
+## 四十二、v3.0.21（悬浮球双光标修复）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 331 | `src/cursor/types.ts` `NATIVE_HIDDEN_CLASS` | body 类 **`cursor-native-hidden`** | ⚠️ 新增（v3.0.21） | 与 `HIDDEN_CLASS='cursor-hidden'` 分离：引擎摘掉自身类时，独立压制层仍压住原生光标，避免悬浮球动态光标 + 底层原生光标双现 |
+| 332 | `src/styles/index.css` / `src/floating-ball.ts` baseCSS | `body.cursor-native-hidden, body.cursor-native-hidden *{cursor:none!important}` | ⚠️ 新增（v3.0.21） | 两份 document 各自定义；`!important` 压制 `.fb-ball{cursor:grab}` / `:active{cursor:grabbing}` 等元素级声明 |
+| 333 | `src/App.tsx` / `src/components/MiniChat.tsx` 覆盖门控 | `covered=true` → 合成 `mouseout` 后按开关加 `cursor-native-hidden`；`covered=false` / 关闭动态光标 → 移除 | ⚠️ 新增（v3.0.21） | 用 `cursorEnabledRef` 持有最新开关值，避免 effect 闭包旧值；合成 `mouseout` 仍保留，引擎字形照常立即隐藏 |
+
+## 四十三、v3.0.22（日记单一当前身份 / 自动迁移 / 大输入框）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 334 | `src/utils/diaryIdentity.ts` `DIARY_ERROR_NO_SELF_ROLE` / `DIARY_LEGACY_SENTINEL` | 错误码 **`E_DIARY_NO_SELF_ROLE`**、内部哨兵 **`'none'`** | ⚠️ 新增（v3.0.22） | 主进程 `diary:create` 严格门控抛带 code 的 Error；哨兵只用于历史数据兼容，不进入任何 UI 文案或新建回退 |
+| 335 | `electron/diary.ts` `migrateLegacyDiaries` / `DiaryStore.migrateLegacySelfRoles` | 归属迁移只写日记与摘要的 **`selfRoleId`**；不写 `updated_at`、不调用 `applyRevoke` | ⚠️ 新增（v3.0.22） | 幂等且摘要游标自洽；正文、留言、摘要文本与撤销状态逐字保留 |
+| 336 | `src/components/Settings.tsx` `#self-role-manage` / `focusSelfRoleTick` | 设置身份分区锚点 **`self-role-manage`**，自增 tick 触发跳转 | ⚠️ 新增（v3.0.22） | 日记无身份空状态跳到 `sub='self'` 并 `flashElement` 高亮；禁用原生弹窗 |
+| 337 | `src/styles/index.css` `.chat-input, .diary-input` | 输入框共用 `var(--input-bg, #f2f3f5)` / `var(--input-fg, #1f2329)` 声明块 | ⚠️ 新增（v3.0.22） | 与「输入框外观」设置同步；日记控件不再使用 `--color-input-bg`，零新增硬编码色值 |
+| 338 | `src/styles/index.css` `.diary-content-input` | 正文 textarea **`flex:1` + `min-height:320px`**，编辑态内联展开 | ⚠️ 新增（v3.0.22） | 编辑态隐藏列表避免双滚动主轴；无 `position:fixed/absolute` 覆盖抽屉 |
+
+## 四十四、v3.0.23（日记背景不透明 / 编辑器自适应 / 页内身份切换）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 339 | `src/styles/index.css` `.diary-panel` | **`background: var(--color-bg)`** + `flex:1 1 auto` / `min-width:0` / `min-height:0` | ⚠️ 新增（v3.0.23） | `--color-bg` 在普通主题为实色、aura/vibrant 为不透明渐变，14 主题 alpha 恒为 1；玻璃态不露桌面；`flex:1` 消除最大化时左侧窄块 |
+| 340 | `src/styles/index.css` `.diary-identity-picker` / `-label` / `-select` | 仅 `display:inline-flex` / `font-size` / `gap:6px` / `max-width:220px` | ⚠️ 新增（v3.0.23） | 配色完全继承全局 `select` 令牌（`--color-select-bg/--color-select-text/--color-primary`），**零新增硬编码色值** |
+| 341 | `src/components/DiaryView.tsx` 身份下拉 | 保留值 **`'current'`**（自我身份 id 为 UUID，不会冲突）；选项数 = `settings.selfRoles.length + 1` | ⚠️ 新增（v3.0.23） | 第一项复用 `diary.currentIdentity`；会话内 state/refs，不写 settings；切换清草稿；数据源禁止用 `api.getRoles()` |
+| 342 | `src/cursor/nativeCursorGuard.ts` / `CURSOR_FORCE_HIDE_EVENT` | 不变量函数 + body 类 `cursor-gate-off` / `cursor-hidden` / `cursor-native-hidden` | ⚠️ 新增（v3.0.23，并行 BugFix） | 无权威门控且无字形时解除两层原生压制；引擎 1s 巡检兜底；仲裁链路不变 |
+
+## 四十五、v3.0.24（日记 AI 留言排程 / 回复串 / 可见人物布局）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 343 | `electron/proactive.ts` `DIARY_STORE_FILE` / `DIARY_NHPP_KEY_PREFIX` | **`diary-nhpp.json`**、key 前缀 **`diary:`**（完整 `diary:{diaryId}:{roleId}`） | ⚠️ 新增（v3.0.24） | 与聊天 `proactive-nhpp.json` 完全隔离；聊天心跳永不扫描 diary key；导出函数签名与行为不变 |
+| 344 | `electron/diarySchedule.ts` `DIARY_HEARTBEAT_PHASE_MS` / `DIARY_TASK_ID_PREFIX` | 错峰 **15000ms**、任务 id 前缀 **`dct_`** | ⚠️ 新增（v3.0.24） | 日记心跳 60s/轮、启动延迟 15s；与聊天心跳各自每轮最多一条 |
+| 345 | `electron/diary.ts` `DIARY_REPLY_CHAT_N_CAP` / `DIARY_REPLY_KEYWORD_MAX` / `DIARY_REPLY_CHAR_BUDGET` | **16** 条最近单聊、**4** 条关键词补条、**6000** 字符硬预算 | ⚠️ 新增（v3.0.24） | P0/P1 永不丢条目；P4 受 `memReadLimit` 下调；回复 prompt 不含 diary.content |
+| 346 | `electron/diary.ts` `DIARY_REPLY_USER_MAX` / `DIARY_REPLY_THREAD_ITEM_MAX` / `DIARY_REPLY_TOP_MAX` / `DIARY_REPLY_ARTIFACT_MAX` / `DIARY_REPLY_SINGLE_CHAR_CAP` | 截断 **2000 / 1200 / 1200 / 2000 / 800** 字符 | ⚠️ 新增（v3.0.24） | 分别为用户本次原文 / 单条回复 / 顶层留言 / 门控产物块 / 单聊单条上限 |
+| 347 | `electron/main.ts` `DIARY_TITLE_TRUNC` / `DIARY_REPLY_SUMMARY_MAX` | 通知标题截断 **24** 字符、摘要 **120** 字符 | ⚠️ 新增（v3.0.24） | 角色名完整保留；通知统一走 `showNotifyCard` 且不传 force |
+| 348 | `src/styles/index.css` `.diary-role-list` | **`max-height:240px`** + `overflow-y:auto` / `overflow-x:hidden`，行 `min-height:22px`、gap **6px** | ⚠️ 新增（v3.0.24） | 全选/清空置于容器外；仅用主题令牌，14 主题零裸色值 |
+
+## 四十六、v3.0.25（总结/留言正交 · 回复草稿 · 编辑页溢出 BugFix）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 349 | `electron/diary.ts` `DiaryStore.revokeSummariesForRoles` | `applyRevoke([], summaries, roleIds, false)` —— diaries 参数恒为 **`[]`** | ⚠️ 新增（v3.0.25） | 重新总结只软撤摘要；空数组让留言循环空转，两类产物集合彻底正交 |
+| 350 | `src/components/DiaryView.tsx` `sendReply` | 提交时先 `setReplyDrafts(...:'')` 再 `await api.diaryReplyAdd(...)`；失败回填 `draft` 原文 | ⚠️ 新增（v3.0.25） | IPC 内含整轮 AI 生成，先清后等；`ok=false` / 抛错双路径恢复原文并保留错误提示 |
+| 351 | `src/styles/index.css` `.diary-editor` | 去掉 **`min-height:460px`**，改 `min-height:0` + `max-height:100%` + `overflow-y:auto/x:hidden` + `box-sizing:border-box` | ⚠️ 调整（v3.0.25） | 460px 在小窗把按钮顶出面板；面板自身滚动，外层不再异常滚动 |
+| 352 | `src/styles/index.css` `.diary-field--content` / `.diary-content-input` | **`min-height:min(320px, 30vh)`**（原 320px 硬编码）；textarea 追加 `max-width:100%` | ⚠️ 调整（v3.0.25） | 320px 仅作大窗上限，小窗按视口高度 30% 收缩；零新增裸色值 |
+| 353 | `src/styles/index.css` `.diary-role-pick` / `.diary-editor .diary-actions` | fieldset **`min-width:0`**；按钮区 **`position:sticky;bottom:0`** + `background:var(--color-panel)` | ⚠️ 新增（v3.0.25） | 抑制 fieldset 默认 `min-content` 顶破面板；滚动时保存/取消吸底可达，背景用主题令牌 |
+
+## 四十七、v3.0.25 追加需求（聊天回忆 / 自动总结 / 资格快照 / 替换旧串 / 排程倒计时）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 354 | `electron/diary.ts` `resolveMentionedDiary` | 标题匹配阈值 **2 字**；明确指代取该身份册**最近一篇**日记 | ⚠️ 新增（v3.0.25） | 最小可靠触发，避免每轮无差别注入；正文永不入回忆块 |
+| 355 | `src/types.ts` `frozen` / `DiaryEntry.scheduleTasks` | 产物 `frozen?: boolean` 快照标记；排程视图字段**只读不落盘** | ⚠️ 新增（v3.0.25） | 冻结项不撤销、不进正常门控、只在聊天回忆可见；排程复用 diary:list 同通道 |
+| 356 | `src/types.ts` `DEFAULT_SETTINGS.diaryAutoSummarize` / 主进程与设置 UI | 默认 **true**，判定 `!== false`（缺省即开） | ⚠️ 调整（v3.0.25） | 老用户无字段也自动生效；显式 false 才关闭 |
+| 357 | `electron/main.ts` `scheduleDiaryAi` | `contentUnchanged` 比较 date/title/content/allowAi/visibleRoleIds，未变更跳过总结 | ⚠️ 新增（v3.0.25） | 不重复总结未变更日记 |
+| 358 | `src/components/DiaryView.tsx` `DiarySchedule` / `formatCountdown` | 倒计时刷新间隔 **1000ms**；NHPP 动态评估阈值 **7×86400_000ms** | ⚠️ 新增（v3.0.25） | 每秒刷新、卸载清理 interval；未采样到具体时间不瞎编固定时刻 |
+| 359 | `src/i18n` 新增 10 个 `diary.schedule*` 键 + `settings.diaryAutoSummarizeV3025` | zh/en + 8 语言包共 **10 处**同步 | ⚠️ 新增（v3.0.25） | 四种模式 / 已完成 / 等待 / 动态评估 / 倒计时 / 自动总结提示全部走 i18n |
+
+## 四十八、v3.0.27（生图核查 / 生视频参数 / 进度框 / 日记布局与摘要回忆）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 360 | `electron/videoGenOptions.ts` `VIDEO_SIZE_MIN` / `VIDEO_SIZE_MAX` | **64 / 4096**（宽高各为正整数） | ⚠️ 新增（v3.0.27） | 原样透传用户字符串（仅 trim，保留大写 X）；非法回退默认并 warn |
+| 361 | `electron/videoGenOptions.ts` `VIDEO_SIZE_DEFAULT` | **`1280x720`** | ⚠️ 沿用（v3.0.27 登记） | size 非法回退值；UI 默认值一致 |
+| 362 | `electron/videoGenOptions.ts` `VIDEO_DURATION_ALLOWED` / `VIDEO_DURATION_DEFAULT` | **`[5,10,15]` / `5` 秒** | ⚠️ 新增（v3.0.27） | 仅三档，非法回退 5 并 warn |
+| 363 | `electron/videoGenOptions.ts` `VIDEO_NAME_MAX` / `VIDEO_NAME_DEFAULT_PREFIX` / `VIDEO_EXT` | **80** 字符 / **`gen_`** / **`.mp4`** | ⚠️ 新增（v3.0.27） | 名称只用于本地文件名；空名 `gen_时间戳` |
+| 364 | `electron/videoGenOptions.ts` `ILLEGAL_NAME_CHARS_RE` / `WINDOWS_RESERVED_RE` | `<>:"/\|?*` + `[\x00-\x1F\x7F]`；`CON/PRN/AUX/NUL/COM1-9/LPT1-9` | ⚠️ 新增（v3.0.27） | 命中保留名前置 `_`；中文 / emoji 保留 |
+| 365 | `electron/ai.ts` `generateImage` endpoint | 无参考图 **`/images/generations`**（body 无 `image`）；有参考图 **`/images/edits`**（`image` 为数组） | ⚠️ 调整（v3.0.27） | P0-IMG-1：严格 OpenAI 兼容供应商对 generations + image 返回 400 |
+| 366 | `electron/main.ts` `writeVideoBinary` | b64 优先（剥离 `data:...;base64,` 前缀），否则 fetch url；扩展名固定 `.mp4` | ⚠️ 新增（v3.0.27） | P0-VID-1：b64-only 供应商也能落盘；朋友圈同步受益 |
+| 367 | `src/utils/videoTaskState.ts` `AUTO_REMOVE_MS` / `VIDEO_TASK_KEY_SEP` | **8000ms** / **`\|`** | ⚠️ 沿用（v3.0.27 登记） | 完成卡自动移除；任务 key `chatType\|chatId\|prompt` |
+| 368 | `src/styles/index.css` `.diary-editor` `--diary-gap` / `--diary-content-min` / `--diary-check-gap` | **10px / 96px / 8px** | ⚠️ 新增（v3.0.27） | 间距公式 10+8=18px ≥ 8px；正文唯一 min 来源 |
+| 369 | `src/styles/index.css` `.diary-field--content` / `.diary-content-input` | `max-height:60%`；textarea `min-height:0; height:100%; max-height:100%; overflow-y:auto` | ⚠️ 调整（v3.0.27） | 取消双 `min(320px,30vh)`；超长文本内部滚动 |
+| 370 | `src/styles/index.css` `.diary-role-list max-height` | **240px**（v3.0.24 既有，保持不变） | ✅ 不回退（v3.0.27 复登记） | 40 人全选只在列表内滚动，按钮吸底不变 |
+| 371 | `electron/diary.ts` `buildDiaryBrief` 上限 | **80** 字 / **`0.7×`全文**；标题阈值 **≥2 字** | ✅ 不回退（v3.0.27 复登记） | 正文全文永不入 prompt；裸「日记」二字不触发 |
+| 372 | `src/i18n` 新增 8 个 `video.*` 键 | `name / namePlaceholder / size / sizeHint / duration / sec / invalidSize / useDefault`，zh/en + 8 locale 共 **10 处** | ⚠️ 新增（v3.0.27） | 复用既有 `video.close/generating/done/failed`，无占位符破损 |
+| 373 | `src/i18n` 新增 2 个 `settings.*` 缺配置提示键 | `settings.imageGenMissingConfigHint` / `settings.videoGenMissingConfigHint`，zh/en + 8 locale 共 **10 处** | ⚠️ 新增（v3.0.27 补修） | 用户可见文案零内联语言判断；8 个非 en locale 用 en 值兜底，非空、无占位符 |
+
+## 四十九、v3.0.28（错误诊断与故障排查指南）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 374 | `src/utils/errorDiagnosis.ts` `DETAIL_RULES` | 服务商 detail 关键词正则（quota / auth / forbidden / rateLimit / modelNotFound / contextLength / timeout / network / serverError / badRequest） | ⚠️ 新增（v3.0.28） | detail 优先于状态码；命中信号写入诊断 `signals` 供 UI 显示 |
+| 375 | `src/utils/errorDiagnosis.ts` `fromStatus` | 400/401/403/404/408/429/5xx → 诊断类型映射 | ⚠️ 新增（v3.0.28） | 仅在 detail 无命中时作为次级依据 |
+| 376 | `src/components/ErrorDiagnosisGuide.tsx` / `使用说明.md` | 六个核心错误类型的用户可见解释（400/401/403/429/500/503/网络） | ⚠️ 新增（v3.0.28） | 与内置指南、错误日志面板、软件内使用指南三处一致 |
+| 377 | `src/i18n` 新增 13 个诊断相关键 | `errorBubble.what/why/action/recovery/source/sourceDetail/sourceStatus/sourceFallback` + `settings.errorGuideTitle/errorGuideDesc/errorStatsTitle/errorStatsDesc/errorStatsEmpty`，zh/en + 8 locale 共 **10 处** | ⚠️ 新增（v3.0.28） | 8 个非 en locale 用 en 值兜底；无空值、无占位符破损 |
+
+## 五十、v3.0.29（连接探针 / 错误提示 / 工具栏开关态 / 通知卡片）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 378 | `electron/ai.ts` `CONNECTION_PROBE_MAX_REPLY_LEN` | **80** 字符 | ⚠️ 新增（v3.0.29） | 只在短回复上做错误占位词匹配，避免长正文误判 |
+| 379 | `electron/ai.ts` `CONNECTION_PROBE_OK_REPLIES` | `ok / okay / yes / success / succeeded / connected / works / working` + `正常 / 成功 / 可以 / 可用 / 好的 / 已连接 / 连接成功` | ⚠️ 新增（v3.0.29） | 归一化去引号 / 零宽字符 / 尾部标点后匹配大小写 |
+| 380 | `electron/ai.ts` `CONNECTION_PROBE_ERROR_PATTERN` | `error / failed / invalid / unauthorized / forbidden / rate limit / overloaded / unavailable / exception / sorry / refuse / 抱歉 / 无法 / 错误 / 失败 / 异常 / 不支持 / 不能 / 没有权限` | ⚠️ 新增（v3.0.29） | 明显错误占位一律判失败，防止「假成功」复发 |
+| 381 | `electron/ai.ts` `capFromStatus` | 2xx 空正文 → `null`；2xx JSON 含非空 `error` → `false`；400/415/422 → `false`；其余非 2xx → `null` | ⚠️ 调整（v3.0.29） | 全部 5 个调用点传入 `postChatRaw().text`；非 2xx 语义不变 |
+| 382 | `src/notify.ts` `NOTIFY_THEME_PALETTES` | **15 套**调色板（14 任务主题 + 应用真实 `dark`），每套 `bg/fg/secondary/accent/border/avatarFg/dark`，aura 另带 `gradient` | ⚠️ 新增（v3.0.29） | 每套颜色组合互不相同；正文/次要/标签对底色实测最低 5.33:1 ≥ WCAG AA |
+| 383 | `src/notify.ts` `cardCSS` | 无阴影，仅 `border` + 背景 / aura 渐变分层；关闭按钮 hover 由 `dark` 字段选两套 rgba | ⚠️ 调整（v3.0.29） | 原三分支 7 处 `box-shadow`（含 inset 镜面高光）全部移除 |
+| 384 | `src/utils/errorDiagnosis.ts` `AI_HELP_HINT` | zh：`如果无法自行解决，建议复制错误详情，并前往 AI 助手（如 ChatGPT、DeepSeek）询问解决方法。` / en 对应英文 | ⚠️ 新增（v3.0.29） | unknown 分类的 action/recovery 与旧 DIAGNOSES 兜底 solution 均在原提示下方追加 |
+| 385 | `src/i18n` 新增 2 个 `chat.*` 键 | `chat.sceneImageTip` / `chat.webSearchTip`，均为 `：{state}` / `: {state}`，zh/en + 8 locale 共 **10 处** | ⚠️ 新增（v3.0.29） | 主窗 / 小窗按钮 title 传 `common.on/off`；搜索中/失败优先级不变 |
+
+## 五十(一)、v3.0.30（日记搜索全面升级）
+
+| # | 位置 | 硬编码内容 | 状态 | 说明 |
+|---|------|-----------|------|------|
+| 386 | `src/utils/diarySearch.ts` `SEARCH_DEBOUNCE_MS` | **280ms** | ⚠️ 新增（v3.0.30） | 搜索框输入防抖，落在 PRD 250–300ms 区间；`searchText !== committedText` 时显示加载态 |
+| 387 | `src/utils/diarySearch.ts` `PAGE_SIZE` | **20** 条/页 | ⚠️ 新增（v3.0.30） | 主搜索结果分页；`searchDiaries` 默认 pageSize，UI「加载更多」用 `nextPage` |
+| 388 | `src/utils/diarySearch.ts` `SNIPPET_RADIUS` / `SNIPPET_MAX_LEN` | **72** 字上下文半径 / **180** 字片段上限 | ⚠️ 新增（v3.0.30） | 正文命中窗口前后各 72 字；超长围绕命中点居中截断并加省略号 |
+| 389 | `src/utils/diarySearch.ts` `WEIGHT` | `title=1300` / `content=1000` / `tags=1500`（basis 1000） | ⚠️ 新增（v3.0.30） | 标签 1.5 > 标题 1.3 > 正文 1.0；每次乘法立即 `Math.round` |
+| 390 | `src/utils/diarySearch.ts` `PHRASE_BONUS` / `COUNT_BONUS_PER_HIT` / `COUNT_BONUS_CAP_HITS` / `OR_MATCH_BONUS` | **1300**（+30%）/ **50**（+5%）/ **4**（封顶 +20%）/ **20000** | ⚠️ 新增（v3.0.30） | 短语连续命中加权、同字段多次命中加权与封顶、OR 多命中固定加分 |
+| 391 | `src/utils/diarySearch.ts` `RECENCY` | `d7=1100` / `d30=1075` / `d90=1050` / `d365=1025` / `else=1000` | ⚠️ 新增（v3.0.30） | 仅 relevance 排序生效；`today` 显式注入，本地日历天差 |
+| 392 | `src/utils/diarySearch.ts` `CONTINUOUS_SCORE_FLOOR` | **650000** | ⚠️ 新增（v3.0.30） | 由 `rankCandidates` 分数反推 700 档连续子串；600 档最高 600000，阈值安全隔离 |
+| 393 | `src/utils/diarySearchHistory.ts` `HISTORY_KEY` / `HISTORY_MAX` | **`nianyu.diary.search.history`** / **20** 条 | ⚠️ 新增（v3.0.30） | localStorage 只存关键词数组，去重置顶；storage 可注入，SSR 降级内存 Map |
+| 394 | `src/utils/diaryTags.ts` `TAG_MAX_COUNT` / `TAG_MAX_LEN` / `TAGS_ENABLED` | **10** 个 / **24** 字符 / **true** | ⚠️ 新增（v3.0.30） | 标签归一化唯一真源；`TAGS_ENABLED=false` 一处降级，旧数据无 tags 视 `[]` |
+| 395 | `src/components/DiaryView.tsx` `TEXTAREA_LEADING_LINES` / 定位延迟 | **2** 行 / **30ms** | ⚠️ 新增（v3.0.30） | 打开编辑态后按命中 offset 估行号并尝试滚动；不新增 rAF / 关键帧动画 |
+| 396 | `src/styles/index.css` `.diary-search-panel` / `.diary-result-snippet` | `max-height:44vh` / `max-height:160px` | ⚠️ 新增（v3.0.30） | 高级面板与长片段在窄窗内部滚动；仅用主题变量，零新增硬编码色值 |
+| 397 | `src/i18n` 新增 47 个 `diary.*` 搜索/标签键 | zh/en + 8 locale 共 **10 处**一致，`{count}` 占位符逐字一致 | ⚠️ 新增（v3.0.30） | 高级面板 / 结果卡片 / 历史 / 快捷键提示全部走 `t()`；DiaryView 无用户可见裸中文 |
+
+## 五十(二)、v3.0.30 追加（多行为主动调度：场景生图 / 朋友圈 / 随机事件）
+
+| 编号 | 位置 | 值 | 状态 | 用途 |
+| --- | --- | --- | --- | --- |
+| 398 | `electron/activeBehaviors.ts` `DEFAULT_TUNINGS.scene_image` | 基线 day=0.30/night=0.08；高峰 [12,18,20]×1.3；冷却 10min；每日上限 6；采样窗 2h；疲劳 0.5/6h；全局间隔 3min | ⚠️ 新增（v3.0.30） | 场景生图独立强度曲线/冷却/频率；主动程度倍率 0.3~1.8 全局缩放 |
+| 399 | `electron/activeBehaviors.ts` `DEFAULT_TUNINGS.moment` | 基线 day=0.18/night=0.05；高峰 [8,12,19,22]×1.4；冷却 45min；每日上限 3；采样窗 3h；疲劳 0.7/12h；全局间隔 8min | ⚠️ 新增（v3.0.30） | 朋友圈独立生活模拟调度参数；每日上限仍与既有 `dailyMomentLimit` 双保险 |
+| 400 | `electron/activeBehaviors.ts` `DEFAULT_TUNINGS.random_event` | 基线 day=0.22/night=0.04；高峰 [10,15,20]×1.25；冷却 25min；每日上限 5；采样窗 2h；疲劳 0.6/8h；全局间隔 5min | ⚠️ 新增（v3.0.30） | 随机事件独立调度参数 |
+| 401 | `electron/activeBehaviors.ts` `activityScale` | 0~1 → **0.3~1.8** 倍率（线性） | ⚠️ 新增（v3.0.30） | 用户「主动程度」滑块映射，不暴露 NHPP 数学参数 |
+| 402 | `electron/activeBehaviors.ts` `LOG_KEEP` / `RECENT_KEEP` / `DEDUP_WINDOW_MS` / `DEDUP_KEEP_PER_SCOPE` | **200** / **60** / **6h** / **40** | ⚠️ 新增（v3.0.30） | 判定日志与全局协调滚动上限、内容指纹去重窗口；只存摘要不存正文 |
+| 403 | `electron/activeBehaviors.ts` 场景判定阈值 | 差异分 **0.35**（真场景变化）；视觉价值 **0.3**；地点变化 +0.45、特殊 +0.30、时段 +0.15、动作 +0.10 | ⚠️ 新增（v3.0.30） | 区分真场景变化与普通对话/表情变化，防止无意义生图 |
+| 404 | `electron/activeBehaviorRuntime.ts` `STORE_FILE` / 落盘防抖 / 心跳相位 | **`active-behaviors-nhpp.json`** / **400ms** / **30s** | ⚠️ 新增（v3.0.30） | 独立加密 store；心跳错峰避开聊天(0s)/日记(15s) |
+| 405 | `electron/activeBehaviorRuntime.ts` 随机事件打断抑制 / 过期候选 | 用户 90s 内有消息=对话中 → 延迟；过期候选 **24h** 后 pruning 不补发 | ⚠️ 新增（v3.0.30） | 全局协调避免打断与重启补发 |
+| 406 | `src/types.ts` 默认新增字段 | `*Enabled: true`、`*Activity: 0.4`、`activeBehaviorRoles: {}` | ⚠️ 新增（v3.0.30） | 老用户平滑升级，缺省视为开启/保守主动程度 |
+| 407 | `src/i18n` 新增 7 个 `settings.activeBehaviors*`/`settings.ab*` 键 | zh/en + 8 locale 共 **10 处**一致 | ⚠️ 新增（v3.0.30） | 设置页三开关+三滑块文案全部走 `t()` |
+
+## 五十(三)、v3.0.30 追加（模型/供应商兼容性升级 + 角色级主动行为）
+| 编号 | 位置 | 值 | 状态 | 用途 |
+| --- | --- | --- | --- | --- |
+| 408 | `electron/capabilityProbe.ts` `CAPABILITY_REGISTRY` | 35+ 能力维度；quick/standard/deep 三档；costly=音频/视频/生图等 | ⚠️ 新增 | 能力探针维度注册与分批；费用副作用能力默认不跑 |
+| 409 | `electron/capabilityProbe.ts` `SOURCE_RANK` | measured=4 > interface-check=3 > metadata=2 > declared=1 > none=0 | ⚠️ 新增 | 能力判断来源优先级；名字仅 hint 不作依据 |
+| 410 | `electron/capabilityProbe.ts` 失败分类 | 401/403=auth、429=quota、400/415/422=param-incompatible/interface-not-open、5xx/0=network、504=timeout | ⚠️ 新增 | 失败不冒充不支持；仅明确不支持才 unsupported |
+| 411 | `electron/capabilityProbe.ts` `keyFingerprint` | FNV-1a，取前 6 位，不存原文 | ⚠️ 新增 | 缓存键含 Key 指纹但不泄露原文 |
+| 412 | `electron/paramCompat.ts` max_tokens 变体 | standard=max_tokens / completion=max_completion_tokens / output=max_output_tokens | ⚠️ 新增 | 参数兼容映射；默认 standard 保持基线 |
+| 413 | `electron/paramCompat.ts` reasoning 风格 | reasoning_effort / thinking(budget) / enable_thinking / none | ⚠️ 新增 | 单写法下发避免严格网关整体 400 |
+| 414 | `electron/behaviorModelRouter.ts` 降级链 | 指定模型→全局默认→角色绑定→安全跳过 | ⚠️ 新增 | 主动行为模型路由；不伪造成功 |
+| 415 | `electron/activeBehaviors.ts` `KIND_TO_FIELD` | scene_image→sceneImage、random_event→randomEvent、moment→moment | ⚠️ 修复 U1 | 行为类型到设置字段的显式映射，修复裸模板拼接读不到开关 |
+| 416 | `src/types.ts` `activeBehaviorRoles` 分组字段 | enabled/activity/frequency/cooldownMin/dailyLimit/model；undefined=继承 | ⚠️ 新增 | 角色级主动行为覆盖；删键=恢复继承 |
+| 417 | `src/i18n` 新增 23 个 `settings.ab*`/`roleActiveBehavior.*` 键 | zh/en + 8 locale 共 10 处一致 | ⚠️ 新增 | 设置页模型选择与角色级配置文案全部走 `t()` |
+
+## 五十(四)、v3.0.30 追加（模型字段占位提示与真实值分离）
+| 编号 | 位置 | 值 | 状态 | 用途 |
+| --- | --- | --- | --- | --- |
+| 418 | `src/utils/modelFieldHints.ts` `baseUrlPlaceholder` | 按 provider 差异化：openai-compatible=example.com/v1、anthropic-compatible=your-gateway.com/v1、gemini=官方 v1beta、local=localhost:11434 | ⚠️ 新增 | 仅作输入占位示例，绝不写入 value；官方直连隐藏字段无占位 |
+| 419 | `src/utils/modelFieldHints.ts` `effectiveBaseUrl` | 用户输入优先，空值回落 PROVIDER_DEFAULTS.baseUrl | ⚠️ 新增（历史Bug修复） | 内部默认与用户输入分离；保存/探测/拉取统一走此真源 |
+| 420 | `src/components/ModelEditor.tsx` `onProvider` | 切换供应商不再写入 baseUrl/model 到 value，仅保留用户输入与更新 maxContext | ⚠️ 修复 | 历史 Bug：示例/默认值被写进真实输入框 |
+| 421 | `src/i18n` 新增 4 个 `model.apiKeyPh*`/`model.modelIdPh*` 键 | zh/en + 8 locale 共 10 处一致 | ⚠️ 新增 | API Key/模型 ID 占位提示按供应商差异化 |
+
+## 五十(五)、功能升级（Skills/Plugins + 微信式时间 + 狗头军师）
+| 编号 | 位置 | 值 | 状态 | 用途 |
+| --- | --- | --- | --- | --- |
+| 422 | `electron/skillRuntime.ts` | 资源最多 3 份 / 单份 6000 字符 / 总计 12000 / 正文 20000 / 路径 160；调用记录 60 条 | ⚠️ 新增 | 按需加载预算与状态追踪，防止提示词膨胀 |
+| 423 | `electron/skillRuntime.ts` `SKILL_BLOCKED_RESOURCE_EXT` | js/mjs/cjs/ts/tsx/jsx/sh/bat/cmd/ps1/exe/py 等 25 类 | ⚠️ 新增 | 技能资源脚本扩展名一律拒绝（红线） |
+| 424 | `electron/pluginRuntime.ts` | 工具名 64 / 参数 2000 / URL 2048 / 超时 20s / 结果 8000 | ⚠️ 新增 | AI tool_calls 与 IPC 共用的受控边界 |
+| 425 | `electron/pluginRuntime.ts` `PLUGIN_BUILTIN_HANDLERS` | 4 个静态键：goutou.knowledge_search / profile_upsert / profile_get / workflow_status | ⚠️ 新增 | 内置插件本地工具白名单，非任意 JS 执行 |
+| 426 | `electron/pluginRuntime.ts` `PLUGIN_HTTP_DEFAULT_HOSTS` | localhost / 127.0.0.1 / [::1]；https 默认放行 | ⚠️ 新增 | http 白名单默认口径，额外主机需用户配置 |
+| 427 | `electron/goutouKnowledge.ts` | 单文件 200000 / 分段 600 / 合并阈值 40 / 最多 120 文档 / topK 3 | ⚠️ 新增 | 知识库导入与按需检索预算 |
+| 428 | `electron/goutouTools.ts` | 档案字段 24 / 单字段 200 / 关键事件 30 | ⚠️ 新增 | 有限档案，不保存整份聊天 |
+| 429 | `electron/goutouWorkflow.ts` | 最多 6 步 / 历史 30 条 / 结果 12000 | ⚠️ 新增 | 多步骤工作流状态机与环形记录 |
+| 430 | `src/utils/chatTime.ts` | 默认 5 分钟；选项 1/5/10/30/60；分钟 60000ms；日 86400000ms | ⚠️ 新增 | 时间分组阈值唯一真源，日期分隔按自然日 |
+| 431 | `src/types.ts` 新增设置 | pluginHttpWhitelist=[] / chatTimeGroupMinutes=5 / goutouPlugin 默认配置 | ⚠️ 新增 | 老用户缺省平滑升级，重启保留 |
+| 432 | `src/i18n` 新增 44 个 `settings.chatTime*`/`chatTime.*`/`goutou.*` 键 | zh/en + 8 locale 共 10 处一致 | ⚠️ 新增 | 设置面板文案全部走 i18n |
+
+## 五十(六)、v3.0.30 追加（tokens 三态循环与主动消息 hover 提示）
+| 编号 | 位置 | 值 | 状态 | 用途 |
+| --- | --- | --- | --- | --- |
+| 433 | `src/utils/tokenFormat.ts` K/M 除数 | 1000 / 1000000 | ⚠️ 新增（返工修订） | tokens 显示单位换算唯一真源；不足 1000 时 k 档退 exact；m 档始终按 M 单位显示，不退化为 K |
+| 434 | `src/utils/tokenFormat.ts` 小数位 | K 档 `toFixed(1)`（1 位）/ M 档 `toFixed(2)`（2 位） | ⚠️ 新增（返工修订） | K 档 38.6K；M 档 0.04M / 38.60M；M 档 2 位小数保证常见量级不为 0.00M，三态可见 |
+| 435 | `src/utils/tokenFormat.ts` 非有限数归一 | `Number.isFinite` 为假 → 0 | ⚠️ 新增 | NaN / ±Infinity 不产生 NaN 文案 |
+| 436 | `src/styles/index.css` `.token-bar` hover 强度 | `color-mix(... var(--color-primary) 14% / 24%, transparent)` | ⚠️ 新增 | hover 背景与聚焦环均由主题变量派生，无硬编码颜色 |
+| 437 | `src/i18n` 新增 5 个 `chat.tokenBarHoverTip`/`chat.idleReplyHover*` 键 | zh/en + 8 locale 共 10 处一致 | ⚠️ 新增 | 点击提示与四态 hover 文案全部走 `t()` |
+| 438 | `electron/updater.ts` 网络阶段超时与重试 | `CONNECT_TIMEOUT_MS=15s`（连接/TLS/302 等待，每个重定向跳重新计时）；`DOWNLOAD_IDLE_TIMEOUT_MS=30s`（**仅响应头到达后**的数据空闲，data 重置）；`DOWNLOAD_TOTAL_TIMEOUT_MS=15min`（单次下载总上限）；`NETWORK_RETRY_MAX=2`（可恢复错误额外重试次数）；`RETRY_BACKOFF_MS=[1000,2000]`（第 1/2 次重试退避）；`SHA256_RETRY_MAX=2` 保持 | ⚠️ 新增 | v3.0.31 T02：修复「连接/重定向等待被错误计入 30s 数据空闲」导致误报「连接空闲超过 30 秒」的程序缺陷；区分连接超时/读空闲超时/总超时；校验缺失、内容异常、4xx 不重试；硬编码值改动需同步本表 |
+
+## 五十(七)、v3.0.31 发版新增硬编码
+| 编号 | 位置 | 值 | 状态 | 用途 |
+| --- | --- | --- | --- | --- |
+| 439 | `src/utils/maxDragRestore.ts:11-13` | `MAX_DRAG_THRESHOLD_PX=3`、`DBLCLICK_SUPPRESS_MS=300`、`MIN_VISIBLE_WIDTH=100` | ⚠️ 新增 | 最大化拖动还原：3px 触发阈值、300ms 双击抑制窗、工作区钳制最小可见宽度 100px；渲染层与主进程共用唯一真源 |
+| 440 | `electron/legacyZipConverter.ts:41-44` | `MAX_ENTRIES=200000`、`MAX_ENTRY_BYTES=512MB`、`MAX_TOTAL_UNCOMPRESSED=2GB`、`MAX_PATH_LENGTH=4096` | ⚠️ 新增 | 旧 ZIP 真解析的 ZIP 炸弹 / 超长路径防护上限，超限即抛 `E_BACKUP_FORMAT` 且零写入 |
+| 441 | `electron/fontRegistry.ts:20-26` | `MAX_FONT_BYTES=20MB`、`MAX_FONT_COUNT=30`、`FONT_ID_LEN=8`、`FONT_FAMILY_PREFIX='NianyuFont_'`、5 种格式 magic | ⚠️ 新增 | 导入字体大小/数量上限、随机 id 长度、CSS FontFace 命名前缀与 TTF/OTF/WOFF/WOFF2/TTC 白名单 |
+| 442 | `src/components/FontImportToastHost.tsx:16,19` | `duration: 5000` | ⚠️ 新增 | 字体导入成功 / 失败 toast 停留时长 5 秒 |
+| 443 | `src/utils/settingsSearchHistory.ts:7-11` | `HISTORY_KEY='nianyu.settings.search.history'`、`HISTORY_MAX=20`、`RECENT_MAX=5` | ⚠️ 新增 | 设置搜索历史 localStorage key、全量 20 条 / 最近 5 条上限 |
+| 444 | `src/components/SuggestMore.tsx:20`、`src/components/SearchSuggest.tsx:234` | `visible=5`、`maxHeight='70vh'` | ⚠️ 新增 | 候选默认显示 5 条，展开后滚动区最高 70vh |
+| 445 | `src/theme/variables.css:70` | `--transition: calc(0.3s * var(--anim-speed,1)) ease` | ⚠️ 变更 | 主题色切换由 0.4s + 0.3s 双层改为 0.3s 单层同步渐变，仍受动画三档开关控制 |
+| 446 | `src/styles/index.css` / `src/utils/animControl.ts` / `src/components/OnboardingWizard.tsx` / `src/components/Settings.tsx` | 无新增数值硬编码；`data-theme-text` 为语义属性 | ⚠️ 说明 | 标记需随主题渐变的文字，接入 animControl 三档门禁；不是超时/阈值类硬编码，不重复已有条目 |
+| 447 | `src/theme/variables.css`（A0/D） | 32 个纯色 token 注册为 `@property <color>`；`:root` 统一 `var(--transition)`（0.3s × `--anim-speed`）；aura 承载面改不透明 `color-mix(in srgb, var(--aura-accent) N%, #0d2338/#0a1b2e/#0a1c2c/#081626/#10263b)`，`--color-text-secondary:#b9d0db` | ⚠️ 新增（结构性，无新增数值阈值） | v3.0.33：主题文字唯一动画层，消除元素级双缓动；琉璃幻境全场景 AA；与第 445 行的 `--transition` 定义不重复登记 |
+
+## 五十(八)、v3.0.34 发版新增硬编码
+| 编号 | 位置 | 值 | 状态 | 用途 |
+| --- | --- | --- | --- | --- |
+| 448 | `src/components/Settings.tsx:739-750` 搜索框 `onBlur` | `150`ms 延迟关闭 + `searchBlurTimerRef` 可在 `onFocus` / 历史项 `onMouseDown` 时 `clearTimeout` | ⚠️ 保留（必须可取消） | v3.0.34 修复「点最近搜索项后候选面板缩回」：迟到的失焦定时器会关掉刚重开的面板；取消后稳定显示。与第 443 条的 `RECENT_MAX=5` 不同项 |
+| 449 | `src/styles/character.css:298-313` 毛玻璃浮层 | `color-mix(in srgb, var(--color-panel) 92%, #121026)`；边框 `color-mix(in srgb, var(--color-text) 18%, transparent)` | ⚠️ 新增 | 14 套主题下气泡 / 右键菜单 / 名字的背景不透明度与描边；92% panel 保证文字对比度达 WCAG AA；刻意不覆写 `--color-primary`（aura 强调色链条依赖） |
+| 450 | `src/styles/character.css:305-307` 毛玻璃派生令牌 | `--color-text-secondary` 78%、`--color-hover` 8%、`--color-border` 18%（均由 `var(--color-text)` 派生） | ⚠️ 新增 | 次要文字、hover 与描边随主题文本色自适应，不再写死浅色值 |
+| 451 | `src/components/CharacterCollection.tsx:363-370` `capabilityNote` | `gif` / `apng` / `svg` 三种扩展名 → 固定能力文案键 `characters.capAnimated` / `characters.capSvg` | ⚠️ 新增 | 纯元数据标注（循环播放无帧控制 / 脚本禁用多为静态），零解析器、零脚本执行；不修改 `electron/characterAssets.ts` 的 `IMAGE_EXT` |
+| 452 | `src/types.ts:772-774` + `src/character/ThreeModelView.tsx:719-720` | `idleClip?: string` 精确命中 `clip.name` 优先；命中失败回落 `prefers` 正则 /(idle\|loop\|breath\|stand\|taiki\|待機\|アイドル)/ 与最长裁剪 | ⚠️ 新增 | GLB 待机动画可配置；复用既有 `gltf.animations`，不引第三方库；未配置时行为与改动前逐字一致 |
+| 453 | `src/types.ts:1752`（DEFAULT_SETTINGS）+ `src/utils/sound.ts:121,124` | 出厂主题 id `'user'`（轻吟 / Lingyin），非法值与异常回退同为 `'user'`；`pickBuiltin(type, theme='default')` 默认参数不动 | ⚠️ 变更 | 新用户 / 缺省使用轻吟，老用户已保存设置不被覆盖；轻吟只覆盖 error/click/notification，其余回退经典默认 |
+| 454 | `src/i18n/translations.ts:1700,2113,4025,4438` + 8 locale | `settings.soundThemeUser` 固定显示「轻吟 / Lingyin」；`settings.cursor` 固定后缀 ` (Beta)` 不翻译 | ⚠️ 变更 | 两处文案固定值全 10 处一致；新增 `characters.capAnimated` / `characters.capSvg` 两键亦 10 处同步 |
+| 455 | `RECENT_MAX=5`（第 443 条已登记） | 本轮未改；`goToSetting` 收尾、`useRetract.ts`、`SearchSuggest.tsx` 均零改动 | ✅ 未变更 | 说明项：v3.0.34 修复只动 `Settings.tsx` 的失焦定时器；v3.0.35 另在历史项 `onMouseDown` 补 `stopPropagation`（见第 456 条），不叠加其它候选面板改动 |
+
+## 五十(九)、v3.0.35 发版新增硬编码
+| 编号 | 位置 | 值 | 状态 | 用途 |
+| --- | --- | --- | --- | --- |
+| 456 | `src/components/Settings.tsx:1870-1871` 历史项 `onMouseDown` | `e.stopPropagation()`（无数值/超时） | ⚠️ 新增 | 阻止历史词 mousedown 冒泡到 document 触发刚挂载的 SearchSuggest「点击面板外关闭」，根治候选面板瞬间缩回与回车无效；原有 150ms 可取消失焦防御（第 448 条）保留 |
+| 457 | `electron/floatingBall.ts:236,249-250,292-297` `calcMenuRect()` | `ballRect = ballWindow.getBounds()`；`preferLeft = ballCx > wa.x + wa.width/2`、`preferUp = ballCy > wa.y + wa.height/2`；候选筛选加 `!ballRect || !rectsOverlap(rect, ballRect)`；兜底取 `overlapArea` 最小者 | ⚠️ 新增（纯几何，无新增尺寸常量） | 右键菜单同时避开球窗与面板窗；球贴边时优先对侧，全部候选都重叠时取与球重叠最小的位置；`clampX/clampY`、`MENU_W/H`、`BALL_WIN/PAD`、`MENU_GAP` 原值不变 |
+| 458 | `src/App.tsx:37-41,71,78` `syncNativeCursorHidden()` + enabled effect | `isDynamicGlyphVisible(document)` 并入压制条件；`applyCursorNeverBlankGuard(...)` 之后补 `syncNativeCursorHidden()` | ⚠️ 新增 | 导入 v2.3.62 等旧备份重启首帧的渲染端双光标竞态加固；仅本地门控初始化点，`nativeCursorGuard.ts` 函数体与单光标仲裁链路零改动；待真机 GUI 验证 |
+| 459 | `src/utils/sound.ts:31-50,144` + `public/sounds/themes/user/*.mp3` | 8 个固定相对路径 `sounds/themes/user/<name>.mp3`（error / click / notification-a,b,c / popup / miniPopup / messageSend） | ⚠️ 新增（3 条） | 轻吟主题补齐 popup / miniPopup / messageSend，现覆盖全部 6 类音效；素材为用户提供并声明来源，仍位于版权白名单前缀 `public/sounds/themes/user/` 下，其它位置 mp3 未动 |
+| 460 | `package.json:3` + `package-lock.json:3,9` | 版本号 `3.0.35` | ⚠️ 变更 | 发版版本递增；`AboutModal` 取 `app.getVersion()`，无需硬编码同步 |
+
+## 五十(十)、v3.0.36 新增硬编码
+| 编号 | 位置 | 值 | 状态 | 用途 |
+| --- | --- | --- | --- | --- |
+| 461 | `src/theme/variables.css` `--color-danger-ink`（浅色 4 主题 wechat/vibrant/frost/sand） | `#bc2124` | ⚠️ 新增 | 危险色**文字**专用令牌（描边/底纹/实心按钮仍用 `--color-danger`）。浅色白底 6.21:1；最差 4.59（sand 次级面板叠 14% 危险底纹）；色相 358.6°≈原 359.4°。14 主题实测见 `scripts/verify-v3036-danger-ink-contrast.mjs` |
+| 462 | `src/theme/variables.css` `--color-danger-ink`（深色 10 主题 dark/azure/galaxy/pine/ember/rose/cyber/graphite/indigo/aura） | `#ff8e91` | ⚠️ 新增 | 同上；深色面板最差 pine 6.29:1；最差 4.61（aura 12% 强调色悬停面）。`:root` 兜底 `var(--color-danger)` 保持未声明主题的旧行为，`@property` initial-value `#bc2124` |
+| 463 | `electron/desktopCharacter.ts` `SPRING_K` / `SPRING_C` | `1800` / `80`（原 `200` / `30`；`SUBSTEP=1/120` 不变） | ⚠️ 变更 | 桌宠拖动弹簧改临界阻尼（ζ≈0.943、时间常数 ≈25ms、稳态滞后 ≈0.044v）；ωn·h≈0.354≪2，显式积分稳定。门禁见 `scripts/verify-desktop-character.mjs` |
+| 464 | `electron/main.ts` `MINI_SNAP_PX` / `MINI_DRAG_SNAP_IDLE_MS` | `12`（原内联 `SNAP=12`，抽为常量）/ `150` | ⚠️ 新增/变更 | 小窗吸附阈值（沿用既有 12px，行为不变）与「拖动期 moved 让路」判定窗 150ms；拖动期吸附改由 `window-drag-to` 统一单写，见 `computeMiniSnap` |
+| 465 | `src/components/CustomTitleBar.tsx` `onMouseMove` 兜底 | 无新增数值（`e.buttons === 0` 判定 + `blur` / `pointercancel` 收尾） | ⚠️ 说明 | mouseup 丢失时收尾拖动；阈值/时长参数未新增；`MAX_DRAG_THRESHOLD_PX` 等仍读第 439 条 `maxDragRestore.ts` |
+| 466 | `electron/spriteFrames.ts`（`SPRITE_MIN_FRAMES` / `SPRITE_MAX_FRAMES` / `SPRITE_DEFAULT_FPS` / `SPRITE_MIN_FPS` / `SPRITE_MAX_FPS` / `SPRITE_FRAME_EXT`） | 帧数 3~300；fps 1~24（缺省 12）；帧扩展名 png/jpg/jpeg/webp/bmp/avif（不含 gif/apng/svg） | ⚠️ 新增 | v3.0.36 序列帧识别边界：显式 `sprite.json` 校验 + 自动连续数字序列（同目录同前缀、从 0 或 1 起连续、取帧数最多一组） |
+| 467 | `src/character/animState.ts`（`ANIM_CROSSFADE_SEC` / `IDLE_CLIP_RE` / `ANIM_ROLE_RE`） | 交叉淡入 0.25s；idle 语义名正则沿用 v3.0.6 `idle\|loop\|breath\|stand\|taiki\|待機\|アイドル`；11 个非待机状态别名正则（talk/wave/happy/angry/shy/surprised/thinking/yawn/dragged/nod/shake/greet） | ⚠️ 新增 | 状态 → clip / Live2D motion 组的统一挑选规则（GLB / VRM / Live2D 共用；显式 `states` 优先于正则；无匹配保持 idle） |
+| 468 | `src/character/Live2DView.tsx`（`LIVE2D_MOTION_COOLDOWN_MS` / `LIVE2D_MOTION_PRIORITY`） | 冷却 600ms；motion 优先级 2（NORMAL） | ⚠️ 新增 | 防 expression 轮询/快速切换反复重播同一 motion；motion 在播（`currentPriority>0`）时参数驱动让位，缺定义/失败静默回落 5 参数 |
+| 469 | `src/character/SpriteView.tsx` | rAF 累加器（`acc += dt * fps × speed`，`dt` 上限 0.25s）；`motionEnabled=false` 累加器清零冻结 | ⚠️ 新增（结构性，无数值阈值） | 序列帧切帧：受 character 三档门禁 + `getGroupAnimSpeed` 驱动；任一帧失败跳过、全失败回调 onError；复用 `.dc-modelimg` |
+| 470 | `electron/characterAssets.ts`（`EXTRA_MODEL_EXT` / `UNSUPPORTED_MODEL_EXT` / 扩展名分值） | fbx/obj/dae/usdz → kind=glb，score 780（glb/gltf 800、vrm 900、model3.json 1000）；sprite 520；图片 500；不支持表 blend/stl/3ds/abc/ply | ⚠️ 新增 | v3.0.36 3D 格式扩展（three 0.170 自带 loader，按扩展名动态 import）与「unsupported_format:<ext>」专门错误 |
+| 471 | `src/character/scriptSandboxCore.ts`（`SCRIPT_MAX_BYTES` / `SCRIPT_SAY_MAX_CHARS` / `SCRIPT_MOTION_MAX_CHARS` / `PET_SCRIPT_FILE`） | 脚本大小上限 512KB；`say` 文本 120 字；`motion` 名 64 字；约定文件名 `pet.js`（仅包根级） | ⚠️ 新增 | v3.0.36 第三方角色脚本沙箱边界：超限不运行（script-too-large）、子→父消息按上限截断、只识别根级 pet.js |
+| 472 | `src/character/scriptSandboxCore.ts`（`SCRIPT_IFRAME_STYLE` / `SCRIPT_CSP` / `SCRIPT_SANDBOX_ATTR` / `SCRIPT_MSG_FLAG` / `SCRIPT_EXPRESSIONS_12`） | 隐藏 iframe 定位 `left:-9999px; top:0; width:0; height:0; border:0; position:absolute; pointer-events:none`；sandbox 仅 `allow-scripts`；CSP `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'`；消息标记 `__nyPet:1`；12 态表情白名单 | ⚠️ 新增 | 安全红线的单一真源：opaque origin 隔离 + 禁止一切外联 + 消息白名单；改动需同步 `scripts/verify-v3036-script-sandbox.mjs` |
+| 473 | `src/character/ScriptSandbox.tsx` | 无新增数值阈值（沿用 472 常量）；`fetch(charAssetUrl(...))` 仅 `scriptConsent===true` 时执行 | ⚠️ 说明 | 未授权不加载、不在父窗口 eval；授权确认走既有 `api.showConfirm`（每角色独立、无全局开关） |
+| 474 | `src/character/CharacterApp.tsx` `SCRIPT_EVENT_THROTTLE_MS` / `SCRIPT_EXPRESSION_SET` | 100ms；12 态表情枚举集合（来自 `scriptSandboxCore.ts`） | ⚠️ 新增 | v3.0.36 脚本白名单事件接入既有 `setExpression` / `showBubble` 的最小节流，防失控脚本高频 setState 刷屏；`motion` 名仅命中 12 态才映射表情，其余忽略 |
+
+
+## 五十(十一)、v3.0.38 新增硬编码（Token 统一账本重构）
+| 编号 | 位置 | 值 | 状态 | 用途 |
+| --- | --- | --- | --- | --- |
+| 475 | `electron/usageNormalizer.ts` `weightedTokenCount()` / `isWideCodePoint()` | 宽字符（CJK / 韩文 / 全角 / 扩展区 / emoji 等）权重 `1`，其余 `0.25`，`Math.ceil` 取整；`estimation_method='cjk4-v1'` | ⚠️ 新增 | 仅在服务端无 usage 时的合理估算（`source=estimated`），展示 `~N（估算）`，绝不冒充真实用量；已删除旧 `JSON.stringify(messages).length/2` 伪装兜底（该旧口径「约 2 字符 ≈ 1 token」同步从使用说明 / README 移除） |
+| 476 | `electron/usageLedger.ts` `LEDGER_FILE_NAME` / `VALID_OPS` | `usage-ledger.jsonl`；op 集合 `record / bind / delete / archive / unarchive` | ⚠️ 新增 | append-only 事件溯源统一账本文件名与合法操作枚举（唯一记账入口，request_id 幂等去重） |
+| 477 | `electron/migrateUsage.ts` `MIGRATION_MANIFEST_FILE` / `MIGRATION_DONE_FILE` / manifest `version` | `_migration-manifest.json` / `_migration.done`；`version: 1` | ⚠️ 新增 | 历史 `token_used` / `modelUsage` → 账本的一次性迁移清单与完成标记，保证只迁移一次、可回滚；迁移值标 `legacy` 仅保留权威 total，不伪造 input/output 分项 |
+| 478 | `src/types.ts` `UsageSource` / `src/utils/tokenFormat.ts` `USAGE_BADGE_SOURCES` / `UsageBucket` | 来源五值 `api / gateway_total / estimated / missing / legacy`；桶二值 `unattributed / archived` | ⚠️ 新增 | 来源与归属桶的枚举单一真源；逐消息徽标（真实直显 / 估算 `~N（估算）` / 缺失 `—` / 历史 `（历史）`）与统计页来源分解共用，10 处语言 `usage.*` 9 键同步 |
+| 479 | `package.json:3` | 版本号 `3.0.38` | ⚠️ 变更 | 发版版本递增（唯一版本号递增点）；`AboutModal` 取 `app.getVersion()`，无需硬编码同步 |
+
+
+## 五十(十二)、v3.0.40 关系与记忆系统专项硬编码
+| 编号 | 位置 | 值 | 状态 | 用途 |
+| --- | --- | --- | --- | --- |
+| 480 | `electron/db.ts` `updateAffinity()` | 倍率钳制 `[0.1, 10]`，缺省 `1.0` | ⚠️ 新增 | 兼容内置卡曾误设 `affinity_factor=100` 的历史脏数据与用户误填；保留系数语义与 0~100 边界，避免一次互动直达上限 |
+| 481 | `electron/builtinContent.ts` `baseRole()` | `affinity_factor: 1.0`（原 100） | ⚠️ 变更 | 四张内置人物卡恢复与新建角色一致的 1.0 倍率，一次 +1/+2/-1/-3 按原值变化 |
+| 482 | `electron/diary.ts` `GROUP_DIARY_CONTEXT_MAX_ITEMS` / `GROUP_DIARY_CONTEXT_MAX_CHARS` / `GROUP_DIARY_MAX_PER_DIARY` | `8` 条 / `1600` 字 / 每篇至多 `2` 条 | ⚠️ 新增 | 群聊日记上下文有界注入，稳定按日期近期优先、同日记摘要优先；权限门控复用 `collectArtifactsForRole`，单聊不受影响 |
+| 483 | `electron/main.ts` `buildBondContext()` | bond 阶段阈值 `100 / 300 / 500`（对应 Lv.2 / Lv.4 / Lv.6） | ⚠️ 新增 | 仅用于简洁描述长期关系阶段文案，不修改 bond 增长规则、等级阈值或关系类别定义 |
+| 484 | `src/components/BondPanel.tsx` | 每 `100` 点升一级，`level = floor((bond-1)/100)+1` | ⚠️ 变更 | 由 bond 直接推导等级与进度条，修复「关系值 100 但进度 0/100」；兼容未同步的 `role.level` |
+
+
+## 五十(十三)、v3.0.40 后开发中修复（活力多彩侧栏配色）
+| 编号 | 位置 | 值 | 状态 | 用途 |
+| --- | --- | --- | --- | --- |
+| 485 | `src/theme/variables.css:409` `[data-theme='vibrant']` `--color-nav-bg` | `#ff8fb1` | ⚠️ 变更（沿用既有渐变粉端，非新增任意色值） | 修复 `--color-nav-bg` 被 `@property --color-nav-bg { syntax: '<color>'; initial-value: #2e2e2e; }` 判为非法渐变而回退深灰黑（侧栏变黑）的问题；取原 `linear-gradient(160deg, #ff8fb1, #ffb86c)` 的粉端纯色，合法 `<color>` 可参与 `:root` 0.3s 统一插值，且 `color-mix(in srgb, var(--color-nav-bg) 72%, transparent)` 毛玻璃态正常；侧栏图标 `#4a2028` 对比度 6.42:1（AA）。其它 13 主题与所有其它 token 不动 |
+
+
+## 五十(十四)、本地开发变更（未发版，基于 v3.0.42）内置卡保护与小念 v4
+| 编号 | 位置 | 值 | 状态 | 用途 |
+| --- | --- | --- | --- | --- |
+| 486 | `src/builtinIds.ts` `TUTOR_ROLE_ID` | `'builtin-nianyu-tutor'` | ⚠️ 新增 | 教学助手「小念」人物卡 id 单一真源；`isTutorChatId(chatId)` 判定「小念聊天」用于功能禁用（主动消息/随机事件/场景生图/联网搜索/长记忆/生图生视频/故事线/关系值），主进程与渲染层共用 |
+| 487 | `src/builtinIds.ts` `BUILTIN_ROLE_IDS` | `['builtin-nianyu-male', 'builtin-nianyu-female', 'builtin-nianyu-tutor']` | ⚠️ 新增 | 三张内置人物卡 id 集合；`isProtectedRoleId(id)` 供 db.deleteRole 静默拒绝删除、behaviorEnabled 拦截三类主动行为调度、RoleList 禁用删除按钮 |
+| 488 | `electron/builtinContent.ts` `BUILTIN_VERSION` | `4`（原 3） | ⚠️ 变更 | 小念教学世界书 v4：按 v3.0.30→v3.0.42 已发版事实修订 4 条（「生成与扩展」并入「扩展与工具」、TTS API 迁至「模型管理」），新增 Token 统计 / 关系值与好感度 / 消息提示音 / 长消息折叠与返回底部 / 模型参数预设 5 条；刷新改为「官方文案覆盖 + 运行时状态保留 + 已删卡不复活」合并策略 |
+| 489 | `electron/builtinGuard.ts` | 拒绝原因枚举 `'builtin_protected' \| 'tutor_feature_disabled'` | ⚠️ 新增 | IPC 结构化拒绝结果（`{ok:false, reason}`）构造器与类型守卫；主进程不做 i18n，渲染层按 reason 映射 `roles.deleteProtected` / `chat.tutorFeatureOff` |
+| 490 | `electron/db.ts` `resetSettings()` | 保留清单追加 `builtinSeeded` / `builtinContentVersion` | ⚠️ 新增 | 堵「内置卡复活漏洞」：一键清空数据后不再误判未注入，避免把用户已删除的内置卡重新种回 |
+| 491 | `src/components/ModelPresetSelector.tsx` `MODEL_PRESETS` | 四组预设（温度/Top-P/Top-K）：沉浸 `0.90/0.95/50`、温柔 `0.75/0.90/40`、创作 `1.00/0.95/60`、严谨 `0.50/0.85/30` | ⚠️ 新增 | 模型参数预设单一真源；`inferPresetStatus()` 按三值精确匹配推断当前预设（不匹配=custom），ModelEditor 经 `setSampling` 统一入口在任何采样参数改动时回落自定义；预设名走 `model.preset.*` i18n 键，数值为产品调参基准，改动需同步世界书条目 wb-tutor-13 与两处文档 |
+| 492 | `electron/updater.ts` 既有 updater 常量登记确认 | `SHA256_ASSET_MIN_VERSION='2.3.51'`、`SHA256_RETRY_MAX=2` 等 | ✅ 已登记 | 复核：v2.3.58 行（编号 118）与 v3.0.31 行（编号 438）已完整登记全部 updater 常量，本次无需新增；发布核验全流程见 `docs/release-verification.md` |

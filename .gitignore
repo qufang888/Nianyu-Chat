@@ -28,3 +28,6 @@ ehthumbs.db
 
 # 真机验证证据截图/日志（本地调试产物，不进仓库）
 .probe-evidence/
+
+# Python 字节码缓存（QA 脚本运行产物，不进仓库）
+__pycache__/

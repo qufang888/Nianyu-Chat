@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from './ipc';
+import { TUTOR_ROLE_ID } from './builtinIds';
 import { useI18n } from './i18n/I18nContext';
 import { useTheme } from './theme/ThemeContext';
 import { Sidebar } from './components/Sidebar';
@@ -696,6 +697,13 @@ export default function App() {
       {view === 'settings' && (
         <Settings
           onRerunWizard={() => { setView('chats'); setShowOnboarding(true); }}
+          // T04：重跑新手引导后一键直达小念对话（小念卡不存在时静默跳过）
+          onOpenTutorChat={() => {
+            setView('chats');
+            api.getRole(TUTOR_ROLE_ID).then((r) => {
+              if (r) openChat('single', TUTOR_ROLE_ID, r.name);
+            });
+          }}
           onAbout={() => setAboutOpen(true)}
           onGoToContacts={() => setView('contacts')}
           navResetTick={settingsNavTick}

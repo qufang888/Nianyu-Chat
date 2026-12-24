@@ -196,6 +196,9 @@ import type {
 } from '../src/types';
 import { initUsageLedger, getUsageLedger, getUsageSummary, bindMessageToUsage } from './usageLedger';
 import { applyMigration } from './migrateUsage';
+// v3.0.43-local（T01/T03）：内置卡 id 判定真源。
+// （各拦截点按各自 handler 的既有返回形状直接落拒绝值，未用到 builtinGuard 构造器）
+import { isProtectedRoleId, isTutorChatId } from '../src/builtinIds';
 import { normalizeRelation } from '../src/types';
 import { RELATION_TYPES, RELATION_LABELS } from '../src/types';
 import {
@@ -1857,6 +1860,7 @@ async function requestRelationshipAndMoments(
   const doRelationship = opts.doRelationship ?? settings.autoRelationship;
   const doMoments = opts.doMoments ?? settings.autoMoments;
   if (chatType !== 'single' && chatType !== 'group') return { ok: false, moments: 0 };
+  if (doRelationship && isTutorChatId(chatId)) return { ok: false, moments: 0 }; // T03 小念禁用关系判定（doRelationship=false 的手动时刻保留）
   if (!doRelationship && !doMoments) return { ok: false, moments: 0 };
   const now = Date.now();
   const last = relationshipCooldown.get(roleId) || 0;
@@ -2662,6 +2666,7 @@ async function executeSceneImageGeneration(chatType: string, chatId: string, rol
  * 不启用新门控，老用户体验零变化。默认开启时走新门控，NHPP 不阻断明显场景变化（事件驱动优先）。
  */
 async function triggerSceneImage(chatType: string, chatId: string, roleId: string): Promise<void> {
+  if (isTutorChatId(chatId)) return; // T03 小念禁用场景生图
   const settings = dm.getSettings();
   if (!settings.autoSceneImageChats?.[`${chatType}:${chatId}`]) return; // 该对话未开启场景生图
   const ig = settings.imageGen;
@@ -3167,7 +3172,8 @@ function buildSystemPrompt(
     // 长记忆 per-chat 开关门控：关闭长内存的聊天不回灌任何记忆（已存记忆保留，重新开启即恢复），实现「关闭后从零开始」
     // 该构建函数仅有 chatId、无 chatType，按 Nianyu 键约定同时查 single:/group: 两种前缀（二者命名空间互斥，不会误命中）
     const longOn =
-      settings.longMemory?.[`single:${chatId}`] || settings.longMemory?.[`group:${chatId}`];
+      !isTutorChatId(chatId) && // T03 小念不注入长记忆
+      (settings.longMemory?.[`single:${chatId}`] || settings.longMemory?.[`group:${chatId}`]);
     if (longOn) {
       // 记忆隔离：开启时只取该聊天的记忆 + 角色级共享记忆（chatId 为空）；关闭则取角色全部记忆
       const iso = role.memoryIsolation ?? true;
@@ -3964,7 +3970,7 @@ async function generateAIResponses(
   // 联网搜索：每个聊天每次只检索一次，结果作为上下文注入所有成员的回复
   let searchCtx: string | null = null;
   let searchPages: SearchResult[] | null = null; // 随消息持久化（search_results），历史消息也能点击引用编号
-  if (settings.webSearchChats?.[`${p.chatType}:${p.chatId}`]) {
+  if (settings.webSearchChats?.[`${p.chatType}:${p.chatId}`] && !isTutorChatId(p.chatId)) { // T03 小念禁用联网搜索
     const sp = await fetchSearchContext(p.chatType, p.chatId, p.content, settings);
     searchCtx = sp?.context ?? null;
     searchPages = sp?.pages ?? null;
@@ -4259,7 +4265,7 @@ async function handleStream(p: {
   // 联网搜索：每个聊天每次只检索一次，结果作为上下文注入所有成员的回复
   let searchCtx: string | null = null;
   let searchPages: SearchResult[] | null = null; // 随消息持久化（search_results），历史消息也能点击引用编号
-  if (settings.webSearchChats?.[`${p.chatType}:${p.chatId}`]) {
+  if (settings.webSearchChats?.[`${p.chatType}:${p.chatId}`] && !isTutorChatId(p.chatId)) { // T03 小念禁用联网搜索
     const sp = await fetchSearchContext(p.chatType, p.chatId, p.content, settings);
     searchCtx = sp?.context ?? null;
     searchPages = sp?.pages ?? null;
@@ -4690,6 +4696,7 @@ async function handleProactive(p: {
   /** 桌宠语句的最小请求间隔（毫秒，方案 A 透传）；普通主动消息不传，行为不变。 */
   targetIntervalMs?: number;
 }): Promise<{ ok: boolean; roleId?: string; roleName?: string; content?: string; error?: string }> {
+  if (isTutorChatId(p.chatId)) return { ok: false, error: 'tutor_feature_disabled' }; // T03 小念禁用主动消息（统一覆盖经典引擎/NHPP/dispatchProactive/桌宠语句全部来源）
   // 'character' 分支的全部行为差异集中在此开关，普通主动消息路径逐字保持不变。
   const isCharacter = p.source === 'character';
   const settings = dm.getSettings();
@@ -5026,6 +5033,7 @@ async function handleRandomEvent(p: {
       options: { text: string; affinity: number; mood: string }[];
     }
 > {
+  if (isTutorChatId(p.chatId)) throw new Error('tutor_feature_disabled'); // T03 小念禁用随机事件
   const settings = dm.getSettings();
   const members = resolveMembers(p.chatType, p.chatId, '');
   if (members.length === 0) {
@@ -5126,6 +5134,7 @@ async function handleChooseEvent(p: {
   eventText: string;
   mood?: string;
 }): Promise<{ roleId: string; roleName: string; total: number; change: number; mood: string }> {
+  if (isTutorChatId(p.chatId)) throw new Error('tutor_feature_disabled'); // T03 小念禁用随机事件
   const role = dm.getRole(p.roleId);
   if (!role) throw new Error('角色不存在');
   // 情绪系统影响好感度：选项自带 affinity 变化
@@ -5814,6 +5823,7 @@ async function runGoutouWorkflow(query: string, mode: 'auto' | 'manual' = 'auto'
 // 每累计 10 条用户消息轮数（autoMemRoundCount）触发一次提炼并归零，未满则仅累加计数、不提炼。
 const AUTO_MEM_ROUNDS = 10;
 async function extractMemories(chatType: string, chatId: string): Promise<number> {
+  if (isTutorChatId(chatId)) return 0; // T03 小念禁用自动记忆提炼
   const settings = dm.getSettings();
   if (!settings.enableAutoMemory) return 0;
   const key = chatKeyOf(chatType, chatId);
@@ -6604,7 +6614,16 @@ function registerIPC(): void {
   ipcMain.handle('roles:list', () => dm.listRoles());
   ipcMain.handle('roles:get', (_e, id) => dm.getRole(id));
   ipcMain.handle('roles:save', (_e, role) => dm.createRole(role));
-  ipcMain.handle('roles:delete', (_e, id) => { dm.deleteRole(id); abOnRoleDeleted(id); });
+  ipcMain.handle('roles:delete', (_e, id) => {
+    // T01：内置人物卡受保护——结构化拒绝（不 throw），前端按 error 映射 roles.deleteProtected 提示。
+    if (isProtectedRoleId(id)) {
+      console.warn('[builtin] IPC roles:delete 拒绝删除内置人物卡', id);
+      return { ok: false, error: 'protected' };
+    }
+    dm.deleteRole(id);
+    abOnRoleDeleted(id);
+    return { ok: true };
+  });
   ipcMain.handle('roles:aiComplete', async (_e, basic, modelId) => {
     const settings = dm.getSettings();
     // v2.3.94 需求 5：此前取裸 cfg，绕过 effectiveModel → 全局采样参数不生效。
@@ -6864,6 +6883,7 @@ function registerIPC(): void {
   );
   // 自适应故事线：开关 / 查询 / 标记节点 / 列表 / 删除节点
   ipcMain.handle('chats:setStory', (_e, chatType: string, chatId: string, enabled: boolean) => {
+    if (isTutorChatId(chatId)) throw new Error('tutor_feature_disabled'); // T03 小念禁用故事线
     const v = dm.setStoryEnabled(chatType, chatId, enabled);
     broadcast('story:changed', { chatType, chatId, enabled });
     return v;
@@ -6871,9 +6891,10 @@ function registerIPC(): void {
   ipcMain.handle('chats:getStory', (_e, chatType: string, chatId: string) =>
     dm.getStoryEnabled(chatType, chatId)
   );
-  ipcMain.handle('chats:addStoryNode', (_e, chatType: string, chatId: string, msgId: number, title: string) =>
-    dm.addStoryNode(chatType, chatId, msgId, title)
-  );
+  ipcMain.handle('chats:addStoryNode', (_e, chatType: string, chatId: string, msgId: number, title: string) => {
+    if (isTutorChatId(chatId)) throw new Error('tutor_feature_disabled'); // T03 小念禁用故事线
+    return dm.addStoryNode(chatType, chatId, msgId, title);
+  });
   ipcMain.handle('chats:listStoryNodes', (_e, chatType: string, chatId: string) =>
     dm.listStoryNodes(chatType, chatId)
   );
@@ -6882,6 +6903,7 @@ function registerIPC(): void {
   ipcMain.handle('chats:renameStoryNode', (_e, id: number, title: string) => dm.renameStoryNode(id, title));
   // 从剧情节点分叉新聊天（v2.3.37）：原聊天不动，新聊天含节点及之前的消息与记忆
   ipcMain.handle('chats:forkFromNode', (_e, chatType: string, chatId: string, nodeId: number) => {
+    if (isTutorChatId(chatId)) throw new Error('tutor_feature_disabled'); // T03 小念禁用故事线
     const nodes = dm.listStoryNodes(chatType, chatId);
     const node = nodes.find((n) => n.id === nodeId);
     if (!node) throw new Error('story node not found');
@@ -6919,6 +6941,7 @@ function registerIPC(): void {
   ipcMain.handle('moments:publishDue', () => dm.publishDueMoments());
   // 人物养成：关系值增减
   ipcMain.handle('role:adjustBond', (_e, roleId: string, delta: number) => {
+    if (isProtectedRoleId(roleId)) return dm.getRole(roleId)?.bond ?? 0; // T03 内置卡羁绊锁定：不响应增减
     const v = dm.adjustBond(roleId, delta);
     // 广播关系值变更，主窗与小窗同步刷新展示（避免一端调了另一端没显示）
     broadcast('role:bond', { roleId });
@@ -6929,6 +6952,7 @@ function registerIPC(): void {
   // 手动触发：withMoments 控制是否发朋友圈，doRelationship 控制是否判定关系值（两者独立）。
   // 关系值界面只判定关系（withMoments=false，doRelationship=true）；朋友圈板块只生成（withMoments=true，doRelationship=false）。
   ipcMain.handle('relationship:trigger', async (_e, chatType: string, chatId: string, roleId: string, withMoments = true, doRelationship = true) => {
+    if (doRelationship && isTutorChatId(chatId)) return { ok: false, moments: 0, error: 'tutor_feature_disabled' }; // T03 小念禁用关系判定（withMoments 的手动时刻保留）
     const role = dm.getRole(roleId);
     if (!role) return { ok: false, moments: 0, error: '角色不存在' };
     try {
@@ -7555,6 +7579,7 @@ function registerIPC(): void {
   // "undefined:undefined"，长记忆开关永远校验失败（v2.3.36 修复）。
   ipcMain.handle('memories:summarize', async (_e, chatType: string, chatId: string) => {
     try {
+      if (isTutorChatId(chatId)) return { ok: false, count: 0, message: 'tutor_feature_disabled' }; // T03 小念禁用 AI 总结
       const settings = dm.getSettings();
       const key = chatKeyOf(chatType, chatId);
       if (!settings.longMemory?.[key]) {
@@ -7708,6 +7733,7 @@ function registerIPC(): void {
 
   // ---------- 生图（专用图像生成 API） ----------
   ipcMain.handle('image:generate', async (_e, chatType: string, chatId: string, prompt: string) => {
+    if (isTutorChatId(chatId)) throw new Error('tutor_feature_disabled'); // T03 小念禁用生图
     const s = dm.getSettings();
     const ig = s.imageGen;
     if (!ig || !ig.enabled || !ig.baseUrl || !ig.apiKey) {
@@ -7762,6 +7788,7 @@ function registerIPC(): void {
   // 非阻塞：handler 立即返回 started，生成在后台运行，进度经 video:progress / video:done 广播，
   // 完成时自动写入一条 AI 视频消息（broadcast stream:user）并广播 video:done；失败只广播 video:done。
   ipcMain.handle('video:generate', async (_e, chatType: string, chatId: string, prompt: string, opts?: VideoGenerateOptions) => {
+    if (isTutorChatId(chatId)) throw new Error('tutor_feature_disabled'); // T03 小念禁用生视频
     void runVideoGenJob(chatType, chatId, prompt, undefined, opts);
     return { ok: true, started: true };
   });
@@ -7780,6 +7807,7 @@ function registerIPC(): void {
   ipcMain.handle(
     'image:generateFromImage',
     async (_e, chatType: string, chatId: string, prompt: string, imagePath: string, kind: 'image' | 'video', opts?: VideoGenerateOptions) => {
+      if (isTutorChatId(chatId)) throw new Error('tutor_feature_disabled'); // T03 小念禁用图片生图/生视频
       if (!prompt || !prompt.trim()) {
         throw new Error('请先输入文字提示词：仅发送图片不会生图/生视频');
       }

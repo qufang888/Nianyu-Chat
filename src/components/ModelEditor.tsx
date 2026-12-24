@@ -17,6 +17,7 @@ import {
 import { useToast, ToastView } from './Toast';
 import SelectMenu from './SelectMenu';
 import Hint from './Hint';
+import { ModelPresetSelector, inferPresetStatus, type ModelPreset, type ModelPresetStatus } from './ModelPresetSelector';
 import {
   effectiveBaseUrl,
   baseUrlPlaceholder,
@@ -111,6 +112,10 @@ export const ModelEditor: React.FC<{
   const [tagDraft, setTagDraft] = useState('');
   // 「高级设置 → API 参数」折叠区展开状态（默认收起，避免模型编辑器过长）
   const [advOpen, setAdvOpen] = useState(false);
+  // T04：模型参数预设状态——初始按当前生效参数（独立值优先，缺省回落全局）推断所属预设
+  const [presetStatus, setPresetStatus] = useState<ModelPresetStatus>(() =>
+    inferPresetStatus(cfg.temperature ?? g.temperature, cfg.topP ?? g.topP, cfg.topK ?? g.topK)
+  );
   const [modelList, setModelList] = useState<string[]>([]);
   // 刷新列表成功后自增 → 通知组合框自动展开（v2.3.39：原生 datalist 无法加滚动条，改为自定义下拉）
   const [listOpenSeq, setListOpenSeq] = useState(0);
@@ -141,6 +146,17 @@ export const ModelEditor: React.FC<{
 
   const set = (k: keyof ModelConfig, v: any) => setCfg((c) => ({ ...c, [k]: v }));
 
+  // T04：采样参数（temperature/topP/topK）统一入口——手动改动即回落「自定义」预设状态
+  const setSampling = (k: 'temperature' | 'topP' | 'topK', v: number | undefined) => {
+    set(k, v);
+    setPresetStatus('custom');
+  };
+  // T04：一键套用内置预设——三参数写成独立值（自动取消「跟随全局」派生态），并高亮该预设
+  const handlePresetSelect = (preset: ModelPreset) => {
+    setCfg((c) => ({ ...c, temperature: preset.temperature, topP: preset.topP, topK: preset.topK }));
+    setPresetStatus(preset.id as ModelPresetStatus);
+  };
+
   // 「跟随全局」提示后缀：该参数未单独设置（undefined）时显示，生效值取全局默认
   const followTag = (v: unknown) => (v === undefined ? ` · ${t('model.followGlobal')}` : '');
   const topKEff = cfg.topK ?? g.topK ?? 50;
@@ -151,15 +167,20 @@ export const ModelEditor: React.FC<{
     if (follow) {
       // 勾选：清空全部独立值 → 完全跟随全局
       setCfg((c) => ({ ...c, temperature: undefined, topP: undefined, topK: undefined, streamEnabled: undefined }));
+      setPresetStatus('custom'); // T04：清空后采样参数不再构成任何预设
     } else {
       // 取消勾选：把当前显示的全局值固化为独立值（滑块/开关保持不变，之后调整才真正独立）
+      const mat = {
+        temperature: cfg.temperature ?? g.temperature ?? 1,
+        topP: cfg.topP ?? g.topP ?? 0.95,
+        topK: cfg.topK ?? g.topK ?? 50,
+      };
       setCfg((c) => ({
         ...c,
-        temperature: c.temperature ?? g.temperature ?? 1,
-        topP: c.topP ?? g.topP ?? 0.95,
-        topK: c.topK ?? g.topK ?? 50,
+        ...mat,
         streamEnabled: c.streamEnabled ?? g.streamEnabled ?? false,
       }));
+      setPresetStatus(inferPresetStatus(mat.temperature, mat.topP, mat.topK)); // T04：固化后按生效值重推预设
     }
   };
 
@@ -354,6 +375,7 @@ export const ModelEditor: React.FC<{
       customHeaders: '',
       customParams: '',
     }));
+    setPresetStatus('custom'); // T04：采样参数被清空 → 预设回落「自定义」
     showToast(t('model.apiResetDone'));
   };
 
@@ -524,7 +546,7 @@ export const ModelEditor: React.FC<{
               step={1000}
               onChange={(v) => set('maxContext', v)}
               presets={[
-                { label: '不限制', value: 0 },
+                { label: t('model.unlimited'), value: 0 },
                 { label: '64K', value: 64000 },
                 { label: '128K', value: 128000 },
                 { label: '256K', value: 256000 },
@@ -579,7 +601,7 @@ export const ModelEditor: React.FC<{
               min={0}
               max={50}
               step={1}
-              onChange={(v) => set('topK', v)}
+              onChange={(v) => setSampling('topK', v)}
             />
             <RangeField
               label={t('model.memReadLimit')}
@@ -599,6 +621,17 @@ export const ModelEditor: React.FC<{
                 onChange={(e) => set('maxTokens', e.target.value === '' ? undefined : Number(e.target.value) || 0)}
               />
             </Field>
+            {/* ===== 模型参数预设（T04）：一键套用温度/TopP/TopK 组合，位于高级设置折叠区上方 ===== */}
+            <div style={{ gridColumn: '1 / -1', marginTop: 8 }}>
+              <ModelPresetSelector
+                status={presetStatus}
+                temperature={cfg.temperature ?? g.temperature}
+                topP={cfg.topP ?? g.topP}
+                topK={cfg.topK ?? g.topK}
+                onPresetSelect={handlePresetSelect}
+                onCustomChange={() => setPresetStatus('custom')}
+              />
+            </div>
             {/* ===== 高级设置：API 参数（v2.3.61）=====
                 四项API 级采样参数 + 自定义请求（Headers / Body）。
                 API 级设置优先级高于全局模型设置；未设置（None）时才回退全局，全局也没有则不发送该字段。*/}
@@ -640,7 +673,7 @@ export const ModelEditor: React.FC<{
                 <RangeField
                   full
                   nullable
-                  onClear={() => set('temperature', undefined)}
+                  onClear={() => setSampling('temperature', undefined)}
                   noneLabel={t('model.apiParamNone')}
                   label={t('model.apiParamName', { label: t('model.apiTemperature'), name: 'temperature' })}
                   hint={t('model.apiTemperatureDesc')}
@@ -650,12 +683,12 @@ export const ModelEditor: React.FC<{
                   min={0}
                   max={2}
                   step={0.01}
-                  onChange={(v) => set('temperature', v)}
+                  onChange={(v) => setSampling('temperature', v)}
                 />
                 <RangeField
                   full
                   nullable
-                  onClear={() => set('topP', undefined)}
+                  onClear={() => setSampling('topP', undefined)}
                   noneLabel={t('model.apiParamNone')}
                   label={t('model.apiParamName', { label: t('model.apiTopP'), name: 'top_p' })}
                   hint={t('model.apiTopPDesc')}
@@ -665,7 +698,7 @@ export const ModelEditor: React.FC<{
                   min={0}
                   max={1}
                   step={0.01}
-                  onChange={(v) => set('topP', v)}
+                  onChange={(v) => setSampling('topP', v)}
                 />
                 <RangeField
                   full

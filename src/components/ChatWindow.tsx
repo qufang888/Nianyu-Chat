@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { CtxMenuPortal } from './CtxMenuPortal';
 
 import { api } from '../ipc';
+import { TUTOR_ROLE_ID } from '../builtinIds';
 import { buildChatExport } from '../utils/export';
 
 import { useI18n } from '../i18n/I18nContext';
@@ -161,6 +162,8 @@ export const ChatWindow: React.FC<{
 }> = ({ chatType, chatId, name, members, onSent, onChatDeleted, onConvertedToSingle, onGroupUpdated, onForked }) => {
 
   const { t } = useI18n();
+  // T03：小念会话（单聊 + 内置小念角色 id）隐藏其不可用的工具入口（后端同步拦截）
+  const isTutor = chatType === 'single' && chatId === TUTOR_ROLE_ID;
   // v3.0.1-beta.11：位置记忆统一走 ThemeContext 的 settings（与小窗同口径），
   // 在首次 render 就把 storiesDockTop 交给 Hook，不再渲染后异步回灌。
   const { settings: appSettings } = useTheme();
@@ -905,7 +908,7 @@ export const ChatWindow: React.FC<{
 
     } catch (e: any) {
 
-      showToast(t('toast.eventFail', { msg: e?.message || String(e) }));
+      showToast(e?.message === 'tutor_feature_disabled' ? t('chat.tutorFeatureOff') : t('toast.eventFail', { msg: e?.message || String(e) })); // T03 小念禁用随机事件
 
     } finally {
 
@@ -973,7 +976,7 @@ export const ChatWindow: React.FC<{
 
     } catch (e: any) {
 
-      showToast(t('toast.eventFail', { msg: e?.message || String(e) }));
+      showToast(e?.message === 'tutor_feature_disabled' ? t('chat.tutorFeatureOff') : t('toast.eventFail', { msg: e?.message || String(e) })); // T03 小念禁用随机事件
 
     }
 
@@ -1672,7 +1675,7 @@ export const ChatWindow: React.FC<{
 
       const res = await api.summarizeMemories(chatType, chatId);
 
-      showToast(res.message, { error: !res.ok });
+      showToast(res.message === 'tutor_feature_disabled' ? t('chat.tutorFeatureOff') : res.message, { error: !res.ok }); // T03 小念禁用 AI 总结
 
     } catch (e: any) {
 
@@ -5609,13 +5612,17 @@ export const ChatWindow: React.FC<{
 
                 >🖼️ {chatBg ? t('chat.clearBackground') : t('chat.setBackground')}</button>
 
-                <button
+                {!isTutor && (
 
-                  className="tool-btn" style={{ width: '100%', justifyContent: 'flex-start', padding: '6px 10px', fontSize: 13 }}
+                  <button
 
-                  onClick={() => { toggleStory(); setMoreOpen(false); }}
+                    className="tool-btn" style={{ width: '100%', justifyContent: 'flex-start', padding: '6px 10px', fontSize: 13 }}
 
-                >📖 {storyOn ? t('chat.storyOff') : t('chat.storyOn')}</button>
+                    onClick={() => { toggleStory(); setMoreOpen(false); }}
+
+                  >📖 {storyOn ? t('chat.storyOff') : t('chat.storyOn')}</button>
+
+                )}
 
                 <button
 
@@ -5683,55 +5690,63 @@ export const ChatWindow: React.FC<{
 
                 </div>
 
-                {/* 长记忆：per-chat 独立开关 + 手动让 AI 总结记忆 */}
+                {/* 长记忆：per-chat 独立开关 + 手动让 AI 总结记忆（T03：小念会话隐藏） */}
 
-                <label
+                {!isTutor && (
 
-                  style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', fontSize: 13, cursor: 'pointer' }}
+                  <>
 
-                >
+                    <label
 
-                  <input
+                      style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', fontSize: 13, cursor: 'pointer' }}
 
-                    type="checkbox"
+                    >
 
-                    checked={longMemoryOn}
+                      <input
 
-                    onChange={(e) => { toggleLongMemory(e.target.checked); }}
+                        type="checkbox"
 
-                  />
+                        checked={longMemoryOn}
 
-                  🧠 {t('chat.longMemory')}
+                        onChange={(e) => { toggleLongMemory(e.target.checked); }}
 
-                </label>
+                      />
 
-                {longMemoryOn && (
+                      🧠 {t('chat.longMemory')}
 
-                  <div style={{ padding: '0 10px 4px', fontSize: 12, opacity: 0.7 }}>
+                    </label>
 
-                    {t('chat.longMemoryAutoHint', { n: autoMemRound, total: 10 })}
+                    {longMemoryOn && (
 
-                  </div>
+                      <div style={{ padding: '0 10px 4px', fontSize: 12, opacity: 0.7 }}>
 
-                )}
+                        {t('chat.longMemoryAutoHint', { n: autoMemRound, total: 10 })}
 
-                {longMemoryOn && (
+                      </div>
 
-                  <button
+                    )}
 
-                    className="tool-btn"
+                    {longMemoryOn && (
 
-                    style={{ width: '100%', justifyContent: 'flex-start', padding: '6px 10px', fontSize: 13 }}
+                      <button
 
-                    onClick={() => { handleSummarize(); setMoreOpen(false); }}
+                        className="tool-btn"
 
-                    disabled={summarizing}
+                        style={{ width: '100%', justifyContent: 'flex-start', padding: '6px 10px', fontSize: 13 }}
 
-                  >
+                        onClick={() => { handleSummarize(); setMoreOpen(false); }}
 
-                    {summarizing ? `⏳ ${t('chat.summarizing')}` : `✨ ${t('chat.summarizeMemory')}`}
+                        disabled={summarizing}
 
-                  </button>
+                      >
+
+                        {summarizing ? `⏳ ${t('chat.summarizing')}` : `✨ ${t('chat.summarizeMemory')}`}
+
+                      </button>
+
+                    )}
+
+                  </>
 
                 )}
 
@@ -6535,57 +6550,65 @@ export const ChatWindow: React.FC<{
 
           </button>
 
-          <button className="tool-btn" title={t('chat.drawImage')} onClick={() => setGenOpen(true)}>
+          {!isTutor && (
 
-            🎨
+            <>
 
-          </button>
+              <button className="tool-btn" title={t('chat.drawImage')} onClick={() => setGenOpen(true)}>
 
-          <button className="tool-btn" title={t('chat.drawVideo')} onClick={() => setGenVideoOpen(true)}>
+                🎨
 
-            🎬
+              </button>
 
-          </button>
+              <button className="tool-btn" title={t('chat.drawVideo')} onClick={() => setGenVideoOpen(true)}>
 
-          <button
+                🎬
 
-            className={`tool-btn${sceneImageOn ? ' active' : ''}`}
+              </button>
 
-            title={t('chat.sceneImageTip', { state: sceneImageOn ? t('common.on') : t('common.off') })}
+              <button
 
-            onClick={() => toggleSceneImage(!sceneImageOn)}
+                className={`tool-btn${sceneImageOn ? ' active' : ''}`}
 
-          >
+                title={t('chat.sceneImageTip', { state: sceneImageOn ? t('common.on') : t('common.off') })}
 
-            🖼️
+                onClick={() => toggleSceneImage(!sceneImageOn)}
 
-          </button>
+              >
 
-          <button
+                🖼️
 
-            className={`tool-btn${webSearchOn ? ' active' : ''}`}
+              </button>
 
-            title={
+              <button
 
-              searchStatus === 'searching'
+                className={`tool-btn${webSearchOn ? ' active' : ''}`}
 
-                ? t('chat.searching')
+                title={
 
-                : searchStatus === 'failed'
+                  searchStatus === 'searching'
 
-                ? t('chat.searchFailed')
+                    ? t('chat.searching')
 
-                : t('chat.webSearchTip', { state: webSearchOn ? t('common.on') : t('common.off') })
+                    : searchStatus === 'failed'
 
-            }
+                    ? t('chat.searchFailed')
 
-            onClick={() => toggleWebSearch(!webSearchOn)}
+                    : t('chat.webSearchTip', { state: webSearchOn ? t('common.on') : t('common.off') })
 
-          >
+                }
 
-            {searchStatus === 'searching' ? '⏳' : '🌐'}
+                onClick={() => toggleWebSearch(!webSearchOn)}
 
-          </button>
+              >
+
+                {searchStatus === 'searching' ? '⏳' : '🌐'}
+
+              </button>
+
+            </>
+
+          )}
 
           <button
 
@@ -7344,7 +7367,7 @@ export const ChatWindow: React.FC<{
 
           节点改名编辑中鼠标移出不收起，编辑结束后按悬停状态恢复自动收放。 */}
 
-      {storyOn && (
+      {storyOn && !isTutor && (
 
         <div
 
