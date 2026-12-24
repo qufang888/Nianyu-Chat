@@ -5109,6 +5109,8 @@ export const ChatWindow: React.FC<{
 
           </button>
 
+          {/* 小念（内置教学助手）不启用主动消息，顶栏不显示该开关 */}
+          {!isTutor && (
           <button
 
             className={`idle-toggle${idleReplyOn ? ' on' : ''}`}
@@ -5142,6 +5144,7 @@ export const ChatWindow: React.FC<{
             <span className="idle-toggle-label">{t('chat.idleReply')}</span>
 
           </button>
+          )}
 
           {/* v3.0.33：主界面不再显示「已开启 XXX 主动消息」小字；开关态改由上方 hover title 呈现（小窗保留原样） */}
 
@@ -5149,7 +5152,7 @@ export const ChatWindow: React.FC<{
               位置紧邻主动消息开关（同一区域、同一视觉语言）；仅在主进程确认处于等待态时出现。
               点「我不回复」= 按「已经回复过了」处理：解除等待，下一条主动消息重新计满一个间隔。 */}
 
-          {awaitingReply && (
+          {!isTutor && awaitingReply && (
 
             <span
 
@@ -5182,13 +5185,14 @@ export const ChatWindow: React.FC<{
           )}
 
           {/* v2.3.94 P2-5：阈值累计期轻提示（尚未进入等待态，仅告知进度） */}
-          {awaitingCount && !awaitingReply && (
+          {!isTutor && awaitingCount && !awaitingReply && (
             <span className="idle-awaiting" title={t('chat.idleAwaitingTip')}>
               <span className="idle-awaiting-text">已发 {awaitingCount.count}/{awaitingCount.threshold} 条，之后开始等待你回复</span>
             </span>
           )}
 
-          {chatType === 'single' && (
+          {/* 小念不启用关系值系统，顶栏不显示关系值按钮 */}
+          {chatType === 'single' && !isTutor && (
 
             <button
 
@@ -5518,6 +5522,8 @@ export const ChatWindow: React.FC<{
 
           </button>
 
+          {/* 小念不启用随机事件，顶栏不显示随机事件按钮 */}
+          {!isTutor && (
           <button
 
             className="btn-ghost"
@@ -5535,6 +5541,7 @@ export const ChatWindow: React.FC<{
             🎲 {t('chat.triggerEvent').replace('🎲 ', '')}
 
           </button>
+          )}
 
           <div className="more-wrap" style={{ position: 'relative', flexShrink: 0 }}>
 

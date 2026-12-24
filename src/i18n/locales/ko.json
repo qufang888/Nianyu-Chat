@@ -2221,6 +2221,8 @@
   "settings.backupConvertImport": "Import the just-converted backup",
   "chat.tutorFeatureOff": "샤오녠 채팅에서는 이 기능을 사용할 수 없습니다",
   "roles.deleteProtected": "내장 캐릭터는 삭제할 수 없습니다",
+  "roles.editProtected": "내장 튜터 「소념」의 설정은 편집할 수 없습니다",
+  "worldbook.protected": "「논어 사용 안내」는 소념에 연결된 내장 월드북으로 변경하거나 삭제할 수 없습니다",
   "model.preset.title": "파라미터 프리셋",
   "model.preset.immersion": "이머전",
   "model.preset.gentle": "젠틀",

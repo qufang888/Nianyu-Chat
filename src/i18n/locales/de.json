@@ -2221,6 +2221,8 @@
   "settings.backupConvertImport": "Import the just-converted backup",
   "chat.tutorFeatureOff": "Diese Funktion ist im Tutor-Chat nicht verfügbar",
   "roles.deleteProtected": "Eingebaute Charaktere können nicht gelöscht werden",
+  "roles.editProtected": "Die Einstellungen des integrierten Tutor-Charakters „Xiaonian\" können nicht bearbeitet werden",
+  "worldbook.protected": "„Nianyu-Nutzungsanleitung\" ist ein integriertes Weltbuch von Xiaonian und kann nicht geändert oder gelöscht werden",
   "model.preset.title": "Parameter-Presets",
   "model.preset.immersion": "Eintauchen",
   "model.preset.gentle": "Sanft",

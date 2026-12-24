@@ -12,6 +12,14 @@
 /** 教学助手「小念」的人物卡 id（单聊 chatId === 该 id 时即「小念聊天」）。 */
 export const TUTOR_ROLE_ID = 'builtin-nianyu-tutor';
 
+/** 小念强制绑定的内置教学世界书 id（不可更改、不可编辑、不可删除）。 */
+export const TUTOR_WORLD_BOOK_ID = 'builtin-wb-tutor';
+
+/** 是否为「小念」人物卡 id（设定不可编辑）。 */
+export function isTutorRoleId(id: string | undefined | null): boolean {
+  return id === TUTOR_ROLE_ID;
+}
+
 /** 三张内置人物卡 id（男生阿澈 / 女生星璃 / 教学小念），与 electron/builtinContent.ts 保持一致。 */
 export const BUILTIN_ROLE_IDS: readonly string[] = [
   'builtin-nianyu-male',

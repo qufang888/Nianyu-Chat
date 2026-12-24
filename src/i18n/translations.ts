@@ -563,6 +563,8 @@ export const translations: Record<Lang, Dict> = {
     'contacts.confirmDelete': '确定删除「{name}」？该数字人的聊天记录和好感度也会一并清除，且不可恢复。',
     'contacts.deleteHint': '删除该数字人',
     'roles.deleteProtected': '内置人物卡不可删除',
+    'roles.editProtected': "内置教学助手「小念」的设定不可编辑",
+    'worldbook.protected': "「念语使用教学」为小念内置世界书，不可更改或删除",
 
     'role.aiNeedName': '请先填写姓名或一句话简介，再使用 AI 补全',
     'role.aiGenerating': 'AI 正在生成角色设定…',
@@ -3808,6 +3810,8 @@ export const translations: Record<Lang, Dict> = {
     'contacts.confirmDelete': 'Delete "{name}"? This will also remove its chat history and affinity, and cannot be undone.',
     'contacts.deleteHint': 'Delete this digital human',
     'roles.deleteProtected': 'Built-in characters cannot be deleted',
+    'roles.editProtected': "The built-in tutor \"Xiaonian\" cannot be edited",
+    'worldbook.protected': "\"Nianyu Usage Guide\" is a built-in world book bound to Xiaonian and cannot be changed or deleted",
 
     'settings.radius': 'UI radius',
     'settings.uiRadius': 'Global radius: {n} px',

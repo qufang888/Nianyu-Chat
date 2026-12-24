@@ -2433,7 +2433,8 @@ export const MiniChat: React.FC = () => {
             ]}
           />
         )}
-        {current && (
+        {/* 小念（内置教学助手）：不启用主动消息，且世界书绑定锁定，隐藏整行单聊覆盖控件 */}
+        {current && !isTutor && (
           <div style={{ display: 'flex', gap: 6, marginTop: 6, alignItems: 'flex-start' }}>
             <SelectMenu
               value={chatWorldBookId}

@@ -10,6 +10,7 @@ import SelectMenu from './SelectMenu';
 import { RoleTtsBinding, normalizeRoleTts, isEmptyRoleTts, type RoleTtsDraft } from './RoleTtsBinding';
 import { buildCharacterCard } from '../utils/export';
 import { RoleActiveBehaviorConfig } from './RoleActiveBehaviorConfig';
+import { isTutorRoleId, TUTOR_WORLD_BOOK_ID } from '../builtinIds';
 
 function emptyRole(): Role {
   const now = new Date().toISOString();
@@ -195,6 +196,11 @@ export const RoleEditor: React.FC<{
   };
 
   const save = async () => {
+    // 小念设定不可编辑（后端 roles:save 亦拦截），双保险
+    if (isTutorRoleId(role.id)) {
+      showToast(t('roles.editProtected'), { error: true });
+      return;
+    }
     if (!role.name.trim()) {
       setMsg(t('role.needName'));
       return;
@@ -377,8 +383,10 @@ export const RoleEditor: React.FC<{
             </Field>
             <Field label={t('role.worldbook')} full>
               <SelectMenu
-                value={role.worldBookId || ''}
+                value={isTutorRoleId(role.id) ? TUTOR_WORLD_BOOK_ID : role.worldBookId || ''}
                 onChange={(v) => set('worldBookId', v)}
+                disabled={isTutorRoleId(role.id)}
+                title={isTutorRoleId(role.id) ? t('roles.editProtected') : undefined}
                 options={[
                   { value: '', label: t('worldbook.inherit') },
                   { value: 'none', label: t('worldbook.none') },

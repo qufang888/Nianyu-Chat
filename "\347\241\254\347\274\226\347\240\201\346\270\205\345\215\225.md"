@@ -847,3 +847,10 @@
 | 490 | `electron/db.ts` `resetSettings()` | 保留清单追加 `builtinSeeded` / `builtinContentVersion` | ⚠️ 新增 | 堵「内置卡复活漏洞」：一键清空数据后不再误判未注入，避免把用户已删除的内置卡重新种回 |
 | 491 | `src/components/ModelPresetSelector.tsx` `MODEL_PRESETS` | 四组预设（温度/Top-P/Top-K）：沉浸 `0.90/0.95/50`、温柔 `0.75/0.90/40`、创作 `1.00/0.95/60`、严谨 `0.50/0.85/30` | ⚠️ 新增 | 模型参数预设单一真源；`inferPresetStatus()` 按三值精确匹配推断当前预设（不匹配=custom），ModelEditor 经 `setSampling` 统一入口在任何采样参数改动时回落自定义；预设名走 `model.preset.*` i18n 键，数值为产品调参基准，改动需同步世界书条目 wb-tutor-13 与两处文档 |
 | 492 | `electron/updater.ts` 既有 updater 常量登记确认 | `SHA256_ASSET_MIN_VERSION='2.3.51'`、`SHA256_RETRY_MAX=2` 等 | ✅ 已登记 | 复核：v2.3.58 行（编号 118）与 v3.0.31 行（编号 438）已完整登记全部 updater 常量，本次无需新增；发布核验全流程见 `docs/release-verification.md` |
+
+## 五十(十五)、v3.0.43 UI 修复与小念锁定
+| 编号 | 位置 | 值 | 状态 | 用途 |
+| --- | --- | --- | --- | --- |
+| 493 | `src/builtinIds.ts` `TUTOR_WORLD_BOOK_ID` / `isTutorRoleId()` | `'builtin-wb-tutor'` | ⚠️ 新增 | 小念强制绑定的内置教学世界书 id 与设定保护判定；`db.createRole` 兜底锁定绑定，`main.ts` `roles:save` / `worldbooks:save` / `worldbooks:delete` 拦截渲染层改写 |
+| 494 | `src/styles/index.css` `.scroll-to-bottom` | 取消 `opacity`/`transform` 入场过渡（瞬时显示） | ⚠️ 变更 | 修复「回到底部」按钮弹出时半透明位移图层被 Chromium 低分辨率栅格化导致的模糊→突然变清晰问题；主窗与小窗共用 |
+| 495 | `src/i18n/translations.ts` `roles.editProtected` / `worldbook.protected` | 新增 2 键 × 10 处语言 | ⚠️ 新增 | 小念设定不可编辑、内置教学世界书不可更改/删除的提示文案 |

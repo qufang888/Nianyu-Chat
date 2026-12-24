@@ -2221,6 +2221,8 @@
   "settings.backupConvertImport": "Import the just-converted backup",
   "chat.tutorFeatureOff": "Este recurso não está disponível no chat do Tutor",
   "roles.deleteProtected": "Personagens integrados não podem ser excluídos",
+  "roles.editProtected": "As configurações do tutor integrado \"Xiaonian\" não podem ser editadas",
+  "worldbook.protected": "\"Guia de Uso do Nianyu\" é um livro de mundo integrado vinculado ao Xiaonian e não pode ser alterado ou excluído",
   "model.preset.title": "Predefinições de parâmetros",
   "model.preset.immersion": "Imersão",
   "model.preset.gentle": "Gentil",

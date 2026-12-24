@@ -4,7 +4,7 @@ import { useI18n } from '../i18n/I18nContext';
 import type { Role, RoleStat } from '../types';
 import { RoleEditor } from './RoleEditor';
 import { AvatarImg } from './ChatList';
-import { isProtectedRoleId } from '../builtinIds';
+import { isProtectedRoleId, isTutorRoleId } from '../builtinIds';
 import { useToast, ToastView } from './Toast';
 
 export const RoleList: React.FC<{ onStartChat: (role: Role) => void }> = ({ onStartChat }) => {
@@ -91,9 +91,19 @@ export const RoleList: React.FC<{ onStartChat: (role: Role) => void }> = ({ onSt
                   </button>
                   <button
                     className="btn-ghost"
-                    style={{ padding: '5px 12px', fontSize: 13 }}
+                    style={{
+                      padding: '5px 12px',
+                      fontSize: 13,
+                      opacity: isTutorRoleId(r.id) ? 0.45 : 1,
+                      cursor: isTutorRoleId(r.id) ? 'not-allowed' : 'pointer',
+                    }}
+                    title={isTutorRoleId(r.id) ? t('roles.editProtected') : undefined}
                     onClick={(e) => {
                       e.stopPropagation();
+                      if (isTutorRoleId(r.id)) {
+                        showToast(t('roles.editProtected'), { error: true });
+                        return;
+                      }
                       setEditing(r);
                     }}
                   >

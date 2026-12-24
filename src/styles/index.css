@@ -1223,7 +1223,9 @@ input[type='range']::-moz-range-thumb {
   position: absolute;
   left: 50%;
   bottom: 100%;
-  transform: translateX(-50%) translateY(10px);
+  /* v3.0.43：取消入场 opacity/transform 过渡——半透明位移图层在 Chromium 下会先按低分辨率
+     栅格化（看起来模糊），过渡结束才重绘为清晰。改为弹出即瞬时清晰，不做淡入/位移。 */
+  transform: translateX(-50%);
   z-index: 10;
   padding: 6px 12px;
   margin-bottom: 6px;
@@ -1236,19 +1238,16 @@ input[type='range']::-moz-range-thumb {
   display: flex;
   align-items: center;
   gap: 6px;
-  opacity: 0;
+  opacity: 1;
+  visibility: hidden;
   pointer-events: none;
-  transition: opacity calc(0.2s * var(--anim-speed, 1)) linear, transform calc(0.2s * var(--anim-speed, 1)) linear;
 }
 .scroll-to-bottom.visible {
-  opacity: 1;
+  visibility: visible;
   pointer-events: auto;
-  transform: translateX(-50%) translateY(0);
 }
-/* v3.0.32：隐藏必须瞬时——保留入场 0.2s，但取消退场过渡，杜绝半透明卡位残影。 */
 .scroll-to-bottom:not(.visible) {
   visibility: hidden;
-  transition: none;
 }
 .scroll-to-bottom:hover {
   opacity: 1;

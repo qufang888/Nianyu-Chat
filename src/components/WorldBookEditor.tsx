@@ -14,6 +14,7 @@ import { api } from '../ipc';
 import { useI18n } from '../i18n/I18nContext';
 import type { WorldBook, WorldBookEntry } from '../types';
 import { useToast } from './Toast';
+import { TUTOR_WORLD_BOOK_ID } from '../builtinIds';
 import { buildWorldBook } from '../utils/export';
 
 export const WorldBookEditor: React.FC<{
@@ -40,6 +41,11 @@ export const WorldBookEditor: React.FC<{
     setDraft((d) => ({ ...d, entries: d.entries.filter((_, idx) => idx !== i) }));
 
   const save = async () => {
+    // 小念绑定的「念语使用教学」世界书不可编辑（后端 worldbooks:save 亦拦截）
+    if (draft.id === TUTOR_WORLD_BOOK_ID) {
+      showToast(t('worldbook.protected'), { error: true });
+      return;
+    }
     if (!draft.name.trim()) {
       showToast(t('library.nameRequired'), { error: true });
       return;
