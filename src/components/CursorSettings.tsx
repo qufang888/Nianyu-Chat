@@ -217,10 +217,11 @@ const SliderRow: React.FC<{
   onChange: (v: number) => void;
   onCommit: () => void;
 }> = ({ label, value, min, max, step, display, onChange, onCommit }) => (
-  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }} data-setting-label={label}>
     <span style={{ fontSize: 13, whiteSpace: 'nowrap', minWidth: 100 }}>{label}</span>
     <input
       type="range"
+      aria-label={label}
       min={min}
       max={max}
       step={step}

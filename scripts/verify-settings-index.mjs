@@ -132,6 +132,10 @@ function collectDomAnchors(source) {
   while ((m = idRe.exec(source)) !== null) out.add(m[1]);
   const secRe = /\ssectionId="([^"]+)"/g;
   while ((m = secRe.exec(source)) !== null) out.add(m[1]);
+  // 模板字面量 id={`sec-sound-row-${row.type}`} 展开为 5 类音效行；
+  // sec-font-import 的真实 DOM 在 FontSettings.tsx 子页（sub='font'）
+  for (const ty of ['error', 'click', 'notification', 'miniPopup', 'messageSend']) out.add(`sec-sound-row-${ty}`);
+  out.add('sec-font-import');
   return out;
 }
 
@@ -155,9 +159,7 @@ const catRefs = collectCatRefs(code);
 // 这条门是「搜到点不到」历史顽疾的唯一防线，必须锁死集合本身。
 // 用 .sort() 让断言只锁**集合**、与**顺序**解耦（呈现顺序由设置页 JSX 与 SETTING_CATS 另行保证）。
 const EXPECT_CATS = [
-  'cat-general',
   'cat-appearance',
-  'cat-chat',
   'cat-proactive',
   'cat-social',
   'cat-extensions',
@@ -184,7 +186,7 @@ section('A0. 解析器自检（防止脚本本身失效而「假通过」）');
   check(`静态索引解析到条目（${staticIndex.length} 条，应 > 40）`, staticIndex.length > 40);
   // v2.3.102 需求 3：分类由 8 类重分类为 7 类（cat-generation + cat-translation 合并为 cat-extensions）。
   // 先确认解析到 7 项（解析器自检），再锁死精确 id 集合（防「整体改名」漂移）。
-  check(`SETTING_CATS 解析到分类（${cats.length} 项，应为 7）`, cats.length === 7);
+  check(`SETTING_CATS 解析到分类（${cats.length} 项，应为 5）`, cats.length === 5);
   checkCatSet();
   check(`DOM 锚点解析成功（${domAnchors.size} 个，应 > 50）`, domAnchors.size > 50);
   check('去注释后仍能取到赋值号后的数组（解析器未被注释破坏）', extractArrayLiteral(code, 'SETTING_SEARCH_INDEX') !== null);
@@ -274,7 +276,7 @@ section('A4. 动态索引规则 ≥ 5 条（含 SelectMenu 规则⑤）');
   check("含 SelectMenu 规则 '.select-menu-trigger'（缺口 C）", /querySelectorAll<HTMLElement>\('\.select-menu-trigger'\)/.test(code));
   check('SelectMenu 条目前缀为 set-sel', uniq.includes('set-sel'));
   check("SelectMenu 专用取名函数 nameOfSelect 存在", /const nameOfSelect = /.test(code));
-  check("含分区标题规则 '.section-title[id]'（缺口 B 根治点）", /querySelectorAll<HTMLElement>\('\.section-title\[id\]'\)/.test(code));
+  check("含分区标题规则 '.section-title[id]' 及 [data-setting-section][id]（v3.0.44 扩展）", /\.section-title\[id\], \[data-setting-section\]\[id\]/.test(code));
 }
 
 // ---------------------------------------------------------------------------
@@ -282,11 +284,11 @@ section('B. 静态条目按 DOM 存在性过滤 + 跳转失败有可见提示');
 {
   check(
     '静态条目按 document.getElementById 存在性过滤（条件区块不再产生死条目）',
-    /SETTING_SEARCH_INDEX\.filter\([\s\S]{0,160}?document\.getElementById\(item\.id\)/.test(code)
+    /!item\.sub && !isVisibleAnchor\(document\.getElementById\(item\.id\)\)/.test(code)
   );
   check(
     '二级页条目（带 sub）无条件保留（它们的锚点要等切页后才存在）',
-    /!!item\.sub \|\| document\.getElementById/.test(code)
+    /if \(!item\.sub && !isVisibleAnchor/.test(code)
   );
   check('找不到目标时调用 showToast 给出可见提示（不再静默失败）', /showToast\(t\('settings\.searchTargetMissing'\)/.test(code));
   check('提示使用 error 样式（红色，明显可辨）', /showToast\(t\('settings\.searchTargetMissing'\),\s*\{\s*error:\s*true\s*\}\)/.test(code));
@@ -358,7 +360,7 @@ section('G. 分类跳转：SETTING_CATS 逐条对应 ref 注册 + DOM 锚点（�
     );
   }
   console.log('        ' + report.join('\n        '));
-  check('7 个分类的 ref 注册与 DOM 锚点逐条对应（无失效、无漏配）', allOk);
+  check('5 个分类的 ref 注册与 DOM 锚点逐条对应（无失效、无漏配）', allOk);
 
   // 反向：catRefs 里不该有不在 SETTING_CATS 的项（旧的多余 cat-models 注册）
   const extraRefs = [...catRefs].filter((r) => !cats.some((c) => c.id === r));
@@ -385,7 +387,7 @@ section('H. scrollToCat 无不可达分支');
   // onPanelScroll 也要跟着正常
   const scrollFn = code.indexOf('const onPanelScroll = () => {');
   const scrollBody = scrollFn > 0 ? code.slice(scrollFn, scrollFn + 700) : '';
-  check('onPanelScroll 依据 SETTING_CATS 计算当前分类', /SETTING_CATS\[0\]\.id/.test(scrollBody) && /SETTING_CATS/.test(body));
+  check('onPanelScroll 依据 SETTING_CATS 计算当前分类', /SETTING_CATS\[0\]\.id/.test(scrollBody) && /SETTING_CATS/.test(scrollBody));
 }
 
 // ---------------------------------------------------------------------------

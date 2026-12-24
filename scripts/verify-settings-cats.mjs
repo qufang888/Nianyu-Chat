@@ -56,7 +56,7 @@ const check = (name, ok, extra = '') => {
   else { fail++; const l = `  ✗ ${name}${extra ? ' — ' + extra : ''}`; failures.push(l); console.log(l); }
 };
 
-const EXPECT_ORDER = ['cat-general', 'cat-appearance', 'cat-chat', 'cat-proactive', 'cat-social', 'cat-extensions', 'cat-window'];
+const EXPECT_ORDER = ['cat-appearance', 'cat-proactive', 'cat-social', 'cat-extensions', 'cat-window'];
 
 // ---------- SETTING_CATS ----------
 function extractArrayLiteral(src, name) {
@@ -78,8 +78,8 @@ const catIds = [...catsLit.matchAll(/\{\s*id:\s*'([^']+)'\s*,\s*labelKey:\s*'([^
 
 console.log('=== R3a SETTING_CATS 有序清单 ===');
 console.log('  解析到：' + catIds.join(' → '));
-check(`R3a SETTING_CATS 顺序 == 设计规定 7 类顺序`,
-  catIds.length === 7 && catIds.join(',') === EXPECT_ORDER.join(','),
+check(`R3a SETTING_CATS 顺序 == 设计规定 5 类顺序`,
+  catIds.length === 5 && catIds.join(',') === EXPECT_ORDER.join(','),
   `期望 ${EXPECT_ORDER.join(',')} / 实际 ${catIds.join(',')}`);
 
 // ---------- 面板 JSX 顺序 ----------
