@@ -92,7 +92,9 @@ import {
   previewThemeSound,
   SOUND_THEMES,
   SOUND_THEME_LABEL_KEYS,
-  type SoundTheme,
+  type CustomSoundId,
+  type SoundThemeConfig,
+  type SoundThemeId,
   type SoundType,
 } from '../utils/sound';
 // v3.0.3：桌宠动画细调的唯一真源（与角色窗共用同一份 ⇒ 设置页的换算示例与实际表现一致）。
@@ -144,17 +146,11 @@ export const THEMES: { key: ThemeName; nameKey: string; swatch: string }[] = [
 
 // 设置分类区块（左侧导航 + 右侧分组），顺序即展示顺序
 // 注：模型管理已独立为二级页（sub='models'），不再出现在左侧分类导航中
-// v2.3.102 需求 3（重新划分类别）：原 8 类 → 7 类。
-//   · 原 `cat-generation`（生成与扩展）+ `cat-translation`（翻译）合并为 `cat-extensions`（扩展与工具）；
-//   · 各分类内新增「高级设置」折叠区（见 AdvancedSection / ADVANCED_ANCHORS）；
-//   · 锚点 id（`cat-*` / `sec-*`）一律不改名，以保住搜索索引 / 快捷跳转 / 历史书签。
-//   顺序 = 设计 §7.1 的顺序，且必须与右侧区块的渲染顺序**逐条一致**：
-//   SETTING_CATS 是左侧 nav 的渲染源，面板按 JSX 顺序渲染；两者不一致会导致
-//   「点 nav 第 2 项滚到第 5 个区块」以及 onPanelScroll 高亮错位。
+// v3.0.44 IA 重构：按「全屏一页占不满就取消该大类」取消 cat-general / cat-chat，
+// 7 类 → 5 类；所有 sec-* 与保留的 cat-* 锚点 id 一律不变（保住搜索与书签）。
+// 顺序必须与右侧区块渲染顺序**逐条一致**：
 const SETTING_CATS: { id: string; labelKey: string }[] = [
-  { id: 'cat-general', labelKey: 'settings.catGeneral' },
   { id: 'cat-appearance', labelKey: 'settings.catAppearance' },
-  { id: 'cat-chat', labelKey: 'settings.catChat' },
   { id: 'cat-proactive', labelKey: 'settings.catProactive' },
   { id: 'cat-social', labelKey: 'settings.catSocial' },
   { id: 'cat-extensions', labelKey: 'settings.catExtensions' },
@@ -166,27 +162,16 @@ const SETTING_CATS: { id: string; labelKey: string }[] = [
 // 说明：折叠区**始终挂载**，故也可用 `el.closest('.advanced-section')` 做 DOM 就近查找兜底
 // （动态索引生成的无静态条目 id 不在本表里，只能靠 DOM 就近查找）；本表覆盖静态登记项，
 // 保证即使锚点因切二级页短暂不在 DOM 里，展开动作也不会漏。
+// v3.0.44 IA 重构：仅保留 4 个真低频折叠区（adv-appearance / adv-proactive / adv-social / adv-window），
+// 映射与折叠区内的静态锚点严格双向一致（直接可见区锚点一律不登记，否则会误展开无关折叠区）。
 const ADVANCED_ANCHORS: Record<string, string> = {
-  // 通用
-  'sec-update': 'adv-general',
-  'sec-closebehavior': 'adv-general',
-  // 聊天
-  'sec-emoevent': 'adv-chat',
-  'sec-inactive-chat': 'adv-chat',
-  // v3.0.18：日记与隐私（无条件挂载在 adv-chat 内，登记后搜索命中可先展开）
-  'sec-diary-privacy': 'adv-chat',
-  // （主动互动 / 记忆与社交 的折叠区内为动态索引项，统一由 goToSetting 的 DOM 就近查找兜底）
-  // 外观与动效
-  'sec-anim-speed': 'adv-appearance',
+  // 外观与动效（仅条件区 sec-anim-control 与 aura 专属项留在 adv-appearance）
   'sec-anim-control': 'adv-appearance',
-  'sec-inputappearance': 'adv-appearance',
-  'sec-cursor': 'adv-appearance',
-  // v2.3.122：'sec-glassbg'（原毛玻璃主题专属面板）随主题删除；磨砂效果改为
-  // sec-glisseffect 开关，位于外观与动效分类的**直接可见区**（非折叠区），无需登记。
-  // 扩展与工具
-  'sec-translation': 'adv-extensions',
-  // v2.3.107 需求 7：'sec-sound' 已移出折叠区、恢复为直接可见，故不再登记（否则 goToSetting
-  // 会以为它还在折叠区里、先行展开一个并不包含它的折叠区）。
+  'sec-aura-accent': 'adv-appearance',
+  'sec-auto-contrast': 'adv-appearance',
+  // 聊天与主动互动（合并原 adv-chat 的情绪/事件低频项）
+  'sec-emoevent': 'adv-proactive',
+  // 记忆与社交：adv-social 内均为动态控件，无静态锚点映射
   // 窗口与系统
   'sec-debug': 'adv-window',
   'sec-datapath': 'adv-window',
@@ -242,30 +227,28 @@ function AdvancedSection({
 // 带 sub 的条目：点击/回车后先切入对应二级页，再滚动到锚点并高亮（二级页内锚点此时才存在于 DOM）。
 type SettingSearchItem = { id: string; key: string; kw: string[]; sub?: 'models' | 'font' | 'self' };
 const SETTING_SEARCH_INDEX: SettingSearchItem[] = [
-  { id: 'cat-general', key: 'settings.catGeneral', kw: ['通用', '常规', '基础', 'general', 'basic'] },
-  { id: 'cat-chat', key: 'settings.catChat', kw: ['聊天', '群聊', '群组', '互聊', '情绪', '思维链', 'chat', 'group'] },
-  { id: 'cat-proactive', key: 'settings.catProactive', kw: ['主动消息', '空闲', '定时', '勿扰', 'nhpp', '回访', 'proactive'] },
-  { id: 'cat-social', key: 'settings.catSocial', kw: ['记忆', '世界书', '朋友圈', '社交', 'memory', 'moments'] },
+  // v3.0.44 IA：5 类，顺序与 SETTING_CATS / 面板一致；原 cat-general / cat-chat 的关键词并入对应目标大类
   { id: 'cat-appearance', key: 'settings.catAppearance', kw: ['外观', '主题', '界面', '动效', 'appearance', 'theme'] },
-  // v2.3.102 需求 3：原 cat-generation + cat-translation 合并为 cat-extensions（扩展与工具）。
+  { id: 'cat-proactive', key: 'settings.catProactive', kw: ['聊天', '群聊', '群组', '互聊', '情绪', '思维链', '主动消息', '空闲', '定时', '勿扰', 'nhpp', '回访', 'chat', 'group', 'proactive'] },
+  { id: 'cat-social', key: 'settings.catSocial', kw: ['记忆', '世界书', '朋友圈', '社交', 'memory', 'moments'] },
   { id: 'cat-extensions', key: 'settings.catExtensions', kw: ['扩展', '工具', '生成', '生图', '生视频', '翻译', '音效', '插件', '技能', '联网', 'extension', 'tools', 'generation', 'translation', 'sound'] },
-  { id: 'cat-window', key: 'settings.catWindow', kw: ['窗口', '小窗', '悬浮球', '桌面角色', '桌宠', '系统', 'window', '迷你'] },
+  { id: 'cat-window', key: 'settings.catWindow', kw: ['窗口', '小窗', '悬浮球', '桌面角色', '桌宠', '系统', 'window', '迷你', '通用', '常规', '基础', 'general', 'basic', '开机', '自启', '更新', '关闭行为'] },
   { id: 'sec-language', key: 'settings.language', kw: ['语言', 'language', '界面语言', '中文', '英文'] },
   { id: 'sec-animations', key: 'settings.animations', kw: ['动画', 'animation', '动效', '全部开启', '全部关闭', '自定义', '分组', 'all on', 'all off', 'custom', 'group'] },
   // v2.3.97 补：动效分组开关区。**条件渲染**（仅动效「自定义」档存在），
   // 由 filterStaticByDom() 在条件不满足时自动从候选里剔除，故不会退化成「搜得到点了没反应」。
-  { id: 'sec-anim-control', key: 'animCtl.title', kw: ['动效分组', '动画分组', '分组开关', '自定义档', 'animation group', 'group toggle'] },
+  { id: 'sec-anim-control', key: 'animCtl.title', kw: ['动效分组', '动画分组', '分组开关', '自定义档', 'animation group', 'group toggle', '回到底部', '滚动到底部', 'scroll to bottom'] },
   // v2.3.105 补：动效「速度」分区此前只靠动态规则⑥兜底（能搜到标题，但无手写关键词，
   //搜「快一点 / 放慢 / 倍率」这类口语表达搜不到）。该分区**无条件渲染**，
   // 故可安全静态登记；补上中英文关键词与倍率/秒数等口语说法。
-  { id: 'sec-anim-speed', key: 'animCtl.speedTitle', kw: ['动效速度', '动画速度', '速度', '快一点', '慢一点', '放慢', '加快', '倍率', '秒数', '动画时长', 'speed', 'animation speed', 'duration', 'faster', 'slower'] },
+  { id: 'sec-anim-speed', key: 'animCtl.speedTitle', kw: ['动效速度', '动画速度', '速度', '快一点', '慢一点', '放慢', '加快', '倍率', '秒数', '动画时长', 'speed', 'animation speed', 'duration', 'faster', 'slower', '回到底部', '滚动到底部', 'scroll to bottom'] },
   { id: 'sec-update', key: 'settings.updateTitle', kw: ['更新', '升级', '版本', '检查更新', '自动更新', '下载更新', 'github', 'update', 'upgrade', 'version', 'release'] },
   // ===== 模型管理（二级页 sub='models'）=====
   { id: 'sec-globalparams', key: 'settings.globalModelParams', sub: 'models', kw: ['全局参数', '全局模型参数', '默认参数', '温度', 'temperature', 'top p', 'topp', 'top k', 'topk', '采样', '流式', 'stream', '打字机'] },
   // T05：模型参数预设（预设本体在各模型的「编辑」弹窗内，此条目定位到模型管理页的预设入口说明锚点）
   { id: 'sec-model-presets', key: 'model.preset.title', sub: 'models', kw: ['预设', '参数预设', '模型预设', '一键套用', '一键预设', '沉浸', '温柔', '创作', '严谨', 'preset', 'model preset'] },
   { id: 'sec-pseudostream', key: 'settings.pseudoStream', sub: 'models', kw: ['伪流式', '伪流式输出', '打字机', '动画速度', '渐显', 'pseudo', 'fake stream', 'typewriter', 'animation speed'] },
-  { id: 'sec-modelmanage', key: 'settings.modelManage', sub: 'models', kw: ['模型', 'model', 'baseurl', 'base url', 'api key', 'apikey', '接口', 'provider', '模型列表', '添加模型', '新建模型', '默认模型', 'deepseek', 'openai', 'anthropic', '本地模型', '深度思考', '推理', 'qps', '限速', '分组', 'group', '标签', 'tags'] },
+  // v3.0.44：原 sec-modelmanage 与主页 sec-models 标题重复（「模型管理」）；改为由规则⑥在二级页动态收录
   { id: 'sec-modeldetect', key: 'settings.modelCapability', sub: 'models', kw: ['能力', '检测', '探针', 'capability', 'detect', '视觉', '工具', 'json', 'nsfw', '上下文', '流式检测'] },
   { id: 'sec-mcp', key: 'settings.mcp', sub: 'models', kw: ['mcp', '服务器', '工具', 'tool', '协议', '扩展', 'function calling', '工具调用'] },
   // ===== TTS / ASR / 生图 / 生视频（v2.3.94 需求 7：由「生成」分类移入模型管理页）=====
@@ -288,9 +271,10 @@ const SETTING_SEARCH_INDEX: SettingSearchItem[] = [
   { id: 'sec-radius', key: 'settings.radius', kw: ['圆角', 'radius', '边角'] },
   { id: 'sec-uizoom', key: 'settings.uiZoom', kw: ['缩放', 'zoom', '等比', '基准尺寸', '上下限'] },
   // v2.3.97 补：外观分类里三个「多配置」区块的入口（旧静态表漏收）。
-  { id: 'sec-ttsplay', key: 'settings.mcfg.ttsPlayTitle', kw: ['自动播报', '朗读行为', '朗读范围', 'tts play', 'auto speak', '播报缓存'] },
-  { id: 'sec-imagegen', key: 'settings.imageGen', kw: ['生图配置', '图像配置', '绘图配置', 'image config', 'image generation'] },
-  { id: 'sec-videogen', key: 'settings.videoGen', kw: ['生视频配置', '视频配置', 'video config', 'video generation'] },
+  // v3.0.44：这三个区块实际位于模型管理二级页，补 sub:'models' 修复「永久不可搜」
+  { id: 'sec-ttsplay', key: 'settings.mcfg.ttsPlayTitle', sub: 'models', kw: ['自动播报', '朗读行为', '朗读范围', 'tts play', 'auto speak', '播报缓存'] },
+  { id: 'sec-imagegen', key: 'settings.imageGen', sub: 'models', kw: ['生图配置', '图像配置', '绘图配置', 'image config', 'image generation'] },
+  { id: 'sec-videogen', key: 'settings.videoGen', sub: 'models', kw: ['生视频配置', '视频配置', 'video config', 'video generation'] },
   { id: 'sec-emoevent', key: 'settings.emoEventAdvanced', kw: ['情绪', '事件', 'emotion', 'event', '高级'] },
   // v3.0.18：日记隐私与加密状态（中英文关键词，搜索候选最多 5 条由共享模糊搜索保证）
   { id: 'sec-diary-privacy', key: 'settings.diaryPrivacyTitle', kw: ['日记', '隐私', '加密', '自动总结', '密钥', 'diary', 'privacy', 'encrypt', 'encryption', 'auto summarize', 'key'] },
@@ -317,7 +301,14 @@ const SETTING_SEARCH_INDEX: SettingSearchItem[] = [
   { id: 'sec-chat-time', key: 'settings.chatTimeGroup', kw: ['时间显示', '时间分组', '聊天时间', '时间戳', '阈值', '分钟', 'time group', 'chat time'] },
   { id: 'sec-skills', key: 'skill.title', kw: ['技能', 'skill', '技能包', 'skill.md', '说明书', '注入'] },
   { id: 'sec-translation', key: 'settings.translation', kw: ['翻译', 'translation', '译文'] },
-  { id: 'sec-sound', key: 'settings.sound', kw: ['音效', 'sound', '提示音', '通知音', '声音'] },
+  { id: 'sec-sound', key: 'settings.sound', kw: ['音效', 'sound', '提示音', '通知音', '声音', '自定义音效主题'] },
+  // v3.0.44：音效主题区与 5 类音效行补稳定锚点静态条目（手写关键词，便于直接定位）
+  { id: 'sec-sound-theme', key: 'settings.soundTheme', kw: ['音效主题', '轻吟', '自定义音效主题', '新建空主题', '继承轻吟', '未设置静音', 'sound theme', 'lingyin', 'custom sound theme'] },
+  { id: 'sec-sound-row-error', key: 'settings.soundError', kw: ['报错弹窗音效', '错误音', 'error sound'] },
+  { id: 'sec-sound-row-click', key: 'settings.soundClick', kw: ['UI 点击音效', '点击音', 'click sound'] },
+  { id: 'sec-sound-row-notification', key: 'settings.soundNotification', kw: ['消息提示音效', '通知音', 'notification sound'] },
+  { id: 'sec-sound-row-miniPopup', key: 'settings.soundMiniPopup', kw: ['小窗弹出音', 'mini popup sound'] },
+  { id: 'sec-sound-row-messageSend', key: 'settings.soundMessageSend', kw: ['消息发送音', '发送音', 'message send sound'] },
   { id: 'sec-mini', key: 'settings.mini', kw: ['小窗', '迷你', 'mini', '快捷'] },
   { id: 'sec-inactive-chat', key: 'settings.inactiveChatDays', kw: ['不常用', '不常用聊天', '不活跃', '闲置', '归档', '收起来', '多少天', '天数', 'inactive', 'archive', 'folder', 'days', 'stale'] },
   { id: 'sec-floatingball', key: 'settings.floatingBall', kw: ['悬浮球', '浮动球', '球', 'floating', '桌面'] },
@@ -328,12 +319,30 @@ const SETTING_SEARCH_INDEX: SettingSearchItem[] = [
   { id: 'sec-errorlog', key: 'settings.errorLog', kw: ['错误', '日志', 'error', 'log', '报错'] },
   { id: 'sec-backup', key: 'settings.backup', kw: ['备份', 'backup', '恢复', '转换', 'converter', 'zip', 'ny', '格式转换', '口令', 'passphrase', '换机', 'portable', '可携带'] },
   { id: 'sec-reset', key: 'settings.resetSettings', kw: ['重置', 'reset', '恢复默认', '清空'] },
+  // v3.0.44 IA：补漏采的 5 个锚点（无 id 标题补 id 并静态登记）
+  { id: 'sec-auto-contrast', key: 'settings.autoContrast', kw: ['自动对比度', '对比度', 'auto contrast'] },
+  { id: 'sec-about', key: 'about.open', kw: ['关于', '版本信息', 'about'] },
+  { id: 'sec-tts-providers', key: 'settings.ttsProviders', sub: 'models', kw: ['TTS 提供商', '语音提供商', 'tts providers', 'provider'] },
+  { id: 'sec-memory-prompts', key: 'settings.memoryPromptsTitle', kw: ['记忆提示词', '提示词', 'memory prompts'] },
+  { id: 'sec-ab-models', key: 'settings.abModelsTitle', kw: ['各行为默认模型', '行为模型', 'ab models'] },
 ];
 
 /** 静态索引里已登记的锚点 id 集合。动态索引构建时用它做两件事：
  *  1) 预置 seen，避免同一个标题被静态表和动态规则重复收录（候选列表出现两项同名）；
  *  2) 合并去重时跳过，避免动态条目覆盖静态条目（静态条目带手写关键词，搜索质量更高）。 */
 const STATIC_ID_SET = new Set<string>(SETTING_SEARCH_INDEX.map((i) => i.id));
+
+/** v3.0.44：锚点「真实可见」判定——排除 display:none / visibility:hidden / 隐藏占位 / 零尺寸。
+ *  注意：高级设置折叠区（.advanced-section[data-open='false']）内的锚点**始终挂载**，
+ *  只是被 grid 0fr 视觉收起，goToSetting 会自动展开它们，故不算死锚点，仍应保留在索引中。 */
+const isVisibleAnchor = (el: HTMLElement | null): boolean => {
+  if (!el) return false;
+  if (el.closest('[style*="display: none"]')) return false;
+  const st = window.getComputedStyle(el);
+  if (st.display === 'none' || st.visibility === 'hidden') return false;
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0;
+};
 
 // v2.3.112 F2：表单控件「最近 label 文本」的状态词集合（忽略大小写）。
 // 为什么需要：诸如「启用流式输出」字段，复选框自己的 label 内是
@@ -390,22 +399,51 @@ export const Settings: React.FC<{
   const panelRef = useRef<HTMLDivElement>(null);
   const catRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const [activeCat, setActiveCat] = useState(SETTING_CATS[0].id);
-  // v2.3.121：程序化跳转期间抑制 scroll-spy 的毫秒时间戳。平滑滚动逐帧触发 scroll，
-  // spy 会经过中间分类、把点击设置的高亮覆盖掉；对最后一个分类（cat-window，高度可能
-  // 小于视口、永远滚不到距顶 90px 内）更会永久高亮错误 —— 即「点窗口与系统不亮、要点两下」。
-  const suppressSpyUntilRef = useRef(0);
+  // v3.0.44：以「目标到达 / 主动偏离」替代旧的 800ms 时间抑制。
+  // 平滑滚动逐帧触发 scroll，spy 会经过中间分类把点击高亮覆盖掉；但固定 800ms 窗口
+  // 会让用户在跳转期间拖滚动条/滚轮的主动滚动被吞掉（「点了没反应 / 高亮不更新」）。
+  const suppressTargetRef = useRef<{ catId: string; targetScrollTop: number } | null>(null);
   const scrollToCat = (id: string) => {
-    // v2.3.97 清理死代码：原先这里有 `if (id === 'cat-models') { setSub('models'); return; }`，
-    // 但模型管理早已独立为二级页（sub='models'），SETTING_CATS 里**没有** cat-models 项，
-    // 该分支永不可达 —— 留着只会让人误以为左侧还有第 9 个分类。
-    catRefs.current[id]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    // 点击必响应：先给确定高亮，再从二级页切回主页并滚到目标分类
     setActiveCat(id);
-    suppressSpyUntilRef.current = Date.now() + 800; // 800ms > 平滑滚动时长，期间不让 spy 覆盖点击高亮
+    const doScroll = () => {
+      const panel = panelRef.current;
+      const el = catRefs.current[id];
+      if (!panel || !el) return;
+      const panelTop = panel.getBoundingClientRect().top;
+      const delta = el.getBoundingClientRect().top - panelTop;
+      const maxScroll = Math.max(0, panel.scrollHeight - panel.clientHeight);
+      const target = Math.max(0, Math.min(maxScroll, panel.scrollTop + delta));
+      suppressTargetRef.current = { catId: id, targetScrollTop: target };
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      // 目标已在视口内或重复点击同一项时，scroll 事件可能不触发，仍保证高亮准确
+      if (Math.abs(panel.scrollTop - target) <= 24) setActiveCat(id);
+    };
+    if (sub !== 'main' || onlyModels) {
+      setSub('main');
+      window.requestAnimationFrame(() => window.requestAnimationFrame(doScroll));
+    } else {
+      doScroll();
+    }
   };
   const onPanelScroll = () => {
     const panel = panelRef.current;
     if (!panel) return;
-    if (Date.now() < suppressSpyUntilRef.current) return; // 程序化跳转中：保留点击的高亮
+    const sup = suppressTargetRef.current;
+    if (sup) {
+      const deviation = Math.abs(panel.scrollTop - sup.targetScrollTop);
+      if (deviation > 24) {
+        // 用户主动滚动或拖动滚动条偏离目标：立即解除抑制并执行 spy
+        suppressTargetRef.current = null;
+      } else if (deviation <= 2) {
+        // 已到达目标：解除抑制并保持点击高亮（末位分类被最大滚动距钳制时同样落在这里）
+        suppressTargetRef.current = null;
+        setActiveCat(sup.catId);
+        return;
+      } else {
+        return; // 程序化平滑滚动途中：保留点击高亮
+      }
+    }
     const top = panel.getBoundingClientRect().top;
     // v2.3.121：滚到底部时改判「可见的最后一个分类」。末位分类（cat-window）内容高度可能
     // 小于面板视口，scrollIntoView 被最大滚动距钳制、其顶部永远到不了距顶 90px，旧规则
@@ -424,19 +462,32 @@ export const Settings: React.FC<{
     }
     setActiveCat(current);
   };
-  // v2.3.121：用户主动滚动（滚轮/触摸）立即解除跳转抑制，让 scroll-spy 恢复实时跟随
+  // v3.0.44：所有主动滚动入口都立即解除抑制——滚轮 / 触摸 / 指针按下（含滚动条拖动）/
+  // 键盘翻页；滚动条拖动产生的 scroll 事件本身由 onPanelScroll 的偏差判定实时接管。
   useEffect(() => {
     const panel = panelRef.current;
     if (!panel) return;
-    const clearSuppress = () => { suppressSpyUntilRef.current = 0; };
+    const clearSuppress = () => { suppressTargetRef.current = null; };
+    const onKey = (e: KeyboardEvent) => {
+      if (['PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', 'Home', 'End', ' '].includes(e.key)) clearSuppress();
+    };
     panel.addEventListener('wheel', clearSuppress, { passive: true });
     panel.addEventListener('touchmove', clearSuppress, { passive: true });
+    panel.addEventListener('pointerdown', clearSuppress, { passive: true });
+    panel.addEventListener('mousedown', clearSuppress, { passive: true });
+    panel.addEventListener('keydown', onKey);
     return () => {
       panel.removeEventListener('wheel', clearSuppress);
       panel.removeEventListener('touchmove', clearSuppress);
+      panel.removeEventListener('pointerdown', clearSuppress);
+      panel.removeEventListener('mousedown', clearSuppress);
+      panel.removeEventListener('keydown', onKey);
     };
   }, []);
   const [draft, setDraft] = useState<AppSettings | null>(settings);
+  // v3.0.44：高级设置折叠态改为组件内会话状态（默认全部折叠）——不读写 draft.advSections，
+  // 关闭设置重开时自动回到全折叠；搜索命中仍由 goToSetting 自动展开目标折叠区。
+  const [advOpenMap, setAdvOpenMap] = useState<Record<string, boolean>>({});
   const [detectingAll, setDetectingAll] = useState(false);
   const [status, setStatus] = useState('');
   // v3.0.18：加密状态只读提示（不暴露密钥内容）
@@ -794,6 +845,8 @@ export const Settings: React.FC<{
   // 内容指纹：索引内容没变就**不 setState**。这是终止「重建→重渲染→DOM 变动→再重建」自激循环的
   // 最可靠一层（React 对新数组引用一定会重渲染，光靠依赖数组比较是拦不住的）。
   const indexSigRef = useRef<string>('');
+  // v3.0.44：goToSetting 600ms 重试后仍不可达的死候选 id，从候选集剔除且不再由重建放回
+  const deadCandidateIdsRef = useRef<Set<string>>(new Set());
 
   const buildDynamicIndex = React.useCallback((): void => {
     const panel = panelRef.current;
@@ -822,14 +875,12 @@ export const Settings: React.FC<{
       clone.querySelectorAll('.hint-icon').forEach((n) => n.remove());
       return clean(clone.textContent || '');
     };
-    // 预置「已由静态表收录」的标题文本，避免同一个分区标题在候选里出现两次
-    // （例如「语言」既有静态条目 sec-language、又被规则⑤的 SelectMenu 再收录一次）。
-    for (const root of roots) {
-      root.querySelectorAll<HTMLElement>('[id]').forEach((el) => {
-        if (!STATIC_ID_SET.has(el.id)) return;
-        const s = cleanText(el).toLowerCase();
-        if (s) seen.add(s);
-      });
+    // v3.0.44：静态 pre-seen 改用 t(item.key) 的短标题（而非 DOM textContent），
+    // 消除「音效主题」等静态条目与动态规则重复收录同一候选的问题。
+    const shortTitle = (s: string) => clean(s.split(/[：:·|（(]/)[0]);
+    for (const item of SETTING_SEARCH_INDEX) {
+      const s = shortTitle(t(item.key)).toLowerCase();
+      if (s) seen.add(s);
     }
     // 稳定 id：按「标签文本」散列，而非遍历序号。
     // 旧实现用 `${prefix}-${seen.size}`，序号会随前面控件的增删整体错位 ——
@@ -839,6 +890,9 @@ export const Settings: React.FC<{
       for (let i = 0; i < label.length; i++) h = ((h << 5) + h + label.charCodeAt(i)) >>> 0;
       return `${prefix}-${h.toString(36)}`;
     };
+    /** 剥掉控件标题尾部随状态变化的数值/单位（如「基准宽 720px」→「基准宽」） */
+    const stripDynamicSuffix = (s: string) =>
+      clean(s.replace(/[\s:：]*[-+]?\d+(?:\.\d+)?\s*(?:px|%|ms|s|秒|分钟|小时|天|倍|条|个|字|级)?\s*$/, ''));
     // 取「设置名」：优先直接 label → .field 内 label → 13px 标题 div → 前驱 .section-title
     //           → 父容器文本
     // v2.3.112 F2：复选框/滑块/下拉等表单控件（add() 前三条规则）的「最近 label 文本」
@@ -862,9 +916,17 @@ export const Settings: React.FC<{
       const tooLong = (s: string) => s.length > 40;
       // 13px 标题 div 判定（与 add() 规则④同口径）
       const isTitleDiv = (d: HTMLElement) => /font-size:\s*13px/i.test(d.getAttribute('style') || '');
+      // v3.0.44：最高优先级——补漏采控件显式标注的 data-setting-label / aria-label（含父行标注）
+      const labeledHost = el.closest('[data-setting-label]') || el.closest('[aria-label]');
+      const explicit = el.getAttribute('data-setting-label') || el.getAttribute('aria-label') ||
+        labeledHost?.getAttribute('data-setting-label') || labeledHost?.getAttribute('aria-label');
+      if (explicit) {
+        const t = stripDynamicSuffix(clean(explicit));
+        if (t && !tooLong(t)) return t;
+      }
       const lbl = el.closest('label') as HTMLElement | null;
       if (lbl) {
-        const t = cleanText(lbl);
+        const t = stripDynamicSuffix(cleanText(lbl));
         // 只有「最近 label」需要过状态词闸门（其余来源本就是标题类文本）
         if (t && !isStateWord(t) && !tooLong(t)) return t;
       }
@@ -872,7 +934,7 @@ export const Settings: React.FC<{
       if (field) {
         const fl = field.querySelector('label');
         if (fl) {
-          const t = cleanText(fl);
+          const t = stripDynamicSuffix(cleanText(fl));
           if (t && !tooLong(t)) return t;
         }
       }
@@ -883,20 +945,20 @@ export const Settings: React.FC<{
           Array.from(el.querySelectorAll<HTMLElement>('div')).find(isTitleDiv) ||
           Array.from(p.querySelectorAll<HTMLElement>('div')).find(isTitleDiv);
         if (titleDiv) {
-          const t = cleanText(titleDiv);
+          const t = stripDynamicSuffix(cleanText(titleDiv));
           if (t && !tooLong(t)) return t;
         }
         // 前驱 .section-title（F2 回退链新增的一级）：向上找最近的分区标题
         let prev = p.previousElementSibling as HTMLElement | null;
         while (prev) {
           if (prev.classList.contains('section-title')) {
-            const t = cleanText(prev);
+            const t = stripDynamicSuffix(cleanText(prev));
             if (t && !tooLong(t)) return t;
             break;
           }
           prev = prev.previousElementSibling as HTMLElement | null;
         }
-        const t = cleanText(p);
+        const t = stripDynamicSuffix(cleanText(p));
         if (t && !tooLong(t)) return t;
       }
       return '';
@@ -937,11 +999,24 @@ export const Settings: React.FC<{
       // 已被静态索引登记的元素（如 sec-aura-accent / sec-glisseffect）
       // 保留其稳定 id 与中文关键词，动态索引不再重复登记、也不覆盖其 id（否则跳转会落到错误控件）。
       if (el.id && STATIC_ID_SET.has(el.id)) return;
-      const label = explicitName ?? nameOf(el);
-      const norm = label.toLowerCase();
-      if (!label || seen.has(norm)) return;
-      seen.add(norm);
-      const id = stableId(prefix, norm);
+      const baseLabel = stripDynamicSuffix(explicitName ?? nameOf(el));
+      if (!baseLabel) return;
+      const norm = baseLabel.toLowerCase();
+      // v3.0.44：同名冲突时用 data-setting-group 提供的组名做 scope（如「主窗口 · 基准宽」/
+      // 「小窗口 · 基准宽」），避免同名控件被 seen 静默丢弃。
+      const scope = el.closest('[data-setting-group]')?.getAttribute('data-setting-group')?.trim() || '';
+      let label = baseLabel;
+      let key = norm;
+      if (seen.has(norm)) {
+        if (!scope) return;
+        label = `${scope} · ${baseLabel}`;
+        key = label.toLowerCase();
+        if (seen.has(key)) return;
+      }
+      seen.add(key);
+      let id = stableId(prefix, key);
+      if (el.id && el.id !== id) id = el.id;
+      else if (document.getElementById(id) && document.getElementById(id) !== el) id = `${id}-${dyn.length}`;
       el.id = id;
       dyn.push({ id, key: label, kw: [], sub: sceneSub });
     };
@@ -959,7 +1034,7 @@ export const Settings: React.FC<{
       });
       root
         .querySelectorAll<HTMLElement>(
-          'select, input:not([type="checkbox"]):not([type="range"]):not([type="search"]), textarea'
+          'select, input:not([type="checkbox"]):not([type="range"]):not([type="search"]):not([type="radio"]):not([type="file"]), textarea'
         )
         .forEach((el) => {
           add(
@@ -994,18 +1069,26 @@ export const Settings: React.FC<{
       root.querySelectorAll<HTMLElement>('.select-menu-trigger').forEach((el) => {
         add(el, 'set-sel', nameOfSelect(el));
       });
-      // 6) 所有带 id 的分区标题（缺口 B 的根治点）
+      // 6) 所有带 id 的分区标题 / 显式标注的分区容器（v3.0.44 扩展 [data-setting-section][id]）
       // 静态表只收「无条件渲染」的锚点；凡是**条件渲染**的分区（琉璃幻境主题色仅 aura、
       // 动效分组仅「自定义」档、错误日志明细仅非空……），一律交给本规则 ——
       // 条件为真时它自然进索引，条件为假时索引里根本没有这条。
-      // 这样「静态表收录了但 DOM 不存在 → 搜得到点了没反应」这类死条目从结构上不再可能产生。
-      root.querySelectorAll<HTMLElement>('.section-title[id]').forEach((el) => {
+      root.querySelectorAll<HTMLElement>('.section-title[id], [data-setting-section][id]').forEach((el) => {
         // v2.3.112 F1：走 cleanText —— 否则标题内嵌的 Hint「!」会污染候选名
         const label = cleanText(el);
         const norm = label.toLowerCase();
         if (!label || seen.has(norm)) return;
         seen.add(norm);
         dyn.push({ id: el.id, key: label, kw: [], sub: sceneSub });
+      });
+      // 7) 单选按钮组（v3.0.44）：同名 radio 只登记一条（一组一条），避免候选列表被选项刷屏
+      const radioSeen = new Set<string>();
+      root.querySelectorAll<HTMLInputElement>('input[type="radio"]').forEach((el) => {
+        const group = el.getAttribute('name') || (el.closest('[data-setting-group]')?.getAttribute('data-setting-group') ?? '') || 'radio';
+        if (radioSeen.has(group)) return;
+        radioSeen.add(group);
+        const host = (el.closest('label') as HTMLElement) || (el.parentElement as HTMLElement) || el;
+        add(host, 'set-radio', host.getAttribute('aria-label') || host.getAttribute('data-setting-label') || undefined);
       });
     }
     // 合并两个场景的缓存条目（按 id 去重，二级页优先 —— 它的条目带 sub，跳转更可靠）
@@ -1015,24 +1098,33 @@ export const Settings: React.FC<{
     const usedIds = new Set<string>();
     for (const list of [dynIndexCache.current.models || [], dynIndexCache.current.main || []]) {
       for (const item of list) {
-        if (usedIds.has(item.id) || STATIC_ID_SET.has(item.id)) continue;
+        if (usedIds.has(item.id) || STATIC_ID_SET.has(item.id) || deadCandidateIdsRef.current.has(item.id)) continue;
+        // v3.0.44：空标题与动态缓存中已卸载 DOM 的锚点一律剔除（二级页条目等切页后由 retry 负责）
+        if (!t(item.key).trim()) continue;
+        if (!item.sub && !document.getElementById(item.id)) continue;
         usedIds.add(item.id);
         merged.push(item);
       }
     }
-    // 静态条目也要过滤：条件渲染的锚点（如 sec-anim-control 仅「自定义」档存在）在条件不满足时
-    // 必须从候选里消失，否则又会退化成「搜得到、点了没反应」。二级页条目（带 sub）永远保留 ——
-    // 它们的锚点要等切页后才存在，由 goToSetting 的 retry 负责。
-    const staticAlive = SETTING_SEARCH_INDEX.filter(
-      (item) => !!item.sub || document.getElementById(item.id) !== null
-    );
+    // 静态条目逐条校验：空标题 0、重复 id 0、无 sub 者 DOM 存在且可见。
+    // 条件渲染的锚点（如 sec-anim-control 仅「自定义」档存在）在条件不满足时必须消失；
+    // 二级页条目（带 sub）的锚点要等切页后才存在，由 goToSetting 的 retry 负责。
+    const staticAlive: SettingSearchItem[] = [];
+    const seenStaticIds = new Set<string>();
+    for (const item of SETTING_SEARCH_INDEX) {
+      if (seenStaticIds.has(item.id) || deadCandidateIdsRef.current.has(item.id)) continue;
+      if (!t(item.key).trim()) continue;
+      seenStaticIds.add(item.id);
+      if (!item.sub && !isVisibleAnchor(document.getElementById(item.id))) continue;
+      staticAlive.push(item);
+    }
     const next = [...staticAlive, ...merged];
     // 指纹比对：内容没变就不 setState，掐断「重建→重渲染→Observer 回调→再重建」的自激循环。
     const sig = next.map((i) => i.id).join('|');
     if (sig === indexSigRef.current) return;
     indexSigRef.current = sig;
     setSearchIndex(next);
-  }, [onlyModels]);
+  }, [onlyModels, t]);
 
   // 监听 DOM 变化 → 防抖重建索引（缺口 A 的修复主体）
   React.useEffect(() => {
@@ -1071,6 +1163,42 @@ export const Settings: React.FC<{
     if (!draftReady) return;
     buildDynamicIndex();
   }, [lang, draftReady, buildDynamicIndex]);
+  // v3.0.44：3s 低频兜底重建——覆盖 MutationObserver 未捕获的样式/条件变化；
+  // 指纹比对保证内容不变时不 setState，不会造成额外渲染或自激循环。
+  React.useEffect(() => {
+    if (!draftReady) return;
+    const timer = window.setInterval(buildDynamicIndex, 3000);
+    return () => window.clearInterval(timer);
+  }, [draftReady, buildDynamicIndex]);
+  // v3.0.44：dev 只读审计钩子，供 QA 脚本核对「空标题 0 / 死锚点 0 / 隐藏锚点 0 / 重复 id 0」
+  React.useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const w = window as Window & { __nianyuSearchAudit?: () => {
+      emptyLabel: string[]; missingAnchor: string[]; hiddenAnchor: string[]; duplicateIds: string[];
+      index: { id: string; label: string; sub: string | null }[];
+    } };
+    w.__nianyuSearchAudit = () => {
+      const emptyLabel: string[] = [];
+      const missingAnchor: string[] = [];
+      const hiddenAnchor: string[] = [];
+      const duplicateIds: string[] = [];
+      const seen = new Set<string>();
+      const index = searchIndex.map((item) => {
+        const label = t(item.key).trim();
+        if (!label) emptyLabel.push(item.id);
+        if (seen.has(item.id)) duplicateIds.push(item.id);
+        seen.add(item.id);
+        if (!item.sub) {
+          const el = document.getElementById(item.id);
+          if (!el) missingAnchor.push(item.id);
+          else if (!isVisibleAnchor(el)) hiddenAnchor.push(item.id);
+        }
+        return { id: item.id, label, sub: item.sub ?? null };
+      });
+      return { emptyLabel, missingAnchor, hiddenAnchor, duplicateIds, index };
+    };
+    return () => { delete w.__nianyuSearchAudit; };
+  }, [searchIndex, t]);
   // v2.3.107 修复：设置搜索此前**完全搜不到任何东西**（用户实测「什么都没用」）。
   // 根因：候选面板 SearchSuggest 收到的候选是 `{id,key,kw,sub}` 结构，**没有 `label` 字段**，
   // 而调用方**没有传 `getText`** —— 组件内部退化为「把候选对象本身当作 {label}」，
@@ -1093,13 +1221,13 @@ export const Settings: React.FC<{
       )
     );
   };
-  // v2.3.102 需求 3：设置某个「高级设置」折叠区的展开态（写入 draft.advSections 并持久化）。
-  // 折态随 settings 跨重启持久化；缺 key 视为收起。沿用与全页一致的落盘口径（乐观更新 draft + api.saveSettings）。
+  // v3.0.44：高级设置折叠态仅存组件会话状态，默认全折叠、不写盘、不读 draft.advSections。
   const setAdvOpen = (sectionId: string, open: boolean) => {
-    setDraft((d) => (d ? { ...d, advSections: { ...(d.advSections || {}), [sectionId]: open } } : d));
-    api.saveSettings({ advSections: { ...(draft?.advSections || {}), [sectionId]: open } });
+    setAdvOpenMap((m) => ({ ...m, [sectionId]: open }));
   };
-  const toggleAdv = (sectionId: string) => setAdvOpen(sectionId, draft?.advSections?.[sectionId] !== true);
+  const toggleAdv = (sectionId: string) => {
+    setAdvOpenMap((m) => ({ ...m, [sectionId]: m[sectionId] !== true }));
+  };
 
   const goToSetting = (id: string, sub?: SettingSearchItem['sub']) => {
     // 滚动 + 高亮闪动。目标可能尚未挂载（刚切二级页、或条件区块正在重渲染），故交由 retry 轮询兜底。
@@ -1113,7 +1241,7 @@ export const Settings: React.FC<{
       const sectionId = secEl?.getAttribute('data-section-id') || ADVANCED_ANCHORS[id] || '';
       const collapsed = secEl
         ? secEl.getAttribute('data-open') !== 'true'
-        : !!sectionId && draft?.advSections?.[sectionId] !== true;
+        : !!sectionId && advOpenMap[sectionId] !== true;
       const reveal = () => {
         // v2.3.112 F6：跳转落点改为页面最上方（目标在可滚动内容末尾时浏览器会翻到最底部）
         el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1139,8 +1267,10 @@ export const Settings: React.FC<{
           if (jump()) return;
           // 约 600ms（20ms/次）后放弃。
           if (++tries >= 30) {
-            // 到点仍找不到：**必须给可见反馈**，不能静默收手（多为二级页锚点或重建索引的极短竞态）。
+            // 约 600ms 仍不可达：**必须给可见反馈**，并从候选集剔除该死候选（杜绝「点了没反应」反复出现）
             showToast(t('settings.searchTargetMissing'), { error: true });
+            deadCandidateIdsRef.current.add(id);
+            setSearchIndex((list) => list.filter((item) => !(item.id === id && item.sub === sub)));
             return;
           }
           window.setTimeout(retry, 20);
@@ -1457,7 +1587,13 @@ export const Settings: React.FC<{
     patch({ miniWindow: next });
     api.saveSettings({ miniWindow: next }).then(reloadSettings);
   };
-  const patchSound = (p: Partial<typeof sound>) => patch({ sound: { ...sound, ...p } });
+  /** v3.0.44：音效设置统一落盘口径——传完整 sound 对象并立刻失效 sound.ts 缓存，
+   *  避免连续读旧闭包 sound 互相覆盖（db.saveSettings 对 sound 是整体替换）。 */
+  const saveSound = (next: typeof sound) => {
+    patch({ sound: next });
+    api.saveSettings({ sound: next }).then(reloadSettings);
+    invalidateSoundCache();
+  };
 
   // 生图 / TTS / ASR 模型名拉取：复用 OpenAI 兼容 /models，按类型关键字过滤后填入 ComboBox 建议列表
   // （v2.3.39 起由原生 datalist 改为可滚动组合框），用户既能从下拉选也能手填。
@@ -1495,28 +1631,116 @@ export const Settings: React.FC<{
   };
 
 
-  // 自定义音效：选择本地 MP3/WAV 文件并保存
+  // ===== v3.0.44：音效主题管理（轻吟 + 自定义主题）=====
+  const soundTheme: SoundThemeId = sound.theme || 'user';
+  const soundThemes: SoundThemeConfig[] = sound.themes || [];
+  const [renameThemeId, setRenameThemeId] = useState<CustomSoundId | null>(null);
+  const [renameText, setRenameText] = useState('');
+
+  const newThemeId = (): CustomSoundId =>
+    `ct-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}` as CustomSoundId;
+  const nextThemeName = (): string => {
+    const used = new Set(soundThemes.map((x) => x.name));
+    let n = soundThemes.length + 1;
+    while (used.has(t('settings.soundThemeMy', { n }))) n++;
+    return t('settings.soundThemeMy', { n });
+  };
+  const notifySilentPreview = (ok: boolean) => {
+    if (!ok) showToast(t('settings.soundThemePreviewSilent'), { duration: 2000 });
+  };
+
+  const switchTheme = (id: SoundThemeId) => {
+    saveSound({ ...sound, theme: id });
+    void previewThemeSound(id).then(notifySilentPreview);
+  };
+  const createEmptyTheme = () => {
+    const cfg: SoundThemeConfig = {
+      id: newThemeId(),
+      name: nextThemeName(),
+      base: null,
+      files: {},
+      createdAt: Date.now(),
+    };
+    saveSound({ ...sound, theme: cfg.id, themes: [...soundThemes, cfg] });
+    showToast(t('settings.soundThemePreviewSilent'), { duration: 2000 });
+  };
+  const renameTheme = (id: CustomSoundId, name: string) => {
+    const trimmed = name.trim().slice(0, 24);
+    if (!trimmed) return;
+    saveSound({
+      ...sound,
+      themes: soundThemes.map((x) => (x.id === id ? { ...x, name: trimmed } : x)),
+    });
+    setRenameThemeId(null);
+  };
+  const deleteTheme = async (id: CustomSoundId) => {
+    const cfg = soundThemes.find((x) => x.id === id);
+    if (!cfg) return;
+    const ok = await api.showConfirm!(t('settings.soundThemeDeleteConfirm', { name: cfg.name }));
+    if (!ok) return;
+    saveSound({
+      ...sound,
+      theme: soundTheme === id ? 'user' : soundTheme,
+      themes: soundThemes.filter((x) => x.id !== id),
+    });
+    if (renameThemeId === id) setRenameThemeId(null);
+  };
+
+  /** 在「轻吟」下导入/重置 → 自动克隆 base:'user' 自定义主题并切为当前；绝不写 sound.custom */
+  const ensureWritableTheme = (): { next: typeof sound; themeId: CustomSoundId } => {
+    if (soundTheme !== 'user' && soundThemes.some((x) => x.id === soundTheme)) {
+      return { next: sound, themeId: soundTheme as CustomSoundId };
+    }
+    const cfg: SoundThemeConfig = {
+      id: newThemeId(),
+      name: nextThemeName(),
+      base: 'user',
+      files: {},
+      createdAt: Date.now(),
+    };
+    return { next: { ...sound, theme: cfg.id, themes: [...soundThemes, cfg] }, themeId: cfg.id };
+  };
+
+  // 自定义音效：按 `theme:${themeId}:${type}` 命名隔离，main.ts 现有 sanitize 会把 ':' 换成 '_'
   const pickSound = async (type: SoundType) => {
     const src = await api.pickAudioFile();
     if (!src) return;
-    const fname = await api.setCustomSound({ key: type, srcPath: src });
+    const { next, themeId } = ensureWritableTheme();
+    const fname = await api.setCustomSound({ key: `theme:${themeId}:${type}`, srcPath: src });
     if (!fname) {
       showToast(t('common.failed'));
       return;
     }
-    const custom = { ...(sound.custom || { error: null, click: null, notification: null }), [type]: fname };
-    patchSound({ custom });
-    api.saveSettings({ sound: { ...sound, custom } }).then(reloadSettings);
-    invalidateSoundCache();
+    const themes = (next.themes || []).map((cfg) =>
+      cfg.id === themeId ? { ...cfg, files: { ...cfg.files, [type]: fname } } : cfg
+    );
+    saveSound({ ...next, themes });
   };
-  const resetSound = (type: SoundType) => {
-    const custom = { ...(sound.custom || { error: null, click: null, notification: null }), [type]: null };
-    patchSound({ custom });
-    api.saveSettings({ sound: { ...sound, custom } }).then(reloadSettings);
-    invalidateSoundCache();
+  const resetSound = async (type: SoundType) => {
+    const { next, themeId } = ensureWritableTheme();
+    const themes = (next.themes || []).map((cfg) => {
+      if (cfg.id !== themeId) return cfg;
+      const files = { ...cfg.files };
+      delete files[type];
+      return { ...cfg, files };
+    });
+    saveSound({ ...next, themes });
   };
-  const previewSoundType = (type: SoundType) => {
-    void previewSound(type);
+  const previewSoundType = async (type: SoundType) => {
+    notifySilentPreview(await previewSound(type));
+  };
+  const rowStatusText = (type: SoundType): string => {
+    if (soundTheme === 'user') return t(SOUND_THEME_LABEL_KEYS.user);
+    const cfg = soundThemes.find((x) => x.id === soundTheme);
+    if (!cfg) return t('settings.soundThemeSilent');
+    const file = cfg.files[type];
+    if (file) return file;
+    return cfg.base === 'user' ? t('settings.soundThemeInheritUser') : t('settings.soundThemeSilent');
+  };
+  const resetRowDisabled = (type: SoundType): boolean => {
+    if (soundTheme === 'user') return true;
+    const cfg = soundThemes.find((x) => x.id === soundTheme);
+    return !cfg?.files?.[type];
   };
 
   // 一键恢复初始设置：弹出选择框，让用户决定保留或清空 API Key 与模型
@@ -2030,7 +2254,7 @@ export const Settings: React.FC<{
         {/* ===== 语言 ===== */}
         {/* 模型管理独立页：只渲染 cat-models 分区，其余分区跳过 */}
         {!onlyModels && (<>
-        <div id="cat-general" ref={(el) => { catRefs.current['cat-general'] = el; }} className="settings-category">
+        <div id="cat-appearance" ref={(el) => { catRefs.current['cat-appearance'] = el; }} className="settings-category">
         <div id="sec-language" className="section-title">{t('settings.language')}</div>
         <div className="field" style={{ maxWidth: 240 }}>
           <SelectMenu
@@ -2040,228 +2264,8 @@ export const Settings: React.FC<{
           />
         </div>
 
-          {/* ===== 我的角色卡（自我身份） ===== */}
-          <div id="sec-self" className="section-title" style={{ marginTop: 16 }}>{t('self.title')}</div>
-          <div
-            className="theme-card"
-            style={{ cursor: 'pointer', maxWidth: 420 }}
-            onClick={() => setSub('self')}
-          >
-            <div
-              className="theme-swatch"
-              style={{ background: 'linear-gradient(135deg,#ff8fb1,#42b4e8)' }}
-            />
-            <div>
-              <div style={{ fontWeight: 600 }}>{t('self.manage')}<Hint text={t('self.enter')} /></div>
-            </div>
-          </div>
-
-          {/* ===== 模型管理（子页面入口，类似字体 / 角色卡） ===== */}
-          <div id="sec-models" className="section-title" style={{ marginTop: 16 }}>{t('settings.modelManage')}</div>
-          <div
-            className="theme-card"
-            style={{ cursor: 'pointer', maxWidth: 420 }}
-            onClick={() => setSub('models')}
-          >
-            <div
-              className="theme-swatch"
-              style={{ background: 'linear-gradient(135deg,#6a3aa8,#a1429c)' }}
-            />
-            <div>
-              <div style={{ fontWeight: 600 }}>{t('settings.modelManage')}<Hint text={t('settings.modelManageEnter')} /></div>
-            </div>
-          </div>
-
-          {/* ===== 开机自启动 ===== */}
-          <div id="sec-launch" className="section-title" style={{ marginTop: 16 }}>{t('settings.launchOnBoot')}</div>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}>
-            <input
-              type="checkbox"
-              checked={!!draft.launchOnBoot}
-              onChange={(e) => patch({ launchOnBoot: e.target.checked })}
-            />
-            <span>{t('settings.launchOnBoot')}<Hint text={t('settings.launchOnBootDesc')} /></span>
-          </label>
-
-        {/* 高级设置折叠区（v2.3.102 需求 3）：软件更新 / 关闭行为 / 重跑引导 —— 低频项收进此处。 */}
-        <AdvancedSection
-          sectionId="adv-general"
-          open={draft?.advSections?.['adv-general'] === true}
-          onToggle={toggleAdv}
-        >
-        {/* ===== 软件更新（v2.3.45）：检查 GitHub Releases → 提醒 → 下载安装包 ===== */}
-        <div id="sec-update" className="section-title" style={{ marginTop: 16 }}>{t('settings.updateTitle')}</div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <button
-            className="btn-ghost"
-            disabled={updateBusy || updateSt?.state === 'checking'}
-            onClick={async () => {
-              setUpdateBusy(true);
-              try {
-                const st = await api.checkUpdate(true);
-                setUpdateSt(st);
-                if (st.state === 'latest') showToast(t('settings.updateIsLatest', { v: st.currentVersion }));
-                else if (st.state === 'available') showToast(t('settings.updateFound', { v: st.latestVersion || '' }));
-                else if (st.state === 'error') showToast(st.message || t('settings.updateCheckFailed'), { error: true });
-              } catch (e: any) {
-                showToast(e?.message || t('settings.updateCheckFailed'), { error: true });
-              } finally {
-                setUpdateBusy(false);
-              }
-            }}
-          >
-            {updateSt?.state === 'checking' || updateBusy ? t('settings.updateChecking') : t('settings.updateCheck')}
-          </button>
-          <span data-theme-text style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>
-            {t('settings.updateCurrent', { v: updateSt?.currentVersion || '' })}
-          </span>
-          {updateSt?.state === 'latest' && (
-            <span data-theme-text style={{ fontSize: 13, color: 'var(--color-success)' }}>{t('settings.updateIsLatestShort')}</span>
-          )}
-          {updateSt?.state === 'error' && updateSt.message && (
-            <span data-theme-text style={{ fontSize: 13, color: 'var(--color-danger-ink)' }}>{updateSt.message}</span>
-          )}
-        </div>
-
-        {updateSt?.state === 'available' && (
-          <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <span data-theme-text style={{ fontSize: 13, color: 'var(--color-primary-ink)' }}>
-              {t('settings.updateAvailable', { v: updateSt.latestVersion || '' })}
-            </span>
-            <button className="btn-primary" onClick={async () => { setUpdateBusy(true); try { setUpdateSt(await api.downloadUpdate()); } finally { setUpdateBusy(false); } }}>
-              {t('settings.updateDownload')}
-            </button>
-            <button className="btn-ghost" onClick={() => { void api.openReleasePage(); }}>
-              {t('settings.updateOpenRelease')}
-            </button>
-          </div>
-        )}
-
-        {updateSt?.state === 'downloading' || updateSt?.state === 'verifying' ? (
-          <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div style={{ flex: 1, height: 6, borderRadius: 3, background: 'var(--color-hover)', overflow: 'hidden' }}>
-              <div
-                style={{
-                  width: `${updateSt.percent ?? 0}%`,
-                  height: '100%',
-                  background: 'var(--color-primary)',
-                  transition: animOn ? `width calc(0.2s * var(--anim-speed, 1)) linear` : 'none',
-                }}
-              />
-            </div>
-            <span data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap' }}>
-              {t('settings.updateDownloading', {
-                p: String(updateSt.percent ?? 0),
-                mb: ((updateSt.received || 0) / 1048576).toFixed(1),
-              })}
-            </span>
-          </div>
-        ) : null}
-
-        {updateSt?.state === 'downloaded' && (
-          <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <span data-theme-text style={{ fontSize: 13, color: 'var(--color-success)' }}>{t('settings.updateDownloaded')}</span>
-            <button className="btn-ghost" onClick={() => { void api.openUpdateFolder(); }}>
-              {t('settings.updateOpenFolder')}
-            </button>
-            <button className="btn-primary" onClick={() => { void api.installUpdate(); }}>
-              {t('settings.updateInstall')}
-            </button>
-          </div>
-        )}
-
-        <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', marginTop: 10 }}>
-          <input
-            type="checkbox"
-            checked={draft.autoCheckUpdate !== false}
-            onChange={(e) => patch({ autoCheckUpdate: e.target.checked })}
-          />
-          <span>{t('settings.updateAutoCheck')}<Hint text={t('settings.updateAutoCheckDesc')} /></span>
-        </label>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', marginTop: 6 }}>
-          <input
-            type="checkbox"
-            checked={draft.autoDownloadUpdate === true}
-            onChange={(e) => patch({ autoDownloadUpdate: e.target.checked })}
-          />
-          <span>{t('settings.updateAutoDownload')}<Hint text={t('settings.updateAutoDownloadDesc')} /></span>
-        </label>
-        {/* v2.3.48：永久关闭更新提醒（弹窗 + 聊天界面提示条都不再出现；手动检查不受影响） */}
-        <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', marginTop: 6 }}>
-          <input
-            type="checkbox"
-            checked={draft.disableUpdateReminder === true}
-            onChange={(e) => patch({ disableUpdateReminder: e.target.checked })}
-          />
-          <span>{t('settings.updateDisableReminder')}<Hint text={t('settings.updateDisableReminderDesc')} /></span>
-        </label>
-        <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 6, lineHeight: 1.6 }}>
-          {t('settings.updateNotesHint', { v: updateSt?.currentVersion || '' })}
-        </div>
-
-
-        {/* ===== 关闭主界面行为 ===== */}
-        <div id="sec-closebehavior" className="section-title" style={{ marginTop: 24 }}>{t('settings.closeBehavior')}</div>
-        <div data-theme-text style={{ fontSize: 13, color: 'var(--color-text-secondary)', lineHeight: 1.6, marginBottom: 10 }}>
-          {t('settings.closeBehaviorDesc')}
-        </div>
-        <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'center' }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer' }}>
-            <input
-              type="radio"
-              checked={draft.closeToTray !== false}
-              onChange={() => patch({ closeToTray: true })}
-            />
-            {t('settings.closeToTray')}
-          </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer' }}>
-            <input
-              type="radio"
-              checked={draft.closeToTray === false}
-              onChange={() => patch({ closeToTray: false })}
-            />
-            {t('settings.closeExit')}
-          </label>
-        </div>
-
-        <div className="row-actions">
-          {onRerunWizard && (
-            <button
-              className="btn-ghost"
-              style={{ marginLeft: 12 }}
-              onClick={async () => {
-                await api.saveSettings({ firstRunDone: false });
-                onRerunWizard();
-              }}
-            >
-              {t('settings.rerunWizard')}
-            </button>
-          )}
-          {/* v2.3.90：重新运行新手引导。
-              注意：新手引导只在「一张人物卡都没有」时自动出现，因此对已有卡的用户点这个按钮
-              只是把 tutorialDone 写回 false，界面上不会立刻弹出——它主要在刚做完初始设置、
-              还没建卡时才有意义。 */}
-          <button
-            className="btn-ghost"
-            style={{ marginLeft: 8 }}
-            onClick={async () => {
-              await api.saveSettings({ tutorialDone: false });
-              // T04：重跑引导的同时一键直达小念对话（无回调环境如小窗设置页则只重置开关）
-              if (onOpenTutorChat) onOpenTutorChat();
-              showToast(t('tutorial.rerunDone'));
-            }}
-          >
-            {t('tutorial.rerun')}
-          </button>
-        </div>
-        </AdvancedSection>
-          </div>{/* end cat-general */}
-        {!onlyModels && (<>
-        <div id="cat-appearance" ref={(el) => { catRefs.current['cat-appearance'] = el; }} className="settings-category">
         {/* ===== 字体（子页面入口） ===== */}
         <div id="sec-font" className="section-title" style={{ marginTop: 16 }}>{t('settings.font')}</div>
-        {/* v3.0.31：静态索引锚点占位（真实控件在字体子页 FontSettings 内；切页后本节点卸载，不会重复 id） */}
-        <span id="sec-font-import" style={{ display: 'none' }} />
         <div
           className="theme-card"
           style={{ cursor: 'pointer', maxWidth: 420 }}
@@ -2390,7 +2394,12 @@ export const Settings: React.FC<{
               st: number,
               keyName: keyof NonNullable<AppSettings['uiZoom']>
             ) => (
-              <label className="zoom-field" key={keyName}>
+              <label
+                className="zoom-field"
+                key={keyName}
+                data-setting-label={label}
+                data-setting-group={keyName.startsWith('main') ? t('settings.uiZoomMain') : t('settings.uiZoomMini')}
+              >
                 <span>{label}</span>
                 <input
                   type="number"
@@ -2461,12 +2470,6 @@ export const Settings: React.FC<{
           {t('animCtl.streamNote')}
         </div>
 
-        {/* 高级设置折叠区（v2.3.102 需求 3）：动效速度 / 动效分组 / 输入框外观 / 光标 / 毛玻璃背景 —— 偏技术/低频项收进此项的高级设置。 */}
-        <AdvancedSection
-          sectionId="adv-appearance"
-          open={draft?.advSections?.['adv-appearance'] === true}
-          onToggle={toggleAdv}
-        >
         {/* ===== 界面动效速度（v2.3.97）：五档预设 + 自定义秒数 =====
             与上方三档开关**正交**：三档管「动不动」，这里管「动不动得快慢」。
             实现方式是往 documentElement 写一个倍率变量 --anim-speed，
@@ -2562,6 +2565,62 @@ export const Settings: React.FC<{
           </div>
         </fieldset>
 
+        {/* ===== 输入框外观（文字色 / 背景色）===== */}
+        <div id="sec-inputappearance" className="section-title">{t('settings.inputAppearance')}<Hint text={t('settings.inputColorDesc')} /></div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxWidth: 480 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span style={{ fontSize: 13 }}>{t('settings.inputBgColor')}</span>
+              <input
+                type="color"
+                value={draft.inputBgColor || '#f2f3f5'}
+                onChange={(e) => patch({ inputBgColor: e.target.value })}
+                style={{ width: 42, height: 28, border: 'none', background: 'transparent', cursor: 'pointer' }}
+              />
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span style={{ fontSize: 13 }}>{t('settings.inputTextColor')}</span>
+              <input
+                type="color"
+                value={draft.inputTextColor || '#1f2329'}
+                onChange={(e) => patch({ inputTextColor: e.target.value })}
+                style={{ width: 42, height: 28, border: 'none', background: 'transparent', cursor: 'pointer' }}
+              />
+            </label>
+            <button type="button" className="btn-ghost" onClick={() => patch({ inputBgColor: '', inputTextColor: '' })}>
+              {t('settings.resetColor')}
+            </button>
+          </div>
+          {/* 预览：实时反映当前配色下的对比度，便于判断文字是否清晰 */}
+          <div data-theme-text
+            style={{
+              marginTop: 4,
+              padding: '10px 12px',
+              borderRadius: 8,
+              border: '1px solid var(--color-border)',
+              background: draft.inputBgColor || '#f2f3f5',
+              color: draft.inputTextColor || '#1f2329',
+              fontSize: 13,
+              lineHeight: 1.6,
+            }}
+          >
+            {t('settings.inputPreview')}
+          </div>
+        </div>
+
+        {/* ===== 动态光标（DOM 字形 + Canvas 特效）=====
+            v2.3.126 重做：字形层改为 DOM（transform 同步定位 → 显示位置 == 点击位置），
+            特效层单 Canvas（拖尾 + 粒子）；热点改为比例语义；支持上传自定义光标图片。
+            完整 UI 在 src/components/CursorSettings.tsx。 */}
+        <div id="sec-cursor" className="section-title">{t('settings.cursor')}<Hint text={t('settings.cursorDesc')} /></div>
+        <CursorSettings />
+
+        {/* 高级设置折叠区（v3.0.44）：仅低频/条件项留存，始终挂载以保证搜索可达 */}
+        <AdvancedSection
+          sectionId="adv-appearance"
+          open={advOpenMap['adv-appearance'] === true}
+          onToggle={toggleAdv}
+        >
         {/* ===== 分组开关：仅「自定义」档渲染（全开/全关档下它们本就不起作用，展示即误导）===== */}
         {animCustom && (
           <>
@@ -2801,56 +2860,6 @@ export const Settings: React.FC<{
         )}
 
 
-        {/* ===== 输入框外观（文字色 / 背景色）===== */}
-        <div id="sec-inputappearance" className="section-title">{t('settings.inputAppearance')}<Hint text={t('settings.inputColorDesc')} /></div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxWidth: 480 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 13 }}>{t('settings.inputBgColor')}</span>
-              <input
-                type="color"
-                value={draft.inputBgColor || '#f2f3f5'}
-                onChange={(e) => patch({ inputBgColor: e.target.value })}
-                style={{ width: 42, height: 28, border: 'none', background: 'transparent', cursor: 'pointer' }}
-              />
-            </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 13 }}>{t('settings.inputTextColor')}</span>
-              <input
-                type="color"
-                value={draft.inputTextColor || '#1f2329'}
-                onChange={(e) => patch({ inputTextColor: e.target.value })}
-                style={{ width: 42, height: 28, border: 'none', background: 'transparent', cursor: 'pointer' }}
-              />
-            </label>
-            <button type="button" className="btn-ghost" onClick={() => patch({ inputBgColor: '', inputTextColor: '' })}>
-              {t('settings.resetColor')}
-            </button>
-          </div>
-          {/* 预览：实时反映当前配色下的对比度，便于判断文字是否清晰 */}
-          <div data-theme-text
-            style={{
-              marginTop: 4,
-              padding: '10px 12px',
-              borderRadius: 8,
-              border: '1px solid var(--color-border)',
-              background: draft.inputBgColor || '#f2f3f5',
-              color: draft.inputTextColor || '#1f2329',
-              fontSize: 13,
-              lineHeight: 1.6,
-            }}
-          >
-            {t('settings.inputPreview')}
-          </div>
-        </div>
-
-        {/* ===== 动态光标（DOM 字形 + Canvas 特效）=====
-            v2.3.126 重做：字形层改为 DOM（transform 同步定位 → 显示位置 == 点击位置），
-            特效层单 Canvas（拖尾 + 粒子）；热点改为比例语义；支持上传自定义光标图片。
-            完整 UI 在 src/components/CursorSettings.tsx。 */}
-        <div id="sec-cursor" className="section-title">{t('settings.cursor')}<Hint text={t('settings.cursorDesc')} /></div>
-        <CursorSettings />
-
         {/* ===== v2.3.122：琉璃幻境（aura）专属 =====
             原「玻璃家族」面板（毛玻璃自定义背景 / 色调 / 不透明度 / 模糊度 / Token 与气泡配色）
             已随「毛玻璃（glass）」主题删除整体移除——磨砂效果改为全主题开关
@@ -2891,7 +2900,7 @@ export const Settings: React.FC<{
                   onChange={(e) => patch({ autoContrast: e.target.checked })}
                   style={{ width: 15, height: 15, accentColor: 'var(--color-primary)', cursor: 'pointer' }}
                 />
-                <span style={{ fontSize: 13 }}>{t('settings.autoContrast')}</span>
+                <span id="sec-auto-contrast" style={{ fontSize: 13 }}>{t('settings.autoContrast')}</span>
                 <Hint text={t('settings.autoContrastTip')} />
               </label>
             </div>
@@ -2899,8 +2908,7 @@ export const Settings: React.FC<{
         )}
         </AdvancedSection>
         </div>{/* end cat-appearance */}
-        </>)}
-        <div id="cat-chat" ref={(el) => { catRefs.current['cat-chat'] = el; }} className="settings-category">
+        <div id="cat-proactive" ref={(el) => { catRefs.current['cat-proactive'] = el; }} className="settings-category">
           {/* ===== 群聊互聊（流式并行 / 调度 / 自动接话 / 主动续聊） ===== */}
           <div id="sec-groupchat" className="section-title" style={{ marginTop: 16 }}>{t('settings.groupChat')}</div>
 
@@ -2998,13 +3006,209 @@ export const Settings: React.FC<{
             <span>{t('settings.hideReasoning')}<Hint text={t('settings.hideReasoningDesc')} /></span>
           </label>
 
-          {/* 高级设置折叠区（v2.3.102 需求 3）：情绪与事件演算 / 不常用聊天 —— 低频项收进此项的高级设置。 */}
+          {/* ===== 需求 14：不常用聊天文件夹（多少天没聊天算不常用） ===== */}
+          <div id="sec-inactive-chat" className="section-title" style={{ marginTop: 16 }}>
+            {t('settings.inactiveChat')}
+          </div>
+          <div className="field" style={{ maxWidth: 480 }}>
+            <label>
+              {t('settings.inactiveChatDays')}
+              <Hint text={t('settings.inactiveChatDaysDesc')} />
+            </label>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <input
+                type="number"
+                min={INACTIVE_DAYS_MIN}
+                max={INACTIVE_DAYS_MAX}
+                step={1}
+                style={{ width: 100 }}
+                value={clampInactiveDays(draft.inactiveChatDays ?? INACTIVE_DAYS_DEFAULT)}
+                onChange={(e) => {
+                  const raw = Number(e.target.value);
+                  // 输入中途（如清空成''）Number 得NaN：此时不落盘，保留用户输入框内容由其自行恢复
+                  if (!Number.isFinite(raw)) return;
+                  const v = clampInactiveDays(raw);
+                  patch({ inactiveChatDays: v });
+                  api.saveSettings({ inactiveChatDays: v });
+                }}
+                onBlur={(e) => {
+                  // 失焦时把越界值夹回合法区间并落盘（避免 0 / -5 / 99999 这类脏值留在设置里）
+                  const v = clampInactiveDays(Number(e.target.value));
+                  if (v !== draft.inactiveChatDays) {
+                    patch({ inactiveChatDays: v });
+                    api.saveSettings({ inactiveChatDays: v });
+                  }
+                }}
+              />
+              <span style={{ fontSize: 13 }}>{t('settings.inactiveChatDaysUnit')}</span>
+            </div>
+            <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 6, lineHeight: 1.6 }}>
+              {t('settings.inactiveChatHint')}
+            </div>
+          </div>
+
+          {/* ===== ① 主动消息机制（最高层决策：先选机制，再配该机制的参数） ===== */}
+          <div id="sec-proactive-engine" className="section-title" style={{ marginTop: 14 }}>{t('settings.proactiveEngine')}<Hint text={t('settings.proactiveEngineDesc')} /><Hint text={t('settings.proactiveNhppDesc')} /></div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {[
+              { v: 'legacy' as const, l: t('settings.proactiveLegacy') },
+              { v: 'nhpp' as const, l: t('settings.proactiveNhpp') },
+            ].map((opt) => {
+              const active = (draft.proactiveEngine ?? 'legacy') === opt.v;
+              return (
+                <button
+                  key={opt.v}
+                  className={active ? 'btn-primary' : 'btn-ghost'}
+                  style={{ padding: '5px 12px', fontSize: 12 }}
+                  onClick={() => {
+                    patch({ proactiveEngine: opt.v });
+                    api.saveSettings({ proactiveEngine: opt.v });
+                  }}
+                >
+                  {opt.l}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* ===== ② 总开关（两种机制共用） ===== */}
+          <div style={{ marginTop: 14, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <input
+              type="checkbox"
+              checked={draft.idleEnabled !== false}
+              onChange={(e) => {
+                patch({ idleEnabled: e.target.checked });
+                api.saveSettings({ idleEnabled: e.target.checked });
+              }}
+            />
+            <div>
+              <div style={{ fontSize: 13 }}>{t('settings.idleEnabled')}<Hint text={t('settings.idleEnabledDesc')} /></div>
+            </div>
+          </div>
+
+          {/* 等回复才发下一条（两种机制通用，v2.3.92：从 legacy 专属块提到总开关旁） */}
+          <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <input
+              type="checkbox"
+              checked={draft.idleCooldownUntilReply !== false}
+              onChange={(e) => {
+                patch({ idleCooldownUntilReply: e.target.checked });
+                api.saveSettings({ idleCooldownUntilReply: e.target.checked });
+              }}
+            />
+            <div>
+              <div style={{ fontSize: 13 }}>{t('settings.idleCooldown')}<Hint text={t('settings.idleCooldownDesc')} /></div>
+            </div>
+          </div>
+
+          {/* v2.3.94 需求 4：触发等待的主动消息条数阈值。
+              最小 1 条；填到最大档 9999（或留空）= 不启用等待功能（用户原话「最大无限条」）。
+              注意：9999 这个哨兵值必须与 electron/awaitingReply.ts 的 AWAITING_NEVER 保持一致。 */}
+          {(draft.idleCooldownUntilReply !== false) && (
+            <div style={{ marginTop: 10 }}>
+              <div style={{ fontSize: 13, marginBottom: 6 }}>
+                {t('settings.idleAwaitingThreshold')}
+                <Hint text={t('settings.idleAwaitingThresholdDesc')} />
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <input
+                  type="number"
+                  min={1}
+                  max={9999}
+                  step={1}
+                  style={{ width: 110 }}
+                  value={draft.idleAwaitingTriggerCount ?? 9999}
+                  onChange={(e) => {
+                    // 非法输入（空/非数）先回落到 9999（=不启用），避免写入 NaN 污染 settings
+                    const n = Number(e.target.value);
+                    const v = Number.isFinite(n) ? Math.min(Math.max(Math.floor(n), 1), 9999) : 9999;
+                    patch({ idleAwaitingTriggerCount: v });
+                    api.saveSettings({ idleAwaitingTriggerCount: v });
+                  }}
+                />
+                <span data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+                  {(draft.idleAwaitingTriggerCount ?? 9999) >= 9999
+                    ? t('settings.idleAwaitingThresholdOff')
+                    : t('settings.idleAwaitingThresholdOn', { n: draft.idleAwaitingTriggerCount ?? 1 })}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* ===== ③ 经典定时机制参数（仅 legacy 机制下生效/显示） ===== */}
+          {(draft.proactiveEngine ?? 'legacy') === 'nhpp' ? (
+            <div data-theme-text style={{ marginTop: 14, fontSize: 12, color: 'var(--color-text-secondary)' }}>
+              {t('settings.proactiveLegacyHiddenHint')}
+            </div>
+          ) : (
+            <>
+          {/* 触发时机模式：固定间隔 / 随机时间 */}
+          <div style={{ marginTop: 12 }}>
+            <div style={{ fontSize: 13, marginBottom: 6 }}>{t('settings.idleMode')}</div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              {(
+                [
+                  { v: 'fixed', l: t('settings.idleModeFixed') },
+                  { v: 'random', l: t('settings.idleModeRandom') },
+                ] as const
+              ).map((opt) => {
+                const active = (draft.idleTimingMode ?? 'fixed') === opt.v;
+                return (
+                  <button
+                    key={opt.v}
+                    className={active ? 'btn-primary' : 'btn-ghost'}
+                    style={{ padding: '4px 10px', fontSize: 12 }}
+                    onClick={() => {
+                      patch({ idleTimingMode: opt.v });
+                    }}
+                  >
+                    {opt.l}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {(draft.idleTimingMode ?? 'fixed') === 'fixed' && (
+          <>
+          {/* 触发时长：离散选项 */}
+          <div style={{ marginTop: 12 }}>
+            <div style={{ fontSize: 13, marginBottom: 6 }}>{t('settings.idleInterval')}<Hint text={t('settings.idleIntervalDesc')} /></div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {[
+                { v: 300, l: t('settings.idleInterval5min') },
+                { v: 600, l: t('settings.idleInterval10min') },
+                { v: 1800, l: t('settings.idleInterval30min') },
+                { v: 3600, l: t('settings.idleInterval1h') },
+                { v: 7200, l: t('settings.idleInterval2h') },
+                { v: 18000, l: t('settings.idleInterval5h') },
+              ].map((opt) => {
+                const active = (draft.idleInterval ?? 600) === opt.v;
+                return (
+                  <button
+                    key={opt.v}
+                    className={active ? 'btn-primary' : 'btn-ghost'}
+                    style={{ padding: '4px 10px', fontSize: 12 }}
+                    onClick={() => {
+                      patch({ idleInterval: opt.v });
+                      api.saveSettings({ idleInterval: opt.v });
+                    }}
+                  >
+                    {opt.l}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          </>
+          )}
+
+          {/* 高级设置折叠区（v3.0.44）：低频项统一收进此处，**始终挂载**避免切 NHPP 后搜索抖动 */}
           <AdvancedSection
-            sectionId="adv-chat"
-            open={draft?.advSections?.['adv-chat'] === true}
+            sectionId="adv-proactive"
+            open={advOpenMap['adv-proactive'] === true}
             onToggle={toggleAdv}
           >
-
           <label
             style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, cursor: 'pointer' }}
           >
@@ -3213,336 +3417,7 @@ export const Settings: React.FC<{
             />
           </div>
 
-          {/* ===== 需求 14：不常用聊天文件夹（多少天没聊天算不常用） ===== */}
-          <div id="sec-inactive-chat" className="section-title" style={{ marginTop: 16 }}>
-            {t('settings.inactiveChat')}
-          </div>
-          <div className="field" style={{ maxWidth: 480 }}>
-            <label>
-              {t('settings.inactiveChatDays')}
-              <Hint text={t('settings.inactiveChatDaysDesc')} />
-            </label>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <input
-                type="number"
-                min={INACTIVE_DAYS_MIN}
-                max={INACTIVE_DAYS_MAX}
-                step={1}
-                style={{ width: 100 }}
-                value={clampInactiveDays(draft.inactiveChatDays ?? INACTIVE_DAYS_DEFAULT)}
-                onChange={(e) => {
-                  const raw = Number(e.target.value);
-                  // 输入中途（如清空成''）Number 得NaN：此时不落盘，保留用户输入框内容由其自行恢复
-                  if (!Number.isFinite(raw)) return;
-                  const v = clampInactiveDays(raw);
-                  patch({ inactiveChatDays: v });
-                  api.saveSettings({ inactiveChatDays: v });
-                }}
-                onBlur={(e) => {
-                  // 失焦时把越界值夹回合法区间并落盘（避免 0 / -5 / 99999 这类脏值留在设置里）
-                  const v = clampInactiveDays(Number(e.target.value));
-                  if (v !== draft.inactiveChatDays) {
-                    patch({ inactiveChatDays: v });
-                    api.saveSettings({ inactiveChatDays: v });
-                  }
-                }}
-              />
-              <span style={{ fontSize: 13 }}>{t('settings.inactiveChatDaysUnit')}</span>
-            </div>
-            <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 6, lineHeight: 1.6 }}>
-              {t('settings.inactiveChatHint')}
-            </div>
-          </div>
-
-          {/* ===== v3.0.18 日记与隐私（无条件挂载，折叠仅视觉隐藏）===== */}
-          <div id="sec-diary-privacy" className="section-title" style={{ marginTop: 16 }}>
-            {t('settings.diaryPrivacyTitle')}
-          </div>
-          <label
-            style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10, cursor: 'pointer' }}
-          >
-            <input
-              type="checkbox"
-              checked={draft?.diaryAutoSummarize !== false}
-              onChange={(e) => {
-                patch({ diaryAutoSummarize: e.target.checked });
-                api.saveSettings({ diaryAutoSummarize: e.target.checked });
-              }}
-            />
-            <span>{t('settings.diaryAutoSummarize')}
-              <Hint text={t('settings.diaryAutoSummarizeDesc')} />
-              <Hint text={t('settings.diaryAutoSummarizeV3025')} />
-            </span>
-          </label>
-          <div data-theme-text style={{ marginTop: 10, fontSize: 12.5, lineHeight: 1.7, color: 'var(--color-text)' }}>
-            <div>{t('settings.diaryStatus')}：{encStatus?.status ?? 'unknown'}</div>
-            <div>{t('settings.diarySecurity')}</div>
-            <div>{t('settings.diaryKeyHint')}</div>
-          </div>
-
-          {/* ===== v3.0.24 按人物留言配置：全局按 roleId（跨身份），与可见人物名单解耦 ===== */}
-          <div id="sec-diary-comment-schedule" className="section-title" style={{ marginTop: 14 }}>
-            {t('diary.commentSchedule')}
-          </div>
-          <div className="diary-role-list" style={{ border: '1px solid var(--color-border)', borderRadius: 6, padding: 8 }}>
-            {commentRoles.length === 0 && <div className="diary-hint">{t('diary.noRoles')}</div>}
-            {commentRoles.map((role) => {
-              const cfg = draft?.diaryCommentSchedules?.[role.id] || defaultDiaryCommentConfig();
-              const setCfg = (next: DiaryCommentConfig): void => patchDiarySchedule(role.id, next);
-              const setNormal = (next: Partial<DiaryCommentConfig['normal']>): void =>
-                setCfg({ ...cfg, normal: { ...cfg.normal, ...next } });
-              const mode: DiaryCommentMode = cfg.mode === 'nhpp' ? 'nhpp' : 'normal';
-              const trigger: NormalTrigger = cfg.normal?.trigger || 'delay';
-              return (
-                <div key={role.id} className="diary-comment-config">
-                  <label className="diary-check" title={role.name}>
-                    <input
-                      type="checkbox"
-                      aria-label={t('diary.enablePerRole')}
-                      checked={cfg.enabled === true}
-                      onChange={(e) => setCfg({ ...cfg, enabled: e.target.checked })}
-                    />
-                    <span className="diary-role-name">{role.name}</span>
-                  </label>
-                  {cfg.enabled === true && (
-                    <div className="diary-comment-config-body">
-                      <div className="diary-reply-compose">
-                        {(['normal', 'nhpp'] as DiaryCommentMode[]).map((m) => (
-                          <button
-                            type="button"
-                            key={m}
-                            className={mode === m ? 'btn-primary' : 'btn-ghost'}
-                            onClick={() => setCfg({ ...cfg, mode: m })}
-                          >
-                            {t(m === 'normal' ? 'diary.commentModeNormal' : 'diary.commentModeNhpp')}
-                          </button>
-                        ))}
-                      </div>
-                      {mode === 'normal' ? (
-                        <div className="diary-comment-config-body">
-                          <div className="diary-reply-compose">
-                            {(['window', 'delay', 'fixed'] as NormalTrigger[]).map((v) => (
-                              <button
-                                type="button"
-                                key={v}
-                                className={trigger === v ? 'btn-primary' : 'btn-ghost'}
-                                onClick={() => setNormal({ trigger: v })}
-                              >
-                                {t(v === 'window' ? 'diary.triggerWindow' : v === 'delay' ? 'diary.triggerDelay' : 'diary.triggerFixed')}
-                              </button>
-                            ))}
-                          </div>
-                          {trigger === 'window' && (
-                            <div className="diary-reply-compose">
-                              <label className="diary-field">
-                                <span>{t('diary.windowStart')}</span>
-                                <input type="time" value={cfg.normal?.window?.start || '08:00'} onChange={(e) => setNormal({ trigger, window: { start: e.target.value, end: cfg.normal?.window?.end || '22:00' } })} />
-                              </label>
-                              <label className="diary-field">
-                                <span>{t('diary.windowEnd')}</span>
-                                <input type="time" value={cfg.normal?.window?.end || '22:00'} onChange={(e) => setNormal({ trigger, window: { start: cfg.normal?.window?.start || '08:00', end: e.target.value } })} />
-                              </label>
-                            </div>
-                          )}
-                          {trigger === 'delay' && (
-                            <label className="diary-field">
-                              <span>{t('diary.delayMinutes')}</span>
-                              <input type="number" min={1} max={1440} value={cfg.normal?.delayMinutes ?? 30} onChange={(e) => setNormal({ trigger, delayMinutes: Math.max(1, Math.min(1440, Number(e.target.value) || 1)) })} />
-                            </label>
-                          )}
-                          {trigger === 'fixed' && (
-                            <label className="diary-field">
-                              <span>{t('diary.fixedTime')}</span>
-                              <input type="time" value={cfg.normal?.fixedTime || '09:00'} onChange={(e) => setNormal({ trigger, fixedTime: e.target.value })} />
-                            </label>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="diary-reply-compose">
-                          <label className="diary-field">
-                            <span>{t('settings.proactiveDailyLimit')}</span>
-                            <input type="number" min={1} max={99} value={cfg.nhppOverride?.dailyLimit ?? 5} onChange={(e) => setCfg({ ...cfg, nhppOverride: { ...cfg.nhppOverride, dailyLimit: Math.max(1, Number(e.target.value) || 1) } })} />
-                          </label>
-                          <label className="diary-field">
-                            <span>{t('settings.proactiveFreshnessMin')}</span>
-                            <input type="number" min={0} max={1440} value={cfg.nhppOverride?.freshnessMin ?? 10} onChange={(e) => setCfg({ ...cfg, nhppOverride: { ...cfg.nhppOverride, freshnessMin: Math.max(0, Number(e.target.value) || 0) } })} />
-                          </label>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          </AdvancedSection>
-
-          </div>{/* end cat-chat */}
-        <div id="cat-proactive" ref={(el) => { catRefs.current['cat-proactive'] = el; }} className="settings-category">
-          {/* ===== ① 主动消息机制（最高层决策：先选机制，再配该机制的参数） ===== */}
-          <div id="sec-proactive-engine" className="section-title" style={{ marginTop: 14 }}>{t('settings.proactiveEngine')}<Hint text={t('settings.proactiveEngineDesc')} /><Hint text={t('settings.proactiveNhppDesc')} /></div>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {[
-              { v: 'legacy' as const, l: t('settings.proactiveLegacy') },
-              { v: 'nhpp' as const, l: t('settings.proactiveNhpp') },
-            ].map((opt) => {
-              const active = (draft.proactiveEngine ?? 'legacy') === opt.v;
-              return (
-                <button
-                  key={opt.v}
-                  className={active ? 'btn-primary' : 'btn-ghost'}
-                  style={{ padding: '5px 12px', fontSize: 12 }}
-                  onClick={() => {
-                    patch({ proactiveEngine: opt.v });
-                    api.saveSettings({ proactiveEngine: opt.v });
-                  }}
-                >
-                  {opt.l}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* ===== ② 总开关（两种机制共用） ===== */}
-          <div style={{ marginTop: 14, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <input
-              type="checkbox"
-              checked={draft.idleEnabled !== false}
-              onChange={(e) => {
-                patch({ idleEnabled: e.target.checked });
-                api.saveSettings({ idleEnabled: e.target.checked });
-              }}
-            />
-            <div>
-              <div style={{ fontSize: 13 }}>{t('settings.idleEnabled')}<Hint text={t('settings.idleEnabledDesc')} /></div>
-            </div>
-          </div>
-
-          {/* 等回复才发下一条（两种机制通用，v2.3.92：从 legacy 专属块提到总开关旁） */}
-          <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <input
-              type="checkbox"
-              checked={draft.idleCooldownUntilReply !== false}
-              onChange={(e) => {
-                patch({ idleCooldownUntilReply: e.target.checked });
-                api.saveSettings({ idleCooldownUntilReply: e.target.checked });
-              }}
-            />
-            <div>
-              <div style={{ fontSize: 13 }}>{t('settings.idleCooldown')}<Hint text={t('settings.idleCooldownDesc')} /></div>
-            </div>
-          </div>
-
-          {/* v2.3.94 需求 4：触发等待的主动消息条数阈值。
-              最小 1 条；填到最大档 9999（或留空）= 不启用等待功能（用户原话「最大无限条」）。
-              注意：9999 这个哨兵值必须与 electron/awaitingReply.ts 的 AWAITING_NEVER 保持一致。 */}
-          {(draft.idleCooldownUntilReply !== false) && (
-            <div style={{ marginTop: 10 }}>
-              <div style={{ fontSize: 13, marginBottom: 6 }}>
-                {t('settings.idleAwaitingThreshold')}
-                <Hint text={t('settings.idleAwaitingThresholdDesc')} />
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <input
-                  type="number"
-                  min={1}
-                  max={9999}
-                  step={1}
-                  style={{ width: 110 }}
-                  value={draft.idleAwaitingTriggerCount ?? 9999}
-                  onChange={(e) => {
-                    // 非法输入（空/非数）先回落到 9999（=不启用），避免写入 NaN 污染 settings
-                    const n = Number(e.target.value);
-                    const v = Number.isFinite(n) ? Math.min(Math.max(Math.floor(n), 1), 9999) : 9999;
-                    patch({ idleAwaitingTriggerCount: v });
-                    api.saveSettings({ idleAwaitingTriggerCount: v });
-                  }}
-                />
-                <span data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
-                  {(draft.idleAwaitingTriggerCount ?? 9999) >= 9999
-                    ? t('settings.idleAwaitingThresholdOff')
-                    : t('settings.idleAwaitingThresholdOn', { n: draft.idleAwaitingTriggerCount ?? 1 })}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* ===== ③ 经典定时机制参数（仅 legacy 机制下生效/显示） ===== */}
-          {(draft.proactiveEngine ?? 'legacy') === 'nhpp' ? (
-            <div data-theme-text style={{ marginTop: 14, fontSize: 12, color: 'var(--color-text-secondary)' }}>
-              {t('settings.proactiveLegacyHiddenHint')}
-            </div>
-          ) : (
-            <>
-          {/* 触发时机模式：固定间隔 / 随机时间 */}
-          <div style={{ marginTop: 12 }}>
-            <div style={{ fontSize: 13, marginBottom: 6 }}>{t('settings.idleMode')}</div>
-            <div style={{ display: 'flex', gap: 6 }}>
-              {(
-                [
-                  { v: 'fixed', l: t('settings.idleModeFixed') },
-                  { v: 'random', l: t('settings.idleModeRandom') },
-                ] as const
-              ).map((opt) => {
-                const active = (draft.idleTimingMode ?? 'fixed') === opt.v;
-                return (
-                  <button
-                    key={opt.v}
-                    className={active ? 'btn-primary' : 'btn-ghost'}
-                    style={{ padding: '4px 10px', fontSize: 12 }}
-                    onClick={() => {
-                      patch({ idleTimingMode: opt.v });
-                    }}
-                  >
-                    {opt.l}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {(draft.idleTimingMode ?? 'fixed') === 'fixed' && (
-          <>
-          {/* 触发时长：离散选项 */}
-          <div style={{ marginTop: 12 }}>
-            <div style={{ fontSize: 13, marginBottom: 6 }}>{t('settings.idleInterval')}<Hint text={t('settings.idleIntervalDesc')} /></div>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              {[
-                { v: 300, l: t('settings.idleInterval5min') },
-                { v: 600, l: t('settings.idleInterval10min') },
-                { v: 1800, l: t('settings.idleInterval30min') },
-                { v: 3600, l: t('settings.idleInterval1h') },
-                { v: 7200, l: t('settings.idleInterval2h') },
-                { v: 18000, l: t('settings.idleInterval5h') },
-              ].map((opt) => {
-                const active = (draft.idleInterval ?? 600) === opt.v;
-                return (
-                  <button
-                    key={opt.v}
-                    className={active ? 'btn-primary' : 'btn-ghost'}
-                    style={{ padding: '4px 10px', fontSize: 12 }}
-                    onClick={() => {
-                      patch({ idleInterval: opt.v });
-                      api.saveSettings({ idleInterval: opt.v });
-                    }}
-                  >
-                    {opt.l}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          </>
-          )}
-
-          {/* 高级设置折叠区（v2.3.102 需求 3）：随机间隔范围 / 切换行为 —— 低频项收进此项的高级设置。 */}
-          <AdvancedSection
-            sectionId="adv-proactive"
-            open={draft?.advSections?.['adv-proactive'] === true}
-            onToggle={toggleAdv}
-          >
-          {(draft.idleTimingMode ?? 'fixed') === 'random' && (
+          {(draft.proactiveEngine ?? 'legacy') === 'legacy' && (draft.idleTimingMode ?? 'fixed') === 'random' && (
           <div style={{ marginTop: 12 }}>
             <div style={{ fontSize: 13, marginBottom: 6 }}>{t('settings.idleRandomTitle')}<Hint text={t('settings.idleRandomDesc')} /></div>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -3580,6 +3455,8 @@ export const Settings: React.FC<{
           </div>
           )}
 
+{(draft.proactiveEngine ?? 'legacy') === 'legacy' && (
+          <>
           {/* 切换聊天时的计时行为 */}
           <div style={{ marginTop: 12 }}>
             <div style={{ fontSize: 13, marginBottom: 6 }}>{t('settings.idleSwitchAction')}<Hint text={t('settings.idleSwitchActionDesc')} /></div>
@@ -3606,6 +3483,8 @@ export const Settings: React.FC<{
               })}
             </div>
           </div>
+          </>
+          )}
           </AdvancedSection>
 
           {/* 主动消息记忆开关 */}
@@ -3753,6 +3632,82 @@ export const Settings: React.FC<{
             </div>
           )}
 
+        <div id="sec-sceneimage" className="section-title">{t('settings.sceneImage')}<Hint text={t('settings.sceneImageDesc')} /></div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 480 }}>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
+              <span>{t('settings.sceneImageInterval')}<Hint text={t('settings.sceneImageIntervalDesc')} /></span>
+              <span>{Math.round(draft.sceneImageIntervalSec ?? 120)}s</span>
+            </div>
+            <input
+              type="range"
+              min={10}
+              max={600}
+              step={10}
+              value={Math.round(draft.sceneImageIntervalSec ?? 120)}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                patch({ sceneImageIntervalSec: v });
+                api.saveSettings({ sceneImageIntervalSec: v });
+              }}
+              style={{ width: '100%', marginTop: 6 }}
+            />
+          </div>
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+              {t('settings.sceneImageJudge')}
+            </div>
+            <select
+              value={draft.sceneImageJudge ?? 'llm'}
+              onChange={(e) => {
+                const v = e.target.value as 'llm' | 'heuristic';
+                patch({ sceneImageJudge: v });
+                api.saveSettings({ sceneImageJudge: v });
+              }}
+              style={{ padding: '6px 8px', borderRadius: 8, width: 260 }}
+            >
+              <option value="llm">{t('settings.sceneImageJudgeLLM')}</option>
+              <option value="heuristic">{t('settings.sceneImageJudgeHeuristic')}</option>
+            </select>
+          </div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', marginTop: 4 }}>
+            <input
+              type="checkbox"
+              checked={!!draft.asyncImageUseAvatar}
+              onChange={(e) => patch({ asyncImageUseAvatar: e.target.checked })}
+            />
+            <span style={{ fontSize: 13 }}>{t('settings.asyncImageUseAvatar')}<Hint text={t('settings.asyncImageUseAvatarDesc')} /></span>
+          </label>
+
+          {/* ===== 自动生图 / 生视频调用确认（仅自动流程生效，手动不受影响） ===== */}
+          <div style={{ marginTop: 14 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{t('settings.autoGenConfirm')}<Hint text={t('settings.autoGenConfirmDesc')} /></div>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={draft.confirmBeforeAutoImage !== false}
+                onChange={(e) => {
+                  patch({ confirmBeforeAutoImage: e.target.checked });
+                  api.saveSettings({ confirmBeforeAutoImage: e.target.checked });
+                }}
+              />
+              <span style={{ fontSize: 13 }}>{t('settings.confirmBeforeAutoImage')}</span>
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', marginTop: 4 }}>
+              <input
+                type="checkbox"
+                checked={draft.confirmBeforeAutoVideo !== false}
+                onChange={(e) => {
+                  patch({ confirmBeforeAutoVideo: e.target.checked });
+                  api.saveSettings({ confirmBeforeAutoVideo: e.target.checked });
+                }}
+              />
+              <span style={{ fontSize: 13 }}>{t('settings.confirmBeforeAutoVideo')}</span>
+            </label>
+          </div>
+        </div>
+
+        {/* ===== 联网搜索 ===== */}
           {/* ===== v3.0.31 多行为主动调度：场景生图 / 朋友圈 / 随机事件 独立开关 + 主动程度 ===== */}
           <div id="sec-active-behaviors" className="section-title" style={{ marginTop: 16 }}>
             {t('settings.activeBehaviorsTitle')}<Hint text={t('settings.activeBehaviorsDesc')} />
@@ -3793,7 +3748,7 @@ export const Settings: React.FC<{
             {t('settings.abActivityHint')}
           </div>
           {/* v3.0.32：各行为默认模型（跟随默认 / 指定模型）。角色可在人物编辑里单独覆盖。 */}
-          <div className="section-title" style={{ marginTop: 12 }}>{t('settings.abModelsTitle')}</div>
+          <div id="sec-ab-models" className="section-title" style={{ marginTop: 12 }}>{t('settings.abModelsTitle')}</div>
           {([
             { key: 'sceneImage' as const, label: t('settings.abSceneImage') },
             { key: 'moment' as const, label: t('settings.abMoment') },
@@ -3833,8 +3788,44 @@ export const Settings: React.FC<{
             {t('settings.abModelsHint')}
           </div>
 
-          </div>{/* end cat-proactive */}
+        {/* ===== 聊天时间显示设置（v3.0.30：微信式时间分组阈值）===== */}
+        <div id="sec-chat-time" className="section-title" style={{ marginTop: 18 }}>
+          {t('settings.chatTimeGroup')}<Hint text={t('settings.chatTimeGroupDesc')} />
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, maxWidth: 560, fontSize: 12 }}>
+          <span>{t('settings.chatTimeGroupThreshold')}</span>
+          <select
+            value={String(draft?.chatTimeGroupMinutes ?? 5)}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              patch({ chatTimeGroupMinutes: v });
+              api.saveSettings({ chatTimeGroupMinutes: v });
+            }}
+          >
+            {[1, 5, 10, 30, 60].map((n) => (
+              <option key={n} value={String(n)}>{t('settings.chatTimeGroupOption', { n })}</option>
+            ))}
+          </select>
+        </div>
+
+        </div>{/* end cat-proactive */}
         <div id="cat-social" ref={(el) => { catRefs.current['cat-social'] = el; }} className="settings-category">
+          {/* ===== 我的角色卡（自我身份） ===== */}
+          <div id="sec-self" className="section-title" style={{ marginTop: 16 }}>{t('self.title')}</div>
+          <div
+            className="theme-card"
+            style={{ cursor: 'pointer', maxWidth: 420 }}
+            onClick={() => setSub('self')}
+          >
+            <div
+              className="theme-swatch"
+              style={{ background: 'linear-gradient(135deg,#ff8fb1,#42b4e8)' }}
+            />
+            <div>
+              <div style={{ fontWeight: 600 }}>{t('self.manage')}<Hint text={t('self.enter')} /></div>
+            </div>
+          </div>
+
           {/* ===== 世界书 / 记忆（全局默认 + 自动记忆） ===== */}
           <div id="sec-worldbook" className="section-title" style={{ marginTop: 16 }}>{t('worldbook.title')}</div>
           <div className="field" style={{ maxWidth: 340 }}>
@@ -3869,7 +3860,7 @@ export const Settings: React.FC<{
 
           {/* ===== 记忆提示词（v2.3.36）：总结/注入两条提示词，AI 自动提炼与手动总结共用，失焦落盘 ===== */}
           <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px dashed var(--color-border, rgba(128,128,128,0.35))' }}>
-            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>{t('settings.memoryPromptsTitle')}</div>
+            <div id="sec-memory-prompts" style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>{t('settings.memoryPromptsTitle')}</div>
             <div style={{ fontSize: 13, marginBottom: 6 }}>
               {t('settings.memorySummarizePromptLabel')}<Hint text={t('settings.memorySummarizePromptDesc')} />
             </div>
@@ -3936,10 +3927,132 @@ export const Settings: React.FC<{
             <span>{t('settings.autoMoments')}<Hint text={t('settings.autoMomentsDesc')} /></span>
           </label>
 
+          {/* ===== v3.0.18 日记与隐私（无条件挂载，折叠仅视觉隐藏）===== */}
+          <div id="sec-diary-privacy" className="section-title" style={{ marginTop: 16 }}>
+            {t('settings.diaryPrivacyTitle')}
+          </div>
+          <label
+            style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10, cursor: 'pointer' }}
+          >
+            <input
+              type="checkbox"
+              checked={draft?.diaryAutoSummarize !== false}
+              onChange={(e) => {
+                patch({ diaryAutoSummarize: e.target.checked });
+                api.saveSettings({ diaryAutoSummarize: e.target.checked });
+              }}
+            />
+            <span>{t('settings.diaryAutoSummarize')}
+              <Hint text={t('settings.diaryAutoSummarizeDesc')} />
+              <Hint text={t('settings.diaryAutoSummarizeV3025')} />
+            </span>
+          </label>
+          <div data-theme-text style={{ marginTop: 10, fontSize: 12.5, lineHeight: 1.7, color: 'var(--color-text)' }}>
+            <div>{t('settings.diaryStatus')}：{encStatus?.status ?? 'unknown'}</div>
+            <div>{t('settings.diarySecurity')}</div>
+            <div>{t('settings.diaryKeyHint')}</div>
+          </div>
+
+          {/* ===== v3.0.24 按人物留言配置：全局按 roleId（跨身份），与可见人物名单解耦 ===== */}
+          <div id="sec-diary-comment-schedule" className="section-title" style={{ marginTop: 14 }}>
+            {t('diary.commentSchedule')}
+          </div>
+          <div className="diary-role-list" style={{ border: '1px solid var(--color-border)', borderRadius: 6, padding: 8 }}>
+            {commentRoles.length === 0 && <div className="diary-hint">{t('diary.noRoles')}</div>}
+            {commentRoles.map((role) => {
+              const cfg = draft?.diaryCommentSchedules?.[role.id] || defaultDiaryCommentConfig();
+              const setCfg = (next: DiaryCommentConfig): void => patchDiarySchedule(role.id, next);
+              const setNormal = (next: Partial<DiaryCommentConfig['normal']>): void =>
+                setCfg({ ...cfg, normal: { ...cfg.normal, ...next } });
+              const mode: DiaryCommentMode = cfg.mode === 'nhpp' ? 'nhpp' : 'normal';
+              const trigger: NormalTrigger = cfg.normal?.trigger || 'delay';
+              return (
+                <div key={role.id} className="diary-comment-config">
+                  <label className="diary-check" title={role.name}>
+                    <input
+                      type="checkbox"
+                      aria-label={t('diary.enablePerRole')}
+                      checked={cfg.enabled === true}
+                      onChange={(e) => setCfg({ ...cfg, enabled: e.target.checked })}
+                    />
+                    <span className="diary-role-name">{role.name}</span>
+                  </label>
+                  {cfg.enabled === true && (
+                    <div className="diary-comment-config-body">
+                      <div className="diary-reply-compose">
+                        {(['normal', 'nhpp'] as DiaryCommentMode[]).map((m) => (
+                          <button
+                            type="button"
+                            key={m}
+                            className={mode === m ? 'btn-primary' : 'btn-ghost'}
+                            onClick={() => setCfg({ ...cfg, mode: m })}
+                          >
+                            {t(m === 'normal' ? 'diary.commentModeNormal' : 'diary.commentModeNhpp')}
+                          </button>
+                        ))}
+                      </div>
+                      {mode === 'normal' ? (
+                        <div className="diary-comment-config-body">
+                          <div className="diary-reply-compose">
+                            {(['window', 'delay', 'fixed'] as NormalTrigger[]).map((v) => (
+                              <button
+                                type="button"
+                                key={v}
+                                className={trigger === v ? 'btn-primary' : 'btn-ghost'}
+                                onClick={() => setNormal({ trigger: v })}
+                              >
+                                {t(v === 'window' ? 'diary.triggerWindow' : v === 'delay' ? 'diary.triggerDelay' : 'diary.triggerFixed')}
+                              </button>
+                            ))}
+                          </div>
+                          {trigger === 'window' && (
+                            <div className="diary-reply-compose">
+                              <label className="diary-field">
+                                <span>{t('diary.windowStart')}</span>
+                                <input type="time" value={cfg.normal?.window?.start || '08:00'} onChange={(e) => setNormal({ trigger, window: { start: e.target.value, end: cfg.normal?.window?.end || '22:00' } })} />
+                              </label>
+                              <label className="diary-field">
+                                <span>{t('diary.windowEnd')}</span>
+                                <input type="time" value={cfg.normal?.window?.end || '22:00'} onChange={(e) => setNormal({ trigger, window: { start: cfg.normal?.window?.start || '08:00', end: e.target.value } })} />
+                              </label>
+                            </div>
+                          )}
+                          {trigger === 'delay' && (
+                            <label className="diary-field">
+                              <span>{t('diary.delayMinutes')}</span>
+                              <input type="number" min={1} max={1440} value={cfg.normal?.delayMinutes ?? 30} onChange={(e) => setNormal({ trigger, delayMinutes: Math.max(1, Math.min(1440, Number(e.target.value) || 1)) })} />
+                            </label>
+                          )}
+                          {trigger === 'fixed' && (
+                            <label className="diary-field">
+                              <span>{t('diary.fixedTime')}</span>
+                              <input type="time" value={cfg.normal?.fixedTime || '09:00'} onChange={(e) => setNormal({ trigger, fixedTime: e.target.value })} />
+                            </label>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="diary-reply-compose">
+                          <label className="diary-field">
+                            <span>{t('settings.proactiveDailyLimit')}</span>
+                            <input type="number" min={1} max={99} value={cfg.nhppOverride?.dailyLimit ?? 5} onChange={(e) => setCfg({ ...cfg, nhppOverride: { ...cfg.nhppOverride, dailyLimit: Math.max(1, Number(e.target.value) || 1) } })} />
+                          </label>
+                          <label className="diary-field">
+                            <span>{t('settings.proactiveFreshnessMin')}</span>
+                            <input type="number" min={0} max={1440} value={cfg.nhppOverride?.freshnessMin ?? 10} onChange={(e) => setCfg({ ...cfg, nhppOverride: { ...cfg.nhppOverride, freshnessMin: Math.max(0, Number(e.target.value) || 0) } })} />
+                          </label>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
           {/* 高级设置折叠区（v2.3.102 需求 3）：朋友圈视频生成 / 每日上限 / 敏感度 —— 低频项收进此项的高级设置。 */}
           <AdvancedSection
             sectionId="adv-social"
-            open={draft?.advSections?.['adv-social'] === true}
+            open={advOpenMap['adv-social'] === true}
             onToggle={toggleAdv}
           >
           {/* 朋友圈视频生成开关（独立开关，需配置生视频模型） */}
@@ -4005,8 +4118,7 @@ export const Settings: React.FC<{
             />
           </div>
           </AdvancedSection>
-
-          </div>{/* end cat-social */}
+        </div>{/* end cat-social */}
         </>)}
         {/* ===== 群聊互聊（流式并行 / 调度 / 自动接话 / 主动续聊） ===== */}
         {/* 模型管理分区已独立为二级菜单页（view=models）：仅 modelsOnly 模式渲染 */}
@@ -4650,9 +4762,9 @@ export const Settings: React.FC<{
         )}
         {/* 添加 MCP 服务器 */}
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', maxWidth: 640 }}>
-          <input placeholder={t('settings.mcpNamePh')} value={mcpDraft.key} onChange={(e) => setMcpDraft({ ...mcpDraft, key: e.target.value })} style={{ width: 130 }} />
-          <input placeholder={t('settings.mcpCmdPh')} value={mcpDraft.command} onChange={(e) => setMcpDraft({ ...mcpDraft, command: e.target.value })} style={{ width: 200 }} />
-          <input placeholder={t('settings.mcpArgsPh')} value={mcpDraft.args} onChange={(e) => setMcpDraft({ ...mcpDraft, args: e.target.value })} style={{ width: 180 }} />
+          <input aria-label={t('settings.mcpNamePh')} placeholder={t('settings.mcpNamePh')} value={mcpDraft.key} onChange={(e) => setMcpDraft({ ...mcpDraft, key: e.target.value })} style={{ width: 130 }} />
+          <input aria-label={t('settings.mcpCmdPh')} placeholder={t('settings.mcpCmdPh')} value={mcpDraft.command} onChange={(e) => setMcpDraft({ ...mcpDraft, command: e.target.value })} style={{ width: 200 }} />
+          <input aria-label={t('settings.mcpArgsPh')} placeholder={t('settings.mcpArgsPh')} value={mcpDraft.args} onChange={(e) => setMcpDraft({ ...mcpDraft, args: e.target.value })} style={{ width: 180 }} />
           <button
             className="btn-primary"
             style={{ padding: '6px 12px', fontSize: 12 }}
@@ -4840,7 +4952,7 @@ export const Settings: React.FC<{
 
           {/* ===== 已适配的 TTS 提供商（用户明令：界面需列出当前支持的提供商） ===== */}
           <div style={{ borderTop: '1px solid var(--color-border)', paddingTop: 10 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6, display: 'flex', alignItems: 'center' }}>
+            <div id="sec-tts-providers" style={{ fontSize: 13, fontWeight: 600, marginBottom: 6, display: 'flex', alignItems: 'center' }}>
               {t('settings.ttsProviders')}
               <Hint text={t('settings.ttsProvidersDesc')} />
             </div>
@@ -4981,90 +5093,23 @@ export const Settings: React.FC<{
         </>)}
         {/* ===== 语音功能（ASR + TTS） ===== */}
         {!onlyModels && (<>
-        {/* v2.3.102 需求 3：原「生成与扩展」+「翻译」合并为「扩展与工具」(cat-extensions)。 */}
         <div id="cat-extensions" ref={(el) => { catRefs.current['cat-extensions'] = el; }} className="settings-category">
-        {/* v2.3.107 需求 5：**删除「语音与生图服务」跳转卡**（原 sec-mediastub 区块）。
-            用户实测反馈：TTS / ASR / 生图 / 生视频 的 API 配置早已与「模型管理」入口合并，
-            这张「点击前往「模型管理」」的引导卡属于重复入口，直接删掉。
-            （该分类下仍有 场景生图 / 联网搜索 / 插件与技能 / 翻译 / 音效 等真实设置项，不会变空。） */}
-
-        {/* ===== 异步场景生图 ===== */}
-        <div id="sec-sceneimage" className="section-title">{t('settings.sceneImage')}<Hint text={t('settings.sceneImageDesc')} /></div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 480 }}>
-          <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-              <span>{t('settings.sceneImageInterval')}<Hint text={t('settings.sceneImageIntervalDesc')} /></span>
-              <span>{Math.round(draft.sceneImageIntervalSec ?? 120)}s</span>
-            </div>
-            <input
-              type="range"
-              min={10}
-              max={600}
-              step={10}
-              value={Math.round(draft.sceneImageIntervalSec ?? 120)}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                patch({ sceneImageIntervalSec: v });
-                api.saveSettings({ sceneImageIntervalSec: v });
-              }}
-              style={{ width: '100%', marginTop: 6 }}
+          {/* ===== 模型管理（子页面入口，类似字体 / 角色卡） ===== */}
+          <div id="sec-models" className="section-title" style={{ marginTop: 16 }}>{t('settings.modelManage')}</div>
+          <div
+            className="theme-card"
+            style={{ cursor: 'pointer', maxWidth: 420 }}
+            onClick={() => setSub('models')}
+          >
+            <div
+              className="theme-swatch"
+              style={{ background: 'linear-gradient(135deg,#6a3aa8,#a1429c)' }}
             />
-          </div>
-          <div>
-            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
-              {t('settings.sceneImageJudge')}
+            <div>
+              <div style={{ fontWeight: 600 }}>{t('settings.modelManage')}<Hint text={t('settings.modelManageEnter')} /></div>
             </div>
-            <select
-              value={draft.sceneImageJudge ?? 'llm'}
-              onChange={(e) => {
-                const v = e.target.value as 'llm' | 'heuristic';
-                patch({ sceneImageJudge: v });
-                api.saveSettings({ sceneImageJudge: v });
-              }}
-              style={{ padding: '6px 8px', borderRadius: 8, width: 260 }}
-            >
-              <option value="llm">{t('settings.sceneImageJudgeLLM')}</option>
-              <option value="heuristic">{t('settings.sceneImageJudgeHeuristic')}</option>
-            </select>
           </div>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', marginTop: 4 }}>
-            <input
-              type="checkbox"
-              checked={!!draft.asyncImageUseAvatar}
-              onChange={(e) => patch({ asyncImageUseAvatar: e.target.checked })}
-            />
-            <span style={{ fontSize: 13 }}>{t('settings.asyncImageUseAvatar')}<Hint text={t('settings.asyncImageUseAvatarDesc')} /></span>
-          </label>
 
-          {/* ===== 自动生图 / 生视频调用确认（仅自动流程生效，手动不受影响） ===== */}
-          <div style={{ marginTop: 14 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{t('settings.autoGenConfirm')}<Hint text={t('settings.autoGenConfirmDesc')} /></div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={draft.confirmBeforeAutoImage !== false}
-                onChange={(e) => {
-                  patch({ confirmBeforeAutoImage: e.target.checked });
-                  api.saveSettings({ confirmBeforeAutoImage: e.target.checked });
-                }}
-              />
-              <span style={{ fontSize: 13 }}>{t('settings.confirmBeforeAutoImage')}</span>
-            </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', marginTop: 4 }}>
-              <input
-                type="checkbox"
-                checked={draft.confirmBeforeAutoVideo !== false}
-                onChange={(e) => {
-                  patch({ confirmBeforeAutoVideo: e.target.checked });
-                  api.saveSettings({ confirmBeforeAutoVideo: e.target.checked });
-                }}
-              />
-              <span style={{ fontSize: 13 }}>{t('settings.confirmBeforeAutoVideo')}</span>
-            </label>
-          </div>
-        </div>
-
-        {/* ===== 联网搜索 ===== */}
         <div id="sec-websearch" className="section-title">{t('settings.webSearch')}<Hint text={t('settings.webSearchDesc')} /></div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 480 }}>
           <div>
@@ -5126,6 +5171,7 @@ export const Settings: React.FC<{
               </div>
               <input
                 type="number"
+                aria-label={t('settings.webSearchFetchCount')}
                 min={1}
                 max={6}
                 value={draft.webSearchFetchCount ?? 5}
@@ -5143,6 +5189,7 @@ export const Settings: React.FC<{
               </div>
               <input
                 type="number"
+                aria-label={t('settings.webSearchFetchTimeout')}
                 min={2000}
                 max={20000}
                 step={1000}
@@ -5242,10 +5289,6 @@ export const Settings: React.FC<{
           )}
         </div>
 
-        {/* ===== 聊天时间显示设置（v3.0.30：微信式时间分组阈值）===== */}
-        <div id="sec-chat-time" className="section-title" style={{ marginTop: 18 }}>
-          {t('settings.chatTimeGroup')}<Hint text={t('settings.chatTimeGroupDesc')} />
-        </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, maxWidth: 560, fontSize: 12 }}>
           <span>{t('settings.chatTimeGroupThreshold')}</span>
           <select
@@ -5510,13 +5553,6 @@ export const Settings: React.FC<{
           )}
         </div>
 
-          {/* 高级设置折叠区（v2.3.102 需求 3）：翻译 —— 低频项收进「扩展与工具」的高级设置。
-              v2.3.107：音效已移出（用户实测「调整不了消息音频」，常用项不应藏在折叠区）。 */}
-          <AdvancedSection
-            sectionId="adv-extensions"
-            open={draft?.advSections?.['adv-extensions'] === true}
-            onToggle={toggleAdv}
-          >
           {/* ===== 翻译（右键消息翻译文本） ===== */}
         <div id="sec-translation" className="section-title">{t('settings.translation')}</div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 480 }}>
@@ -5557,10 +5593,6 @@ export const Settings: React.FC<{
             />
           </div>
         </div>
-
-        {/* 折叠区到此为止 —— 音效已移出（见下方说明），不再收进高级设置。 */}
-        </AdvancedSection>
-
         {/* ===== 音效 =====
              v2.3.107 需求 7：本区块已**移出**「扩展与工具」的高级设置折叠区，恢复为直接可见。
              用户实测反馈「调整不了软件内的消息音频之类的」——此前它被收进折叠区，
@@ -5573,9 +5605,7 @@ export const Settings: React.FC<{
             checked={!!sound.enabled}
             onChange={(e) => {
               const v = e.target.checked;
-              patchSound({ enabled: v });
-              api.saveSettings({ sound: { ...sound, enabled: v } }).then(reloadSettings);
-              invalidateSoundCache();
+              saveSound({ ...sound, enabled: v });
             }}
           />
           <span>{t('settings.soundEnabled')}</span>
@@ -5593,9 +5623,7 @@ export const Settings: React.FC<{
             value={Math.round((sound.volume ?? 0.7) * 100)}
             onChange={(e) => {
               const v = Number(e.target.value) / 100;
-              patchSound({ volume: v });
-              api.saveSettings({ sound: { ...sound, volume: v } }).then(reloadSettings);
-              invalidateSoundCache();
+              saveSound({ ...sound, volume: v });
             }}
             style={{ width: '100%', marginTop: 6 }}
           />
@@ -5603,39 +5631,33 @@ export const Settings: React.FC<{
 
         {/* 各音效自定义（MP3 / WAV） */}
         <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 560 }}>
-          {/* v2.3.111 需求 3：音效主题选择器（6 套内置主题，每套覆盖全部 5 类音效；v3.0.40 删除 popup）。
-              选择即落盘 + 即时生效（invalidateSoundCache）+ 即时试听代表音；
-              每类下方的「导入外部音效」保留，优先级仍高于主题（见 sound.ts 解析链）。 */}
-          <div style={{ borderTop: '1px solid var(--color-border, rgba(128,128,128,0.18))', paddingTop: 12 }}>
+          {/* v3.0.44：音效主题管理 —— 仅「轻吟」+ 用户自建自定义主题。
+              选择即落盘 + 失效缓存 + 试听代表音；自定义主题可新建空主题/改名/删除。 */}
+          <div id="sec-sound-theme" style={{ borderTop: '1px solid var(--color-border, rgba(128,128,128,0.18))', paddingTop: 12 }}>
             <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{t('settings.soundTheme')}</div>
             <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 8 }}>
               {t('settings.soundThemeDesc')}
             </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {SOUND_THEMES.map((th: SoundTheme) => {
-                const active = (sound.theme || 'user') === th;
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              {SOUND_THEMES.map((th) => {
+                const active = soundTheme === th;
+                const label = t(SOUND_THEME_LABEL_KEYS[th]);
                 return (
                   <span key={th} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                     <button
                       type="button"
                       className={active ? 'btn-primary' : 'btn-ghost'}
                       aria-pressed={active}
-                      onClick={() => {
-                        patchSound({ theme: th });
-                        api.saveSettings({ sound: { ...sound, theme: th } }).then(reloadSettings);
-                        invalidateSoundCache();
-                        // 选择即时预览：播该主题的代表音（messageSend）
-                        void previewThemeSound(th);
-                      }}
+                      onClick={() => switchTheme(th)}
                     >
-                      {t(SOUND_THEME_LABEL_KEYS[th])}
+                      {label}
                     </button>
                     <button
                       type="button"
                       className="btn-ghost"
-                      title={`${t('settings.soundPreview')} · ${t(SOUND_THEME_LABEL_KEYS[th])}`}
-                      aria-label={`${t('settings.soundPreview')} · ${t(SOUND_THEME_LABEL_KEYS[th])}`}
-                      onClick={() => void previewThemeSound(th)}
+                      title={`${t('settings.soundPreview')} · ${label}`}
+                      aria-label={`${t('settings.soundPreview')} · ${label}`}
+                      onClick={() => void previewThemeSound(th).then(notifySilentPreview)}
                     >
                       ▶
                     </button>
@@ -5643,44 +5665,288 @@ export const Settings: React.FC<{
                 );
               })}
             </div>
+            <div style={{ fontSize: 13, fontWeight: 600, marginTop: 12, marginBottom: 6 }}>
+              {t('settings.soundThemeCustom')}
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <button type="button" className="btn-ghost" onClick={createEmptyTheme}>
+                + {t('settings.soundThemeNew')}
+              </button>
+              {soundThemes.length === 0 && (
+                <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+                  {t('settings.soundThemeEmpty')}
+                </span>
+              )}
+            </div>
+            {soundThemes.map((cfg) => {
+              const active = soundTheme === cfg.id;
+              const renaming = renameThemeId === cfg.id;
+              return (
+                <div key={cfg.id} style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+                  <button
+                    type="button"
+                    className={active ? 'btn-primary' : 'btn-ghost'}
+                    aria-pressed={active}
+                    onClick={() => switchTheme(cfg.id)}
+                  >
+                    {cfg.name}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    title={`${t('settings.soundPreview')} · ${cfg.name}`}
+                    aria-label={`${t('settings.soundPreview')} · ${cfg.name}`}
+                    onClick={() => void previewThemeSound(cfg.id).then(notifySilentPreview)}
+                  >
+                    ▶
+                  </button>
+                  {renaming ? (
+                    <>
+                      <input
+                        type="text"
+                        value={renameText}
+                        maxLength={24}
+                        aria-label={t('settings.soundThemeName')}
+                        style={{ width: 160, fontSize: 12, padding: '4px 6px' }}
+                        onChange={(e) => setRenameText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') renameTheme(cfg.id, renameText);
+                          if (e.key === 'Escape') setRenameThemeId(null);
+                        }}
+                      />
+                      <button type="button" className="btn-primary" onClick={() => renameTheme(cfg.id, renameText)}>
+                        {t('common.save')}
+                      </button>
+                      <button type="button" className="btn-ghost" onClick={() => setRenameThemeId(null)}>
+                        {t('common.cancel')}
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        onClick={() => { setRenameThemeId(cfg.id); setRenameText(cfg.name); }}
+                      >
+                        {t('settings.soundThemeRename')}
+                      </button>
+                      <button type="button" className="btn-ghost" onClick={() => void deleteTheme(cfg.id)}>
+                        {t('settings.soundThemeDelete')}
+                      </button>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+            <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 8 }}>
+              {t('settings.soundThemeCloneTip')}
+            </div>
           </div>
-          {SOUND_ROWS.map((row) => {
-            const customVal = (sound.custom || ({} as any))[row.type] || null;
-            return (
-              <div
-                key={row.type}
-                style={{
-                  borderTop: '1px solid var(--color-border, rgba(128,128,128,0.18))',
-                  paddingTop: 12,
-                }}
-              >
-                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{t(row.labelKey)}</div>
-                <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 8 }}>
-                  {/* v2.3.111：无自定义文件时显示当前主题名（而非笼统的「内置默认」），
-                      让用户明确知道这行音效正跟随哪套主题 */}
-                  {t('settings.soundCurrent')}：{customVal ? customVal : t(SOUND_THEME_LABEL_KEYS[sound.theme || 'user'])}
-                </div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <button className="btn-ghost" onClick={() => pickSound(row.type)}>
-                    {t('settings.soundPick')}
-                  </button>
-                  <button className="btn-ghost" onClick={() => previewSoundType(row.type)}>
-                    {t('settings.soundPreview')}
-                  </button>
-                  <button className="btn-ghost" onClick={() => resetSound(row.type)} disabled={!customVal}>
-                    {t('settings.soundReset')}
-                  </button>
-                </div>
+          {SOUND_ROWS.map((row) => (
+            <div
+              key={row.type}
+              style={{
+                borderTop: '1px solid var(--color-border, rgba(128,128,128,0.18))',
+                paddingTop: 12,
+              }}
+            >
+              <div id={`sec-sound-row-${row.type}`} style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+                {t(row.labelKey)}
               </div>
-            );
-          })}
+              <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 8 }}>
+                {t('settings.soundCurrent')}：{rowStatusText(row.type)}
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button className="btn-ghost" onClick={() => void pickSound(row.type)}>
+                  {t('settings.soundPick')}
+                </button>
+                <button className="btn-ghost" onClick={() => void previewSoundType(row.type)}>
+                  {t('settings.soundPreview')}
+                </button>
+                <button className="btn-ghost" onClick={() => void resetSound(row.type)} disabled={resetRowDisabled(row.type)}>
+                  {t('settings.soundReset')}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+        </div>{/* end cat-extensions */}
+        <div id="cat-window" ref={(el) => { catRefs.current['cat-window'] = el; }} className="settings-category">
+          {/* ===== 开机自启动 ===== */}
+          <div id="sec-launch" className="section-title" style={{ marginTop: 16 }}>{t('settings.launchOnBoot')}</div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={!!draft.launchOnBoot}
+              onChange={(e) => patch({ launchOnBoot: e.target.checked })}
+            />
+            <span>{t('settings.launchOnBoot')}<Hint text={t('settings.launchOnBootDesc')} /></span>
+          </label>
+
+        {/* ===== 软件更新（v2.3.45）：检查 GitHub Releases → 提醒 → 下载安装包 ===== */}
+        <div id="sec-update" className="section-title" style={{ marginTop: 16 }}>{t('settings.updateTitle')}</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <button
+            className="btn-ghost"
+            disabled={updateBusy || updateSt?.state === 'checking'}
+            onClick={async () => {
+              setUpdateBusy(true);
+              try {
+                const st = await api.checkUpdate(true);
+                setUpdateSt(st);
+                if (st.state === 'latest') showToast(t('settings.updateIsLatest', { v: st.currentVersion }));
+                else if (st.state === 'available') showToast(t('settings.updateFound', { v: st.latestVersion || '' }));
+                else if (st.state === 'error') showToast(st.message || t('settings.updateCheckFailed'), { error: true });
+              } catch (e: any) {
+                showToast(e?.message || t('settings.updateCheckFailed'), { error: true });
+              } finally {
+                setUpdateBusy(false);
+              }
+            }}
+          >
+            {updateSt?.state === 'checking' || updateBusy ? t('settings.updateChecking') : t('settings.updateCheck')}
+          </button>
+          <span data-theme-text style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>
+            {t('settings.updateCurrent', { v: updateSt?.currentVersion || '' })}
+          </span>
+          {updateSt?.state === 'latest' && (
+            <span data-theme-text style={{ fontSize: 13, color: 'var(--color-success)' }}>{t('settings.updateIsLatestShort')}</span>
+          )}
+          {updateSt?.state === 'error' && updateSt.message && (
+            <span data-theme-text style={{ fontSize: 13, color: 'var(--color-danger-ink)' }}>{updateSt.message}</span>
+          )}
         </div>
 
-        </div>{/* end cat-extensions */}
-        </>)}
-        {/* ===== 快捷聊天小窗 ===== */}
-        {!onlyModels && (<>
-        <div id="cat-window" ref={(el) => { catRefs.current['cat-window'] = el; }} className="settings-category">
+        {updateSt?.state === 'available' && (
+          <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span data-theme-text style={{ fontSize: 13, color: 'var(--color-primary-ink)' }}>
+              {t('settings.updateAvailable', { v: updateSt.latestVersion || '' })}
+            </span>
+            <button className="btn-primary" onClick={async () => { setUpdateBusy(true); try { setUpdateSt(await api.downloadUpdate()); } finally { setUpdateBusy(false); } }}>
+              {t('settings.updateDownload')}
+            </button>
+            <button className="btn-ghost" onClick={() => { void api.openReleasePage(); }}>
+              {t('settings.updateOpenRelease')}
+            </button>
+          </div>
+        )}
+
+        {updateSt?.state === 'downloading' || updateSt?.state === 'verifying' ? (
+          <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ flex: 1, height: 6, borderRadius: 3, background: 'var(--color-hover)', overflow: 'hidden' }}>
+              <div
+                style={{
+                  width: `${updateSt.percent ?? 0}%`,
+                  height: '100%',
+                  background: 'var(--color-primary)',
+                  transition: animOn ? `width calc(0.2s * var(--anim-speed, 1)) linear` : 'none',
+                }}
+              />
+            </div>
+            <span data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap' }}>
+              {t('settings.updateDownloading', {
+                p: String(updateSt.percent ?? 0),
+                mb: ((updateSt.received || 0) / 1048576).toFixed(1),
+              })}
+            </span>
+          </div>
+        ) : null}
+
+        {updateSt?.state === 'downloaded' && (
+          <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span data-theme-text style={{ fontSize: 13, color: 'var(--color-success)' }}>{t('settings.updateDownloaded')}</span>
+            <button className="btn-ghost" onClick={() => { void api.openUpdateFolder(); }}>
+              {t('settings.updateOpenFolder')}
+            </button>
+            <button className="btn-primary" onClick={() => { void api.installUpdate(); }}>
+              {t('settings.updateInstall')}
+            </button>
+          </div>
+        )}
+
+        <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', marginTop: 10 }}>
+          <input
+            type="checkbox"
+            checked={draft.autoCheckUpdate !== false}
+            onChange={(e) => patch({ autoCheckUpdate: e.target.checked })}
+          />
+          <span>{t('settings.updateAutoCheck')}<Hint text={t('settings.updateAutoCheckDesc')} /></span>
+        </label>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', marginTop: 6 }}>
+          <input
+            type="checkbox"
+            checked={draft.autoDownloadUpdate === true}
+            onChange={(e) => patch({ autoDownloadUpdate: e.target.checked })}
+          />
+          <span>{t('settings.updateAutoDownload')}<Hint text={t('settings.updateAutoDownloadDesc')} /></span>
+        </label>
+        {/* v2.3.48：永久关闭更新提醒（弹窗 + 聊天界面提示条都不再出现；手动检查不受影响） */}
+        <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', marginTop: 6 }}>
+          <input
+            type="checkbox"
+            checked={draft.disableUpdateReminder === true}
+            onChange={(e) => patch({ disableUpdateReminder: e.target.checked })}
+          />
+          <span>{t('settings.updateDisableReminder')}<Hint text={t('settings.updateDisableReminderDesc')} /></span>
+        </label>
+        <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 6, lineHeight: 1.6 }}>
+          {t('settings.updateNotesHint', { v: updateSt?.currentVersion || '' })}
+        </div>
+
+        {/* ===== 关闭主界面行为 ===== */}
+        <div id="sec-closebehavior" className="section-title" style={{ marginTop: 24 }}>{t('settings.closeBehavior')}</div>
+        <div data-theme-text style={{ fontSize: 13, color: 'var(--color-text-secondary)', lineHeight: 1.6, marginBottom: 10 }}>
+          {t('settings.closeBehaviorDesc')}
+        </div>
+        <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'center' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer' }}>
+            <input
+              type="radio"
+              checked={draft.closeToTray !== false}
+              onChange={() => patch({ closeToTray: true })}
+            />
+            {t('settings.closeToTray')}
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer' }}>
+            <input
+              type="radio"
+              checked={draft.closeToTray === false}
+              onChange={() => patch({ closeToTray: false })}
+            />
+            {t('settings.closeExit')}
+          </label>
+        </div>
+
+        <div className="row-actions">
+          {onRerunWizard && (
+            <button
+              className="btn-ghost"
+              style={{ marginLeft: 12 }}
+              onClick={async () => {
+                await api.saveSettings({ firstRunDone: false });
+                onRerunWizard();
+              }}
+            >
+              {t('settings.rerunWizard')}
+            </button>
+          )}
+          {/* v2.3.90：重新运行新手引导。
+              注意：新手引导只在「一张人物卡都没有」时自动出现，因此对已有卡的用户点这个按钮
+              只是把 tutorialDone 写回 false，界面上不会立刻弹出——它主要在刚做完初始设置、
+              还没建卡时才有意义。 */}
+          <button
+            className="btn-ghost"
+            style={{ marginLeft: 8 }}
+            onClick={async () => {
+              await api.saveSettings({ tutorialDone: false });
+              // T04：重跑引导的同时一键直达小念对话（无回调环境如小窗设置页则只重置开关）
+              if (onOpenTutorChat) onOpenTutorChat();
+              showToast(t('tutorial.rerunDone'));
+            }}
+          >
+            {t('tutorial.rerun')}
+          </button>
+        </div>
         <div id="sec-mini" className="section-title">{t('settings.mini')}</div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxWidth: 480 }}>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
@@ -5913,12 +6179,11 @@ export const Settings: React.FC<{
             </>
           )}
         </div>
-
         {/* 高级设置折叠区（v2.3.102 需求 3）：调试模式 / 数据路径 / 错误日志 / 重置 —— 技术性项收进此处。
            v2.3.123：备份与还原已移出折叠区（备份是常用功能，不该埋在高级设置里），见上方直接可见区。 */}
         <AdvancedSection
           sectionId="adv-window"
-          open={draft?.advSections?.['adv-window'] === true}
+          open={advOpenMap['adv-window'] === true}
           onToggle={toggleAdv}
         >
           {/* ===== 调试模式（v2.3.19）：数据快照保护 + 手动触发 + 错误报告 ===== */}
@@ -6092,14 +6357,13 @@ export const Settings: React.FC<{
           </button>
         </div>
         </AdvancedSection>
-
-        <div className="settings-about-row">
+        <div id="sec-about" className="settings-about-row">
           <button type="button" className="btn-ghost" onClick={() => onAbout?.()}>
             {t('about.open')} · 念语
           </button>
         </div>
-      </div>{/* end cat-window */}
-      </>)}
+        </div>{/* end cat-window */}
+        </>)}
       </>
         )}
       </div>

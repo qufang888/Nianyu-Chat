@@ -779,8 +779,8 @@
 | 450 | `src/styles/character.css:305-307` 毛玻璃派生令牌 | `--color-text-secondary` 78%、`--color-hover` 8%、`--color-border` 18%（均由 `var(--color-text)` 派生） | ⚠️ 新增 | 次要文字、hover 与描边随主题文本色自适应，不再写死浅色值 |
 | 451 | `src/components/CharacterCollection.tsx:363-370` `capabilityNote` | `gif` / `apng` / `svg` 三种扩展名 → 固定能力文案键 `characters.capAnimated` / `characters.capSvg` | ⚠️ 新增 | 纯元数据标注（循环播放无帧控制 / 脚本禁用多为静态），零解析器、零脚本执行；不修改 `electron/characterAssets.ts` 的 `IMAGE_EXT` |
 | 452 | `src/types.ts:772-774` + `src/character/ThreeModelView.tsx:719-720` | `idleClip?: string` 精确命中 `clip.name` 优先；命中失败回落 `prefers` 正则 /(idle\|loop\|breath\|stand\|taiki\|待機\|アイドル)/ 与最长裁剪 | ⚠️ 新增 | GLB 待机动画可配置；复用既有 `gltf.animations`，不引第三方库；未配置时行为与改动前逐字一致 |
-| 453 | `src/types.ts:1752`（DEFAULT_SETTINGS）+ `src/utils/sound.ts:121,124` | 出厂主题 id `'user'`（轻吟 / Lingyin），非法值与异常回退同为 `'user'`；`pickBuiltin(type, theme='default')` 默认参数不动 | ⚠️ 变更 | 新用户 / 缺省使用轻吟，老用户已保存设置不被覆盖；轻吟只覆盖 error/click/notification，其余回退经典默认 |
-| 454 | `src/i18n/translations.ts:1700,2113,4025,4438` + 8 locale | `settings.soundThemeUser` 固定显示「轻吟 / Lingyin」；`settings.cursor` 固定后缀 ` (Beta)` 不翻译 | ⚠️ 变更 | 两处文案固定值全 10 处一致；新增 `characters.capAnimated` / `characters.capSvg` 两键亦 10 处同步 |
+| 453 | `src/types.ts`（DEFAULT_SETTINGS）+ `src/utils/sound.ts` | 出厂主题 id `'user'`（轻吟 / Lingyin），非法值与旧主题 id 一律回退 `'user'`；自定义主题 id 形如 `'ct-*'`；`resolveThemeSoundUrl` 返回 `''` 表示静音 | ⚠️ 变更 | v3.0.44 起仅「轻吟 + 自定义主题」，旧 5 套合成主题包移除，旧 `sound.custom` 迁移为 `ct-legacy` |
+| 454 | `src/i18n/translations.ts` + 8 locale | `settings.soundThemeUser` 固定显示「轻吟 / Lingyin」；`settings.cursor` 固定后缀 ` (Beta)` 不翻译 | ⚠️ 变更 | 两处文案固定值全 10 处一致；新增 11 个自定义主题键 10 处同步，删除 6 个旧主题键 |
 | 455 | `RECENT_MAX=5`（第 443 条已登记） | 本轮未改；`goToSetting` 收尾、`useRetract.ts`、`SearchSuggest.tsx` 均零改动 | ✅ 未变更 | 说明项：v3.0.34 修复只动 `Settings.tsx` 的失焦定时器；v3.0.35 另在历史项 `onMouseDown` 补 `stopPropagation`（见第 456 条），不叠加其它候选面板改动 |
 
 ## 五十(九)、v3.0.35 发版新增硬编码

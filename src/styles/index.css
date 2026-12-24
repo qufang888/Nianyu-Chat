@@ -1219,12 +1219,19 @@ input[type='range']::-moz-range-thumb {
   border-radius: 12px;
 }
 /* 回到底部：固定在输入框（composer）上方中轴线，随输入区一起保持不动 */
+/* v3.0.43 热修复：重做为「纯位移弹出动画」，保留弹出动画且弹出瞬间即清晰。
+   根因：旧的 opacity 0→1 + translateY(10px)→0 过渡中，Chromium 对「半透明 + 位移 + 阴影」
+   的图层先按低分辨率栅格化（看起来模糊），动画结束才重绘为清晰，形成「弹出模糊 →
+   1~2 秒后突然变清晰」。因此约束：opacity 全程恒为 1、禁止淡入/淡出、
+   禁止 scale 缩放、禁止 filter/backdrop-filter 动画，只用 translateY 位移配合
+   will-change: transform（全不透明图层直接按原分辨率栅格化）；isolation: isolate
+   隔离祖先 backdrop-filter 的合成影响。动画写在 .visible 上，时长受 --anim-speed 控制，
+   并自动受全局 .anim-off 的 `animation: none !important` 总开关门控；
+   主窗与小窗共用此 .scroll-to-bottom（小窗 .mini-scroll-to-bottom 仅覆盖尺寸）。 */
 .scroll-to-bottom {
   position: absolute;
   left: 50%;
   bottom: 100%;
-  /* v3.0.43：取消入场 opacity/transform 过渡——半透明位移图层在 Chromium 下会先按低分辨率
-     栅格化（看起来模糊），过渡结束才重绘为清晰。改为弹出即瞬时清晰，不做淡入/位移。 */
   transform: translateX(-50%);
   z-index: 10;
   padding: 6px 12px;
@@ -1241,13 +1248,23 @@ input[type='range']::-moz-range-thumb {
   opacity: 1;
   visibility: hidden;
   pointer-events: none;
+  transition: none;
+  will-change: transform;
+  isolation: isolate;
+}
+@keyframes scrollBtnPopIn {
+  from { transform: translateX(-50%) translateY(10px); }
+  to { transform: translateX(-50%) translateY(0); }
 }
 .scroll-to-bottom.visible {
   visibility: visible;
   pointer-events: auto;
+  animation: scrollBtnPopIn calc(0.2s * var(--anim-speed, 1)) linear;
 }
 .scroll-to-bottom:not(.visible) {
   visibility: hidden;
+  transition: none;
+  animation: none;
 }
 .scroll-to-bottom:hover {
   opacity: 1;

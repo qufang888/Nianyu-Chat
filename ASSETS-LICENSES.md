@@ -16,7 +16,6 @@
 | `public/sounds/click.wav` | 点击反馈 | **自制** | 作者原创（MIT） | `scripts/gen-builtin-sounds.mjs` |
 | `public/sounds/error.wav` | 错误提示 | **自制** | 作者原创（MIT） | 同上 |
 | `public/sounds/notification.wav` | 消息通知 | **自制** | 作者原创（MIT） | 同上 |
-| `public/sounds/popup.wav` | 弹窗提示 | **自制** | 作者原创（MIT） | 同上 |
 | `public/sounds/miniPopup.wav` | 小窗弹出 | **自制** | 作者原创（MIT） | 同上 |
 | `public/sounds/messageSend.wav` | 消息发送 | **自制** | 作者原创（MIT） | 同上 |
 | `public/sounds/nodeBanner.wav` | 剧情节点横幅 | **自制** | 作者原创（MIT） | 同上 |

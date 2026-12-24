@@ -139,6 +139,7 @@ export default function GoutouPluginPanel({ models = [] }: Props) {
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 12 }}>
           <span>{t('goutou.workflowMode')}</span>
           <select
+            aria-label={t('goutou.workflowMode')}
             value={cfg.workflowMode || 'auto'}
             onChange={(e) => void patchConfig({ workflowMode: e.target.value })}
           >
@@ -147,6 +148,7 @@ export default function GoutouPluginPanel({ models = [] }: Props) {
           </select>
           <span>{t('goutou.scope')}</span>
           <input
+            aria-label={t('goutou.scope')}
             style={{ width: 190 }}
             placeholder={t('goutou.scopePh')}
             value={cfg.scope || 'global'}
@@ -154,6 +156,7 @@ export default function GoutouPluginPanel({ models = [] }: Props) {
           />
           <span>{t('goutou.topK')}</span>
           <select
+            aria-label={t('goutou.topK')}
             value={String(cfg.topK || 3)}
             onChange={(e) => void patchConfig({ topK: Number(e.target.value) })}
           >
@@ -164,7 +167,7 @@ export default function GoutouPluginPanel({ models = [] }: Props) {
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12 }}>
           <span>{t('goutou.model')}</span>
-          <select value={cfg.modelId || ''} onChange={(e) => void patchConfig({ modelId: e.target.value })}>
+          <select aria-label={t('goutou.model')} value={cfg.modelId || ''} onChange={(e) => void patchConfig({ modelId: e.target.value })}>
             <option value="">{t('goutou.modelFollow')}</option>
             {models.map((m) => (
               <option key={m.id} value={m.id}>{m.name}</option>

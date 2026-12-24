@@ -1596,6 +1596,12 @@ function affinityTone(affinity: number): string {
 
 // 解析某对话实际生效的世界书文本内容（优先级：按聊天 > 按角色 > 全局默认）
 function resolveWorldBook(chatType: string, chatId: string, settings: AppSettings): string {
+  // v3.0.43 热修复：小念世界书绑定权威兜底——完全忽略 settings.chatWorldBooks 覆盖，
+  // 防止「资源库 → 应用到指定聊天」等路径绕过前端锁定改掉小念的内置教学世界书。
+  if (chatType === 'single' && isTutorChatId(chatId)) {
+    const wb = dm.getWorldBook(TUTOR_WORLD_BOOK_ID);
+    return wb ? worldBookText(wb) : '';
+  }
   const key = `${chatType}:${chatId}`;
   let wbId: string | undefined;
   if (settings.chatWorldBooks && settings.chatWorldBooks[key]) {

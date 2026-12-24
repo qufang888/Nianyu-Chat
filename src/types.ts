@@ -1036,6 +1036,23 @@ export interface GoutouPluginConfig {
   scope?: string;
 }
 
+// ===== 音效主题（v3.0.44：仅「轻吟」+ 用户自定义主题）=====
+/** 5 类全局音效（popup 于 v3.0.40 删除） */
+export type SoundType = 'error' | 'click' | 'notification' | 'miniPopup' | 'messageSend';
+/** 唯一内置音效主题：「轻吟」（Lingyin） */
+export type BuiltinSoundTheme = 'user';
+/** 自定义音效主题 id（ct- 前缀，与 setCustomSound 的文件名 sanitize 隔离） */
+export type CustomSoundId = `ct-${string}`;
+export type SoundThemeId = BuiltinSoundTheme | CustomSoundId;
+/** 自定义音效主题配置：base='user' 继承轻吟，base=null 为空主题（未设置的类别静音） */
+export interface SoundThemeConfig {
+  id: CustomSoundId;
+  name: string;
+  base: 'user' | null;
+  files: Partial<Record<SoundType, string>>;
+  createdAt?: number;
+}
+
 export interface AppSettings {
   apiKeys: ApiKeys;
   defaultModel: string;
@@ -1228,16 +1245,12 @@ export interface AppSettings {
   sound: {
     enabled: boolean; // 全局音效开关
     volume: number; // 音量 0~1
-    // v2.3.111：音效主题（出厂 'default' = 经典音效；其余为主题包，见 utils/sound.ts）
-    theme?: 'default' | 'aurora' | 'crystal' | 'wood' | 'bubble' | 'chime' | 'user';
-    // 各类型音效的自定义文件（userData/custom-sounds 下的文件名）；null=使用内置默认音效
-    custom: {
-      error: string | null;
-      click: string | null;
-      notification: string | null;
-      miniPopup: string | null;
-      messageSend: string | null;
-    };
+    // v3.0.44：唯一内置主题是「轻吟」'user'；自定义主题 id 形如 'ct-xxx'
+    theme?: SoundThemeId;
+    // v3.0.44：用户自建的音效主题列表（「轻吟」不在此表中）
+    themes?: SoundThemeConfig[];
+    // legacy（v3.0.44 前）：按类型直接覆盖的文件名；读盘时一次性迁移为 ct-legacy 主题后删除
+    custom?: Partial<Record<SoundType, string | null>>;
   };
   silent: boolean; // 静默模式：暂停后台消息卡片通知 + 关闭消息提示音（点击/报错音效仍正常）
   // ===== 关闭主界面行为 =====
@@ -1784,13 +1797,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     enabled: true,
     volume: 0.7,
     theme: 'user',
-    custom: {
-      error: null,
-      click: null,
-      notification: null,
-      miniPopup: null,
-      messageSend: null,
-    },
+    themes: [],
   },
   silent: false,
   closeToTray: true,

@@ -1,41 +1,34 @@
 import { api } from '../ipc';
+import type {
+  BuiltinSoundTheme,
+  CustomSoundId,
+  SoundThemeConfig,
+  SoundThemeId,
+  SoundType,
+} from '../types';
 
 // v3.0.40：彻底删除「弹窗提示音」popup（含 showConfirm 前置钩子与设置项）。
 // 保留 miniPopup（小窗弹出音）、notification（消息提示音）、messageSend、error、click。
-export type SoundType = 'error' | 'click' | 'notification' | 'miniPopup' | 'messageSend';
+// v3.0.44：类型真源迁至 src/types.ts，此处 re-export 保持既有导入兼容。
+export type { SoundType, SoundThemeConfig, SoundThemeId, CustomSoundId, BuiltinSoundTheme } from '../types';
 
-/**
- * 音效主题（v2.3.111）。
- *
- * `default` = 既有经典音效（public/sounds/*.wav，v2.3.97 程序合成）；
- * 其余 5 套为程序合成的主题包（public/sounds/themes/<id>/*.wav），
- * 每套覆盖全部 5 类音效，由 scripts/gen-builtin-sounds.mjs 生成。
- *
- * 解析优先级（resolveSoundUrl）：角色自定义 > 该类型用户自定义（nysound://）
- * > 主题音效文件 > 内置 default 兜底。
- */
-export type SoundTheme = 'default' | 'aurora' | 'crystal' | 'wood' | 'bubble' | 'chime' | 'user';
+/** 兼容旧导入名：v3.0.44 起「音效主题」= 内置 'user' | 自定义 'ct-*' */
+export type SoundTheme = SoundThemeId;
 
-/** 全部内置主题 id（出厂顺序即设置页展示顺序；default 必须是第一项） */
-export const SOUND_THEMES: SoundTheme[] = ['default', 'aurora', 'crystal', 'wood', 'bubble', 'chime', 'user'];
+/** 全部内置主题（v3.0.44 起仅「轻吟」） */
+export const SOUND_THEMES: BuiltinSoundTheme[] = ['user'];
 
-/** 主题名 i18n 键（设置页主题选择器用） */
-export const SOUND_THEME_LABEL_KEYS: Record<SoundTheme, string> = {
-  default: 'settings.soundThemeDefault',
-  aurora: 'settings.soundThemeAurora',
-  crystal: 'settings.soundThemeCrystal',
-  wood: 'settings.soundThemeWood',
-  bubble: 'settings.soundThemeBubble',
-  chime: 'settings.soundThemeChime',
+/** 内置主题名 i18n 键（设置页主题选择器用；自定义主题走 cfg.name） */
+export const SOUND_THEME_LABEL_KEYS: Record<BuiltinSoundTheme, string> = {
   user: 'settings.soundThemeUser',
 };
 
 /**
- * 「用户音效」主题包（V3）：放在 public/sounds/themes/user/。
+ * 「轻吟」音效主题包（V3）：放在 public/sounds/themes/user/。
  * - error / click 各自一条；
  * - notification 提供 a/b/c 三条随机池；
  * - miniPopup / messageSend 各一条（v3.0.34 补齐）；
- * 现已覆盖全部 5 类音效，不再有「回退经典默认」的类别（pickBuiltin 的兜底分支
+ * 现已覆盖全部 5 类音效，不再有「回退经典默认」的类别（BUILTIN 兜底
  * 仅为脏数据/未来扩展保留）。
  * v3.0.40：popup 音效已删除，但用户自带素材 public/sounds/themes/user/popup.mp3
  * 保留不动（不触碰用户素材与版权白名单的 8 个已声明 mp3），仅不再被代码引用。
@@ -53,15 +46,6 @@ const USER_THEME: Partial<Record<SoundType, string | string[]>> = {
   messageSend: 'sounds/themes/user/messageSend.mp3',
 };
 
-/** 5 类音效的文件名（不含目录；与 BUILTIN 的键一一对应） */
-const SOUND_FILE_NAMES: Record<SoundType, string> = {
-  error: 'error.wav',
-  click: 'click.wav',
-  notification: 'notification.wav',
-  miniPopup: 'miniPopup.wav',
-  messageSend: 'messageSend.wav',
-};
-
 // 内置音效：使用相对路径，同时兼容生产环境（file:// 加载 dist/index.html）
 // 与开发环境（vite dev server http://localhost:5173）两种加载方式。
 //
@@ -76,7 +60,7 @@ const SOUND_FILE_NAMES: Record<SoundType, string> = {
 // 现用 `scripts/gen-builtin-sounds.mjs` **程序合成**（正弦/三角/方波 + 指数包络，
 // 纯数学波形，不含任何采样素材）→ 不触发任何第三方许可，作者本人即著作权人。
 // 旧的 11 个 mp3 已从仓库与 public/sounds 删除，不再随安装包分发。
-const BUILTIN: Record<SoundType, string | string[]> = {
+const BUILTIN: Record<SoundType, string> = {
   error: 'sounds/error.wav',
   click: 'sounds/click.wav',
   notification: 'sounds/notification.wav',
@@ -87,6 +71,7 @@ const BUILTIN: Record<SoundType, string | string[]> = {
 // 用户自定义音效通过 nysound:// 协议读取（主进程映射到 userData/custom-sounds 目录）
 const NY_SCHEME = 'nysound://';
 
+/** legacy：v3.0.44 前的按类型直接覆盖（仅用于读盘迁移与旧缓存兼容） */
 export interface SoundCustom {
   error: string | null;
   click: string | null;
@@ -95,21 +80,58 @@ export interface SoundCustom {
   messageSend: string | null;
 }
 
-interface SoundSettings {
+export interface SoundSettings {
   enabled: boolean;
   volume: number;
   custom: SoundCustom;
   silent: boolean;
-  /** v2.3.111：音效主题（出厂 'default'；老 settings / 脏数据由 isSoundTheme 回退） */
-  theme: SoundTheme;
+  theme: SoundThemeId;
+  themes: SoundThemeConfig[];
 }
 
 let cached: SoundSettings | null = null;
 let cacheAt = 0;
 const CACHE_TTL = 3000;
 
+const SOUND_TYPES: SoundType[] = ['error', 'click', 'notification', 'miniPopup', 'messageSend'];
+
 function defaultCustom(): SoundCustom {
   return { error: null, click: null, notification: null, miniPopup: null, messageSend: null };
+}
+
+/** 主题 id 合法性校验：'user' 或 'ct-*'；旧主题与脏数据一律回退出厂主题 'user' */
+export function isSoundThemeId(v: unknown): v is SoundThemeId {
+  return v === 'user' || (typeof v === 'string' && v.startsWith('ct-'));
+}
+
+/** 过滤脏主题配置（id/name/base 合法，files 仅保留已知类型与字符串文件名） */
+function sanitizeThemes(list: unknown): SoundThemeConfig[] {
+  if (!Array.isArray(list)) return [];
+  const out: SoundThemeConfig[] = [];
+  const seen = new Set<string>();
+  for (const raw of list) {
+    if (!raw || typeof raw !== 'object') continue;
+    const o = raw as Record<string, unknown>;
+    const id = o.id;
+    if (typeof id !== 'string' || !id.startsWith('ct-') || seen.has(id)) continue;
+    const name = typeof o.name === 'string' && o.name.trim() ? o.name.trim().slice(0, 24) : '我的音效';
+    const base = o.base === 'user' ? 'user' : null;
+    const files: Partial<Record<SoundType, string>> = {};
+    const rf = o.files && typeof o.files === 'object' ? (o.files as Record<string, unknown>) : {};
+    for (const type of SOUND_TYPES) {
+      const f = rf[type];
+      if (typeof f === 'string' && f) files[type] = f;
+    }
+    seen.add(id);
+    out.push({
+      id: id as CustomSoundId,
+      name,
+      base,
+      files,
+      createdAt: typeof o.createdAt === 'number' ? o.createdAt : undefined,
+    });
+  }
+  return out;
 }
 
 async function getSettings(): Promise<SoundSettings> {
@@ -117,66 +139,65 @@ async function getSettings(): Promise<SoundSettings> {
   if (cached && now - cacheAt < CACHE_TTL) return cached;
   try {
     const s = await api.getSettings();
+    const rawCustom = s.sound?.custom || {};
     cached = {
       enabled: s.sound?.enabled !== false,
       volume: Math.max(0, Math.min(1, s.sound?.volume ?? 0.7)),
-      custom: { ...defaultCustom(), ...(s.sound?.custom || {}) },
+      custom: { ...defaultCustom(), ...rawCustom },
       silent: s.silent === true,
-      theme: isSoundTheme(s.sound?.theme) ? (s.sound?.theme as SoundTheme) : 'user',
+      theme: isSoundThemeId(s.sound?.theme) ? s.sound.theme : 'user',
+      themes: sanitizeThemes(s.sound?.themes),
     };
   } catch {
-    cached = { enabled: true, volume: 0.7, custom: defaultCustom(), silent: false, theme: 'user' };
+    cached = { enabled: true, volume: 0.7, custom: defaultCustom(), silent: false, theme: 'user', themes: [] };
   }
   cacheAt = now;
   return cached;
-}
-
-/** 主题 id 合法性校验（老 settings / 脏数据一律回退出厂主题 'user'） */
-function isSoundTheme(v: unknown): v is SoundTheme {
-  return typeof v === 'string' && (SOUND_THEMES as string[]).includes(v);
 }
 
 export function invalidateSoundCache(): void {
   cached = null;
 }
 
-function pickBuiltin(type: SoundType, theme: SoundTheme = 'default'): string {
-  // V3：用户音效包 —— 5 类全覆盖；下方兜底仅为脏数据/未来扩展保留
-  if (theme === 'user') {
-    const u = USER_THEME[type];
-    if (Array.isArray(u)) return u[Math.floor(Math.random() * u.length)];
-    if (typeof u === 'string') return u;
-    const fallback = BUILTIN[type];
-    if (Array.isArray(fallback)) return fallback[Math.floor(Math.random() * fallback.length)];
-    return fallback;
-  }
-  // v2.3.111：主题音效文件（default 主题没有独立目录，直接用根下的经典音效）
-  if (theme !== 'default') return `sounds/themes/${theme}/${SOUND_FILE_NAMES[type]}`;
-  const files = BUILTIN[type];
-  if (Array.isArray(files)) return files[Math.floor(Math.random() * files.length)];
-  return files;
+/** 「轻吟」的播放地址（notification 为 a/b/c 随机池；缺失时回落内置根 wav） */
+function pickUser(type: SoundType): string {
+  const u = USER_THEME[type];
+  if (Array.isArray(u)) return u[Math.floor(Math.random() * u.length)];
+  if (typeof u === 'string') return u;
+  return BUILTIN[type];
+}
+
+/**
+ * 唯一真源：解析某个主题下某类音效的播放 URL（返回 '' 表示静默）。
+ * 优先级：legacy custom → 'user' 轻吟 → 自定义 cfg.files[type] →
+ *         cfg.base==='user' 继承轻吟 → ''（空主题静音）。
+ * 任何调用方都不得再自行拼 new Audio('')。
+ */
+export function resolveThemeSoundUrl(type: SoundType, theme: SoundThemeId, s: SoundSettings): string {
+  const legacy = s.custom?.[type];
+  if (legacy) return NY_SCHEME + legacy;
+  if (theme === 'user') return pickUser(type);
+  const cfg = s.themes.find((t) => t.id === theme);
+  if (!cfg) return '';
+  const file = cfg.files?.[type];
+  if (file) return NY_SCHEME + file;
+  if (cfg.base === 'user') return pickUser(type);
+  return '';
 }
 
 /**
  * 解析最终播放 URL：
- * 1) 角色自定义消息音效（characterSound）最高优先
- * 2) 设置中该类型的全局自定义音效
- * 3) 主题音效文件（v2.3.111；非 default 主题）
- * 4) 内置默认音效（兜底）
- *
- * @param opts.theme 主题覆盖（试听指定主题用）；缺省读设置里的当前主题
+ * 1) 角色自定义消息音效（characterSound）最高优先（不受主题改动影响）
+ * 2) 当前主题（或 opts.theme 试听覆盖）下该类音效的地址，'' 表示静默
  */
 export async function resolveSoundUrl(
   type: SoundType,
   characterSound?: string | null,
-  opts?: { theme?: SoundTheme }
+  opts?: { theme?: SoundThemeId }
 ): Promise<string> {
   const s = await getSettings();
   if (characterSound) return NY_SCHEME + characterSound;
-  const custom = s.custom?.[type];
-  if (custom) return NY_SCHEME + custom;
-  const theme = opts?.theme ?? s.theme;
-  return pickBuiltin(type, theme);
+  return resolveThemeSoundUrl(type, opts?.theme ?? s.theme, s);
 }
 
 /**
@@ -187,13 +208,14 @@ export async function resolveSoundUrl(
  */
 export async function playSound(
   type: SoundType,
-  opts?: { characterSound?: string | null; force?: boolean; theme?: SoundTheme }
+  opts?: { characterSound?: string | null; force?: boolean; theme?: SoundThemeId }
 ): Promise<void> {
   const s = await getSettings();
   if (!opts?.force && (!s.enabled || s.volume <= 0)) return;
   // 静默模式：仅暂停消息提示音；点击音、报错音等仍正常播放（force 试听不受静默影响）
   if (type === 'notification' && s.silent && !opts?.force) return;
   const url = await resolveSoundUrl(type, opts?.characterSound, { theme: opts?.theme });
+  if (!url) return; // 空主题静默：绝不 new Audio('')
   const audio = new Audio(url);
   audio.volume = s.volume;
   try {
@@ -225,15 +247,17 @@ export async function playNodeBannerSound(): Promise<void> {
 
 /**
  * 试听：忽略「音效总开关」，但尊重音量设置（设置页 / 角色页预览用）。
- * @param theme 试听指定主题的音效（v2.3.111 主题选择器用）；缺省 = 当前设置的主题
+ * @param theme 试听指定主题的音效；缺省 = 当前设置的主题
+ * @returns 是否解析出可播放地址（空主题静默时返回 false）
  */
 export async function previewSound(
   type: SoundType,
   characterSound?: string | null,
-  theme?: SoundTheme
-): Promise<void> {
+  theme?: SoundThemeId
+): Promise<boolean> {
   const s = await getSettings();
   const url = await resolveSoundUrl(type, characterSound, { theme });
+  if (!url) return false;
   const audio = new Audio(url);
   audio.volume = s.volume > 0 ? s.volume : 0.7;
   try {
@@ -241,30 +265,30 @@ export async function previewSound(
   } catch {
     // 试听失败静默
   }
+  return true;
 }
 
 /**
- * 直接试听某个**主题包**自带的音效（v2.3.111 主题选择器用）。
- *
- * 与 {@link previewSound} 的区别：**绕过**自定义音效与角色音效的解析，
- * 只播主题包文件本身 —— 用户要听的是「这套主题的声音」，而不是
- * 「应用了自定义文件之后的效果」。主题文件缺失时 play() 失败静默
- * （浏览器对 404 音频不抛异常，只是不出声）。
+ * 直接试听某个**主题**自带的音效（设置页主题选择器用）。
+ * 与 {@link previewSound} 的区别：**绕过**角色音效的解析，只播主题在该类上的配置；
+ * 返回 boolean 供 UI 在空主题（未导入任何文件且 base=null）时给出「静音」提示。
  */
 export async function previewThemeSound(
-  theme: SoundTheme,
+  theme: SoundThemeId,
   type: SoundType = 'messageSend'
-): Promise<void> {
+): Promise<boolean> {
   const s = await getSettings();
-  // 用户音效包未覆盖 messageSend，试听时改用 notification，确保能听到用户素材本身
   const previewType: SoundType = theme === 'user' ? 'notification' : type;
-  const audio = new Audio(pickBuiltin(previewType, theme));
+  const url = resolveThemeSoundUrl(previewType, theme, s);
+  if (!url) return false;
+  const audio = new Audio(url);
   audio.volume = s.volume > 0 ? s.volume : 0.7;
   try {
     await audio.play();
   } catch {
     // 试听失败静默
   }
+  return true;
 }
 
 /**

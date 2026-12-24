@@ -2149,6 +2149,8 @@ export const MiniChat: React.FC = () => {
 
   // 切换本对话世界书：写入 chatWorldBooks[key]
   const changeChatWorldBook = async (val: string) => {
+    // 小念世界书绑定锁定：底层兜底，拒绝任何异常调用覆盖其内置教学世界书
+    if (isTutor) return;
     setChatWorldBookId(val);
     if (!current) return;
     const settings = await api.getSettings();
