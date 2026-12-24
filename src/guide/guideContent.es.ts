@@ -948,7 +948,7 @@ export const guideContent: GuideContent = {
     {
       id: 'guide-v3034',
       title: 'v3.0.34 sonidos por defecto, corrección de búsqueda, adaptación de temas y compatibilidad de mascotas',
-      kw: ['Lingyin', '提示音', 'sonido por defecto', 'tema por defecto', 'Beta', 'cursor dinámico', 'búsquedas recientes', 'repliegue de candidatos', 'menú contextual', 'vidrio esmerilado', 'WCAG', 'sonido de error', 'GIF', 'APNG', 'SVG', 'idleClip', 'Qianfang'],
+      kw: ['Lingyin', 'sonido de aviso', 'sonido por defecto', 'tema por defecto', 'Beta', 'cursor dinámico', 'búsquedas recientes', 'repliegue de candidatos', 'menú contextual', 'vidrio esmerilado', 'WCAG', 'sonido de error', 'GIF', 'APNG', 'SVG', 'idleClip', 'Qianfang'],
       body: [
         {
           type: 'ul',
