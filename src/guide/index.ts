@@ -11,17 +11,17 @@ import { guideContent as zhGuideContent } from './guideContent.zh';
 
 type GuideContentModule = { guideContent: GuideContent };
 
+// zh 同步兜底，其余语言懒加载。
 const LOADERS: Partial<Record<Lang, () => Promise<GuideContentModule>>> = {
-  // Populated per language as guideContent.<lang>.ts files land:
-  // en: () => import('./guideContent.en'),
-  // ja: () => import('./guideContent.ja'),
-  // ko: () => import('./guideContent.ko'),
-  // 'zh-Hant': () => import('./guideContent.zh-Hant'),
-  // de: () => import('./guideContent.de'),
-  // es: () => import('./guideContent.es'),
-  // fr: () => import('./guideContent.fr'),
-  // pt: () => import('./guideContent.pt'),
-  // ru: () => import('./guideContent.ru'),
+  en: () => import('./guideContent.en'),
+  ja: () => import('./guideContent.ja'),
+  ko: () => import('./guideContent.ko'),
+  'zh-Hant': () => import('./guideContent.zh-Hant'),
+  de: () => import('./guideContent.de'),
+  es: () => import('./guideContent.es'),
+  fr: () => import('./guideContent.fr'),
+  pt: () => import('./guideContent.pt'),
+  ru: () => import('./guideContent.ru'),
 };
 
 /** Load the guide content for the given language (zh resolves synchronously). */
