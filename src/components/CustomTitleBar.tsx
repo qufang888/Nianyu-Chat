@@ -145,19 +145,10 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
   useEffect(() => {
     const title = titleRef.current;
     if (!title) return;
-    // v2.3.121：rAF 合帧拖动。高轮询鼠标快速拖动时 mousemove 事件率远超 60fps，原先每个事件
-    // 都发一次 IPC + 主进程一次原生 setPosition（透明+阴影+圆角分层窗，每次移动都触发 DWM
-    // 重合成）→ 「快速拖动高延迟/卡」。现每帧只发最后一次坐标（末位合并），与屏幕刷新对齐。
-    let rafId = 0;
-    let pendingX = 0;
-    let pendingY = 0;
-    let hasPending = false;
-    const flush = () => {
-      rafId = 0;
-      if (!hasPending) return;
-      hasPending = false;
-      api.windowDragTo!(pendingX, pendingY);
-    };
+    // v3.0.52：拖动时直接发送 windowDragTo，不再通过 rAF 合帧。
+    // rAF 合帧本意是减少过多 setPosition 导致的 DWM 重合成卡顿，但引入了 ~1 帧（16.67ms@60Hz）
+    // 的确定性输入延迟，表现为「鼠标已移到右边，窗口还在跟」。现代硬件上原生 setPosition 足够快，
+    // 主进程已有 miniSnapping / MINI_DRAG_SNAP_IDLE_MS 守护，无需渲染层再合帧。
     const onMouseMove = async (e: MouseEvent): Promise<void> => {
       if (!dragRef.current) return;
       // v3.0.36：按键已松开却丢了 mouseup（窗口外松手被系统吞 / 焦点被抢）→ 就地收尾；
@@ -194,21 +185,13 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
           restoringRef.current = false;
         }
       }
-      // v3.0.36：await 期间可能已收尾（mouseup / blur / buttons===0 兜底），
-      // 重新确认拖动仍有效再写 pending 坐标，避免收尾后又把旧坐标发出去。
       if (!dragRef.current) return;
-      // 既有 rAF 合帧链：每帧只发最后一次坐标，不新增轮询、不改光标。
-      pendingX = e.screenX - dragOffRef.current.x;
-      pendingY = e.screenY - dragOffRef.current.y;
-      hasPending = true;
-      if (!rafId) rafId = requestAnimationFrame(flush);
+      // 直接发送，1:1 跟手，零合帧延迟。
+      api.windowDragTo!(e.screenX - dragOffRef.current.x, e.screenY - dragOffRef.current.y);
     };
     const onMouseUp = () => {
       dragRef.current = false;
       maxDragRef.current = null;
-      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
-      // 松手前把最后位置补发，避免末尾一帧被合帧丢弃
-      if (hasPending) { hasPending = false; api.windowDragTo!(pendingX, pendingY); }
     };
     window.addEventListener('mousemove', onMouseMove);
     window.addEventListener('mouseup', onMouseUp);
@@ -220,7 +203,6 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
       window.removeEventListener('mouseup', onMouseUp);
       window.removeEventListener('blur', onMouseUp);
       window.removeEventListener('pointercancel', onMouseUp);
-      if (rafId) cancelAnimationFrame(rafId);
     };
   }, [isMini, isMax]);
 

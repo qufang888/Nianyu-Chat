@@ -107,6 +107,10 @@ export const ANIM_GROUPS: AnimGroupDef[] = [
       // 父级那条 `.advanced-body{transition:none !important}` 管不到它 —— 必须单独登记，
       // 否则自定义档关掉 panel 组时箭头旋转照样播放。
       '.advanced-caret',
+      // v3.0.51：不常用聊天文件夹展开/收缩线性动画（grid-template-rows 0fr↔1fr）。
+      // 始终挂载、仅视觉隐藏，与 .advanced-body 同理，必须登记否则自定义档关不掉。
+      '.inactive-folder-body',
+      '.inactive-folder-caret',
     ],
   },
   {

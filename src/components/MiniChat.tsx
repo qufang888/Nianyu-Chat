@@ -3045,16 +3045,22 @@ export const MiniChat: React.FC = () => {
               <span>{t('mini.menu')}</span>
               <span className="mini-drawer-close" onClick={() => setDrawerOpen(false)}>×</span>
             </div>
-            <div className="mini-drawer-item" onClick={() => { setDrawerOpen(false); setMomentsOpen(true); }}>
-              🌟 {t('nav.moments')}
-            </div>
-            <div className="mini-drawer-item" onClick={() => { setDrawerOpen(false); triggerEvent(); }}>
-              🎲 {t('chat.randomEvent')}
-            </div>
-            <div className="mini-drawer-item" onClick={() => { setDrawerOpen(false); toggleStory(); }}>
-              📖 {storyOn ? t('chat.storyOff') : t('chat.storyOn')}
-            </div>
-            {current?.chat_type === 'single' && (
+            {!isTutor && (
+              <div className="mini-drawer-item" onClick={() => { setDrawerOpen(false); setMomentsOpen(true); }}>
+                🌟 {t('nav.moments')}
+              </div>
+            )}
+            {!isTutor && (
+              <div className="mini-drawer-item" onClick={() => { setDrawerOpen(false); triggerEvent(); }}>
+                🎲 {t('chat.randomEvent')}
+              </div>
+            )}
+            {!isTutor && (
+              <div className="mini-drawer-item" onClick={() => { setDrawerOpen(false); toggleStory(); }}>
+                📖 {storyOn ? t('chat.storyOff') : t('chat.storyOn')}
+              </div>
+            )}
+            {!isTutor && current?.chat_type === 'single' && (
               <div
                 className="mini-drawer-item"
                 onClick={async () => {

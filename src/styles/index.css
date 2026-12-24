@@ -233,12 +233,17 @@ input[type='range']::-moz-range-thumb {
   user-select: none;
   -webkit-user-select: none;
 }
-.sidebar .nav-item:hover {
-  background: var(--color-hover);
+.sidebar .nav-item:hover:not(.active) {
+  background: color-mix(in srgb, var(--color-nav-active) 12%, transparent);
+}
+/* 冰川素白主题下未选中导航项 hover 更可见（原 12% 在 #edeff3 极浅底色上不足以察觉） */
+[data-theme='frost'] .sidebar .nav-item:hover:not(.active) {
+  background: color-mix(in srgb, var(--color-nav-active) 18%, transparent);
 }
 .sidebar .nav-item.active {
   color: var(--color-nav-active);
   background: var(--color-hover);
+  transition: background var(--transition), color var(--transition);
 }
 [data-theme='frost'] .sidebar .nav-item.active {
   color: #ffffff;
@@ -3120,6 +3125,11 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   color: var(--color-text);
   overflow: hidden;
   border-radius: var(--radius-sm);
+  /* v3.0.52：Windows 下 Electron 透明无边框窗口的 OS 级窗口区域始终为方形，
+     roundedCorners: true 仅对 macOS 生效。CSS clip-path 将渲染裁剪到圆角矩形，
+     透明窗口在裁剪外区域显示桌面，消除「方外圆内」的直角伪影。 */
+  -webkit-clip-path: inset(0 round var(--radius-sm));
+  clip-path: inset(0 round var(--radius-sm));
   /* v2.3.109 需求 2a：同 .app-root，为 aura 背景流动的 ::before 叠层提供定位上下文 */
   position: relative;
   /* 毛玻璃主题下小窗也需背景模糊，防止多层文字重叠 */
@@ -4561,7 +4571,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   border: 1px solid var(--color-border, rgba(128, 128, 128, 0.25));
   border-radius: 10px;
   outline: none;
-  transition: border-color var(--transition), box-shadow var(--transition);
+  transition: border-color var(--transition), box-shadow var(--transition), background var(--transition);
 }
 .settings-search-input:focus {
   border-color: var(--color-primary, #3a8fd0);
@@ -4877,6 +4887,23 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   transition: transform calc(0.28s * var(--anim-speed)) linear;
 }
 .advanced-section[data-open='true'] .advanced-caret {
+  transform: rotate(90deg);
+}
+
+/* 不常用聊天文件夹展开/收缩线性动画（始终挂载，仅视觉隐藏，供设置搜索索引扫描） */
+.inactive-folder-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows calc(0.28s * var(--anim-speed)) linear;
+}
+.inactive-folder-head.open .inactive-folder-body {
+  grid-template-rows: 1fr;
+}
+.inactive-folder-caret {
+  display: inline-block;
+  transition: transform calc(0.28s * var(--anim-speed)) linear;
+}
+.inactive-folder-head.open .inactive-folder-caret {
   transform: rotate(90deg);
 }
 

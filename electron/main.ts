@@ -921,7 +921,10 @@ function createMiniWindow(): void {
     transparent: true, // 启用窗口透明（与主窗一致，否则全透明背景会渲染成纯黑窗）
     backgroundColor: '#00000000',
     roundedCorners: true,
-    hasShadow: true,
+    // v3.0.52：Windows 下 transparent 无边框窗口的 OS 级阴影随窗口区域（方形）走，
+    // 与 CSS clip-path 裁剪出的圆角内容不匹配，形成「方阴影套圆内容」伪影。
+    // macOS 上 roundedCorners 生效且阴影贴合圆角，保留；Windows 上关闭。
+    hasShadow: process.platform !== 'win32',
     alwaysOnTop: s.miniWindow?.alwaysOnTop !== false,
     skipTaskbar: true,
     show: false,

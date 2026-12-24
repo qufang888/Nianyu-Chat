@@ -465,7 +465,9 @@ export const ChatList: React.FC<{
               <span className="inactive-folder-name">{t('chats.inactiveFolder')}</span>
               <span className="inactive-folder-count">{inactiveChats.length}</span>
             </div>
-            {folderOpen && inactiveChats.map((it) => renderChatItem(it, true))}
+            <div className={`inactive-folder-body${folderOpen ? ' open' : ''}`}>
+              {inactiveChats.map((it) => renderChatItem(it, true))}
+            </div>
           </>
         )}
       </div>
