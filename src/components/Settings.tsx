@@ -55,6 +55,7 @@ import { DEFAULT_MEMORY_SUMMARIZE_PROMPT, DEFAULT_MEMORY_INJECT_PROMPT } from '.
 import { Hint } from './Hint';
 import CursorSettings from './CursorSettings';
 import { useRetract } from '../hooks/useRetract';
+import CustomSelect from './CustomSelect';
 import {
   ANIM_GROUPS,
   ANIM_MODES,
@@ -300,7 +301,7 @@ const SETTING_SEARCH_INDEX: SettingSearchItem[] = [
   { id: 'sec-sceneimage', key: 'settings.sceneImage', kw: ['场景图', 'scene', '配图'] },
   // v2.3.107 需求 5：原 `sec-mediastub`（「语音与生图服务」跳转卡）已被删除，
   // 对应的静态搜索条目一并移除（否则会变成指向不存在 DOM 的死条目）。
-  { id: 'sec-websearch', key: 'settings.webSearch', kw: ['联网', '搜索', 'web', 'search', '联网搜索'] },
+  { id: 'sec-websearch', key: 'settings.webSearch', kw: ['联网', '搜索', 'web', 'search', '联网搜索', '搜索历史', 'search history'] },
   { id: 'sec-plugins', key: 'settings.plugins', kw: ['插件', 'plugin', '扩展'] },
   { id: 'sec-goutou', key: 'goutou.title', kw: ['狗头军师', 'goutou', '知识库', '档案', '工作流', '专属插件', '插件能力'] },
   { id: 'sec-chat-time', key: 'settings.chatTimeGroup', kw: ['时间显示', '时间分组', '聊天时间', '时间戳', '阈值', '分钟', 'time group', 'chat time'] },
@@ -2104,7 +2105,7 @@ export const Settings: React.FC<{
                   {(historyDetail ? searchHistory : searchHistory.slice(0, 5)).map((term) => (
                     <div
                       key={term}
-                      className={`search-suggest-item${historyDetail ? ' history-detail-row' : ''}`}
+                      className={`search-suggest-item history-detail-row`}
                       onMouseDown={(e) => {
                         // 只阻止输入失焦与面板外关闭；填词放到 onClick，
                         // 避免按下 × 时（或误命中行时）把词填进搜索框。
@@ -2140,7 +2141,7 @@ export const Settings: React.FC<{
                     </div>
                   ))}
                   {/* 未满 5 条也允许进入详情态逐条删除（不必凑满 5 条才能删） */}
-                  {searchHistory.length > 0 && (
+                  {searchHistory.length > 5 && (
                     <button
                       type="button"
                       className="search-suggest-more"
@@ -2670,30 +2671,29 @@ export const Settings: React.FC<{
                       <span>{t(g.labelKey)}</span>
                     </label>
                     {/* 分组独立速度：跟随全局 / 预设档 / 自定义秒数（分组关掉时无意义，禁用） */}
-                    <select
+                    <CustomSelect
                       value={selValue}
                       disabled={groupOff}
                       title={t('animCtl.groupSpeedTitle')}
                       aria-label={`${t(g.labelKey)} - ${t('animCtl.groupSpeedTitle')}`}
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        if (v === 'follow') setGroupSpeed(g.id, { reset: true });
-                        else if (v === 'custom')
+                      onChange={(value) => {
+                        if (value === 'follow') setGroupSpeed(g.id, { reset: true });
+                        else if (value === 'custom')
                           setGroupSpeed(g.id, {
                             customSecs: clampAnimSpeedSeconds(draft?.animGroupSpeedSecs?.[g.id]),
                           });
-                        else setGroupSpeed(g.id, { preset: Number(v.slice(7)) });
+                        else setGroupSpeed(g.id, { preset: Number(value.slice(7)) });
                       }}
                       style={{ fontSize: 12, maxWidth: 150 }}
-                    >
-                      <option value="follow">{t('animCtl.groupSpeedFollow')}</option>
-                      {ANIM_SPEED_PRESETS.map((s) => (
-                        <option key={s} value={`preset:${s}`}>
-                          {t('animCtl.speedPreset', { v: `${s}×` })}
-                        </option>
-                      ))}
-                      <option value="custom">{t('animCtl.groupSpeedCustom')}</option>
-                    </select>
+                      options={[
+                        { value: 'follow', label: t('animCtl.groupSpeedFollow') },
+                        ...ANIM_SPEED_PRESETS.map((s) => ({
+                          value: `preset:${s}`,
+                          label: t('animCtl.speedPreset', { v: `${s}×` }),
+                        })),
+                        { value: 'custom', label: t('animCtl.groupSpeedCustom') },
+                      ]}
+                    />
                     {gs.kind === 'custom' && (
                       <input
                         type="number"
@@ -3668,18 +3668,19 @@ export const Settings: React.FC<{
             <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
               {t('settings.sceneImageJudge')}
             </div>
-            <select
+            <CustomSelect
               value={draft.sceneImageJudge ?? 'llm'}
-              onChange={(e) => {
-                const v = e.target.value as 'llm' | 'heuristic';
+              onChange={(value) => {
+                const v = value as 'llm' | 'heuristic';
                 patch({ sceneImageJudge: v });
                 api.saveSettings({ sceneImageJudge: v });
               }}
               style={{ padding: '6px 8px', borderRadius: 8, width: 260 }}
-            >
-              <option value="llm">{t('settings.sceneImageJudgeLLM')}</option>
-              <option value="heuristic">{t('settings.sceneImageJudgeHeuristic')}</option>
-            </select>
+              options={[
+                { value: 'llm', label: t('settings.sceneImageJudgeLLM') },
+                { value: 'heuristic', label: t('settings.sceneImageJudgeHeuristic') },
+              ]}
+            />
           </div>
           <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', marginTop: 4 }}>
             <input
@@ -3769,13 +3770,12 @@ export const Settings: React.FC<{
             return (
               <div key={b.key} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '4px 0' }}>
                 <span style={{ fontSize: 13, minWidth: 160 }}>{b.label}</span>
-                <select
+                <CustomSelect
                   value={sel.mode === 'custom' ? `custom:${sel.modelId || ''}` : sel.mode}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    const next = v.startsWith('custom:')
-                      ? { mode: 'custom' as const, modelId: v.slice(7) }
-                      : { mode: v as 'systemDefault' };
+                  onChange={(value) => {
+                    const next = value.startsWith('custom:')
+                      ? { mode: 'custom' as const, modelId: value.slice(7) }
+                      : { mode: value as 'systemDefault' };
                     const updated = {
                       sceneImage: { mode: 'systemDefault' as const },
                       moment: { mode: 'systemDefault' as const },
@@ -3786,12 +3786,14 @@ export const Settings: React.FC<{
                     patch({ activeBehaviorModels: updated });
                     api.saveSettings({ activeBehaviorModels: updated });
                   }}
-                >
-                  <option value="systemDefault">{t('settings.abModelSystemDefault')}</option>
-                  {(draft.models || []).filter((m) => m.enabled).map((m) => (
-                    <option key={m.id} value={`custom:${m.id}`}>{m.name}（{m.model}）</option>
-                  ))}
-                </select>
+                  options={[
+                    { value: 'systemDefault', label: t('settings.abModelSystemDefault') },
+                    ...(draft.models || []).filter((m) => m.enabled).map((m) => ({
+                      value: `custom:${m.id}`,
+                      label: `${m.name}（${m.model}）`,
+                    })),
+                  ]}
+                />
               </div>
             );
           })}
@@ -3805,18 +3807,21 @@ export const Settings: React.FC<{
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, maxWidth: 560, fontSize: 12 }}>
           <span>{t('settings.chatTimeGroupThreshold')}</span>
-          <select
+          <CustomSelect
             value={String(draft?.chatTimeGroupMinutes ?? 5)}
-            onChange={(e) => {
-              const v = Number(e.target.value);
+            onChange={(value) => {
+              const v = Number(value);
               patch({ chatTimeGroupMinutes: v });
               api.saveSettings({ chatTimeGroupMinutes: v });
             }}
-          >
-            {[1, 5, 10, 30, 60].map((n) => (
-              <option key={n} value={String(n)}>{t('settings.chatTimeGroupOption', { n })}</option>
-            ))}
-          </select>
+            options={[
+              { value: '1', label: t('settings.chatTimeGroupOption', { n: 1 }) },
+              { value: '5', label: t('settings.chatTimeGroupOption', { n: 5 }) },
+              { value: '10', label: t('settings.chatTimeGroupOption', { n: 10 }) },
+              { value: '30', label: t('settings.chatTimeGroupOption', { n: 30 }) },
+              { value: '60', label: t('settings.chatTimeGroupOption', { n: 60 }) },
+            ]}
+          />
         </div>
 
         </div>{/* end cat-proactive */}
@@ -4237,16 +4242,17 @@ export const Settings: React.FC<{
 
         {/* 深度思考等级：全局档位，实际仅对「模型管理」中标记为支持推理的模型生效 */}
         <div style={{ fontSize: 13, fontWeight: 600, marginTop: 4 }}>{t('settings.deepThink')}<Hint text={t('settings.deepThinkDesc')} /></div>
-        <select
+        <CustomSelect
           value={draft.deepThinkLevel || 'off'}
-          onChange={(e) => patch({ deepThinkLevel: e.target.value as DeepThinkLevel })}
+          onChange={(value) => patch({ deepThinkLevel: value as DeepThinkLevel })}
           style={{ padding: '6px 8px', borderRadius: 8, width: 260, marginTop: 6 }}
-        >
-          <option value="off">{t('settings.deepThinkOff')}</option>
-          <option value="low">{t('settings.deepThinkLow')}</option>
-          <option value="medium">{t('settings.deepThinkMedium')}</option>
-          <option value="high">{t('settings.deepThinkHigh')}</option>
-        </select>
+          options={[
+            { value: 'off', label: t('settings.deepThinkOff') },
+            { value: 'low', label: t('settings.deepThinkLow') },
+            { value: 'medium', label: t('settings.deepThinkMedium') },
+            { value: 'high', label: t('settings.deepThinkHigh') },
+          ]}
+        />
 
         {/* 识图模型（v2.3.51）：聊天中带图消息路由到该模型识别与回复；未设置时图片走原模型 */}
         <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
@@ -5127,22 +5133,23 @@ export const Settings: React.FC<{
             <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
               {t('settings.searchProvider')}
             </div>
-            <select
+            <CustomSelect
               value={draft.searchProvider ?? 'auto'}
-              onChange={(e) => {
-                const v = e.target.value as AppSettings['searchProvider'];
+              onChange={(value) => {
+                const v = value as AppSettings['searchProvider'];
                 patch({ searchProvider: v });
                 api.saveSettings({ searchProvider: v });
               }}
               style={{ padding: '6px 8px', borderRadius: 8, width: 320 }}
-            >
-              <option value="auto">{t('settings.searchProviderAuto')}</option>
-              <option value="bing">{t('settings.searchProviderBing')}</option>
-              <option value="baidu">{t('settings.searchProviderBaidu')}</option>
-              <option value="duckduckgo">{t('settings.searchProviderDuckduckgo')}</option>
-              <option value="tavily">{t('settings.searchProviderTavily')}</option>
-              <option value="serpapi">{t('settings.searchProviderSerpapi')}</option>
-            </select>
+              options={[
+                { value: 'auto', label: t('settings.searchProviderAuto') },
+                { value: 'bing', label: t('settings.searchProviderBing') },
+                { value: 'baidu', label: t('settings.searchProviderBaidu') },
+                { value: 'duckduckgo', label: t('settings.searchProviderDuckduckgo') },
+                { value: 'tavily', label: t('settings.searchProviderTavily') },
+                { value: 'serpapi', label: t('settings.searchProviderSerpapi') },
+              ]}
+            />
           </div>
           <div>
             <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
@@ -5302,18 +5309,21 @@ export const Settings: React.FC<{
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, maxWidth: 560, fontSize: 12 }}>
           <span>{t('settings.chatTimeGroupThreshold')}</span>
-          <select
+          <CustomSelect
             value={String(draft?.chatTimeGroupMinutes ?? 5)}
-            onChange={(e) => {
-              const v = Number(e.target.value);
+            onChange={(value) => {
+              const v = Number(value);
               patch({ chatTimeGroupMinutes: v });
               api.saveSettings({ chatTimeGroupMinutes: v });
             }}
-          >
-            {[1, 5, 10, 30, 60].map((n) => (
-              <option key={n} value={String(n)}>{t('settings.chatTimeGroupOption', { n })}</option>
-            ))}
-          </select>
+            options={[
+              { value: '1', label: t('settings.chatTimeGroupOption', { n: 1 }) },
+              { value: '5', label: t('settings.chatTimeGroupOption', { n: 5 }) },
+              { value: '10', label: t('settings.chatTimeGroupOption', { n: 10 }) },
+              { value: '30', label: t('settings.chatTimeGroupOption', { n: 30 }) },
+              { value: '60', label: t('settings.chatTimeGroupOption', { n: 60 }) },
+            ]}
+          />
         </div>
 
         {/* ===== 狗头军师完整插件（v3.0.30）===== */}
@@ -5380,16 +5390,17 @@ export const Settings: React.FC<{
             <button className="btn-primary" style={{ padding: '5px 12px', fontSize: 12 }} onClick={() => void importSkillFile()}>
               {t('skill.import')}
             </button>
-            <select
+            <CustomSelect
               value={skillScopeFilter}
-              onChange={(e) => setSkillScopeFilter(e.target.value as 'all' | SkillScope)}
+              onChange={(value) => setSkillScopeFilter(value as 'all' | SkillScope)}
               style={{ fontSize: 12, padding: '4px 6px' }}
-            >
-              <option value="all">{t('skill.filterAll')}</option>
-              <option value="global">{t('skill.scopeGlobal')}</option>
-              <option value="role">{t('skill.scopeRole')}</option>
-              <option value="chat">{t('skill.scopeChat')}</option>
-            </select>
+              options={[
+                { value: 'all', label: t('skill.filterAll') },
+                { value: 'global', label: t('skill.scopeGlobal') },
+                { value: 'role', label: t('skill.scopeRole') },
+                { value: 'chat', label: t('skill.scopeChat') },
+              ]}
+            />
             <span data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
               {t('skill.count', { n: skills.length })}
             </span>
@@ -6228,19 +6239,18 @@ export const Settings: React.FC<{
                 {t('settings.debugEnd')}
               </button>
             )}
-            <select
+            <CustomSelect
               value={debugChat}
-              onChange={(e) => setDebugChat(e.target.value)}
+              onChange={(value) => setDebugChat(value)}
               style={{ padding: '4px 8px', borderRadius: 8, fontSize: 12, maxWidth: 240 }}
-            >
-              <option value="">{t('settings.debugPickChat')}</option>
-              {chatList.map((c) => (
-                <option key={`${c.chat_type}:${c.chat_id}`} value={`${c.chat_type}:${c.chat_id}`}>
-                  {c.chat_type === 'group' ? '👥 ' : '👤 '}
-                  {c.name}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: '', label: t('settings.debugPickChat') },
+                ...chatList.map((c) => ({
+                  value: `${c.chat_type}:${c.chat_id}`,
+                  label: `${c.chat_type === 'group' ? '👥 ' : '👤 '}${c.name}`,
+                })),
+              ]}
+            />
           <Hint text={t('settings.debugHint')} /></div>
           <div
             style={{

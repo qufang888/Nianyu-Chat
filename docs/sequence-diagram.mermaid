@@ -1,35 +1,98 @@
-%% 场景 A：搜索历史单条删除（普通态 / 详情态）—— 对应 R4、R5
+%% 搜索历史面板、自定义下拉、动画三档开关——三个关键场景的程序调用流程
+%% 源自 ARCH-anim-panel-3050-release.md 第 4 节
+
+%% 场景 1：搜索历史面板打开/关闭流转（R1/R2）
 sequenceDiagram
-    participant User
-    participant Settings as Settings.tsx (历史列表行)
-    participant SH as SearchHistory (push/remove/clear)
-    participant LS as localStorage
-    participant UI as 面板渲染 (settings-search-history)
+    participant User as 用户
+    participant Settings as Settings.tsx
+    participant Hook as useRetract
+    participant CSS as index.css 关键帧
+    participant AnimCtrl as animControl.ts
 
-    User->>Settings: 点击 × (history-remove-btn，普通态或详情态)
-    Settings->>Settings: e.preventDefault(); e.stopPropagation()
-    note right of Settings: 阻止冒泡，父行 onClick（填词）不被触发；搜索框 value 不变
-    Settings->>SH: removeHistory(term)
-    SH->>LS: 写入更新后的数组
-    LS-->>SH: OK
-    SH-->>Settings: 返回新数组
-    Settings->>Settings: setSearchHistory(newArray)
-    Settings->>UI: 重新渲染列表，该条移除
-    UI-->>User: 历史记录已删除，搜索框未填词
+    User->>Settings: 聚焦搜索框（空查询）
+    Settings->>Settings: setShowSuggest(true), setHistoryDetail(false)
+    Settings->>Hook: useRetract(shownRect, 160, 'search')
+    Hook->>AnimCtrl: readAnimSpeed(document) / isGroupEnabled('search')
+    AnimCtrl-->>Hook: 返回速度倍率 / 分组开关状态
+    Hook-->>Settings: 返回 { shown, leaving }
+    Settings->>CSS: 渲染 .settings-search-history (popupLinearIn)
+    CSS-->>Settings: 0.16s 线性弹入
 
-%% 场景 B：切回已贴底聊天，「回到底部」按钮不闪现 —— 对应 R3
+    alt 历史记录 > 5 条
+        User->>Settings: 点击「详情/收起」
+        Settings->>Settings: setHistoryDetail(true)
+        Settings->>CSS: 渲染 history-detail-row flex 布局 (所有条目)
+        CSS-->>Settings: history-term flex:1 + ellipsis, × 在最右端
+    else 历史记录 ≤5 条
+        User->>Settings: 查看普通态（最近 5 条）
+        Settings->>CSS: 渲染 history-detail-row flex 布局（普通态也应用）
+        CSS-->>Settings: history-term flex:1 + ellipsis, × 在最右端
+        Settings->>Settings: 不渲染「详情/收起」按钮（条件 >5 不满足）
+    end
+
+    User->>Settings: 点击 × 删除按钮
+    Settings->>Settings: e.stopPropagation(), removeHistory(term)
+    Settings->>Settings: 重新渲染剩余条目
+
+    User->>Settings: 搜索框失焦 / 输入内容
+    Settings->>Settings: setShowSuggest(false), setHistoryDetail(false)
+    Hook->>Hook: 缩入动画 (popupLinearOut, 0.15s)
+    Hook-->>Settings: shown = null, 卸载 DOM
+    CSS-->>Settings: 面板收回
+
+%% 场景 2：自定义下拉选择组件打开/选择/关闭流转（R4/R5）
 sequenceDiagram
-    participant User
-    participant CW as ChatWindow.tsx
-    participant Ref as scrollBtnGateRef / initialScrollPhaseRef
-    participant DOM as 滚动容器 (scrollRef)
-    participant UI as scroll-to-bottom 按钮
+    participant User as 用户
+    participant CustomSelect as CustomSelect.tsx
+    participant SelectMenu as SelectMenu.tsx
+    participant Hook as useRetract
+    participant CSS as index.css 关键帧
+    participant AnimCtrl as animControl.ts
 
-    User->>CW: 切回已贴底聊天 A (key={type:id} 卸载重挂载)
-    CW->>Ref: useLayoutEffect: scrollBtnGateRef=true, showScrollBtn=false
-    CW->>DOM: scrollTop = scrollHeight (贴底)
-    CW->>CW: rAF x2 确认稳定贴底
-    CW->>Ref: scrollBtnGateRef=false
-    CW->>UI: showScrollBtn = !isNearBottom(el) => false (已贴底)
-    UI-->>User: 按钮保持隐藏，无闪现，按钮组正常弹出
-    note over User,UI: 若用户主动上滑：onScroll 闸门已解除，setShowScrollBtn(true)，按钮正常弹出
+    User->>CustomSelect: 点击下拉触发按钮
+    CustomSelect->>SelectMenu: openMenu()
+    SelectMenu->>SelectMenu: reposition() 计算面板位置
+    SelectMenu->>Hook: useRetract(open ? rect : null, durationMs, groupId)
+    Hook->>AnimCtrl: readAnimSpeed() / isGroupEnabled(groupId)
+    AnimCtrl-->>Hook: 返回倍率 / 分组开关
+    Hook-->>SelectMenu: 返回 { shown, leaving }
+    SelectMenu->>CSS: 渲染 .select-menu-panel (popupLinearIn)
+    CSS-->>SelectMenu: 0.16s 线性弹入
+
+    User->>SelectMenu: 点击选项 / 回车选择
+    SelectMenu->>CustomSelect: onChange(value)
+    SelectMenu->>SelectMenu: setOpen(false)
+    Hook->>Hook: 缩入动画 (popupLinearOut)
+    Hook-->>SelectMenu: shown = null 后卸载面板 DOM
+    CSS-->>SelectMenu: 0.15s 线性收回
+
+    CustomSelect->>Settings: patch({ ... }), api.saveSettings(...)
+
+%% 场景 3：动画三档开关切换流转（R6/R11）
+sequenceDiagram
+    participant User as 用户
+    participant Settings as Settings.tsx
+    participant ThemeCtx as ThemeContext.tsx
+    participant AnimCtrl as animControl.ts
+    participant DOM as document.documentElement
+
+    User->>Settings: 切换动画档位（all-on / all-off / custom）
+    Settings->>ThemeCtx: 更新 settings.animMode / animGroups
+    ThemeCtx->>AnimCtrl: applyAnimControl(document, settings, 'main')
+
+    alt all-on
+        AnimCtrl->>DOM: 移除 .anim-off 类，移除 data-anim-off
+        AnimCtrl->>DOM: 移除 data-anim-pergroup
+    else all-off
+        AnimCtrl->>DOM: 挂 .anim-off 类（全局 kill）
+        AnimCtrl->>DOM: 移除 data-anim-off
+    else custom
+        AnimCtrl->>DOM: 不挂 .anim-off
+        AnimCtrl->>DOM: 写入 data-anim-off="被关分组 id 列表"
+        AnimCtrl->>DOM: 挂 data-anim-pergroup="1"
+    end
+
+    AnimCtrl->>DOM: 写入 --anim-speed 及 --anim-speed-<groupId> 变量
+    AnimCtrl->>AnimCtrl: ensureGateStyle（注入分组门禁 <style>）
+    DOM-->>CSS: 相应分组的 animation/transition 被杀或保留
+    CSS-->>User: 新下拉/搜索面板动画随开关开启/关闭

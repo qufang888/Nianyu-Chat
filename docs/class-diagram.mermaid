@@ -1,76 +1,115 @@
+%% 核心数据结构与接口类图
+%% 源自 ARCH-anim-panel-3050-release.md 第 3 节
+
 classDiagram
-    class AppSettings {
-        +animMode: 'all-on' | 'all-off' | 'custom'
-        +animGroups: Record<string, boolean>
-        +animSpeed: number
-        +animSpeedPreset: string
-        +animSpeedSeconds: number
-        +animGroupSpeedPresets: Record<string, number>
-        +animGroupSpeedSecs: Record<string, number>
-        +animGroupSpeedCustom: Record<string, boolean>
-        +enableAnimations: boolean
-        +animControlMode: string
-    }
-    class AnimGroupDef {
+    %% 数据模型
+    class SelectOption {
         <<interface>>
-        +id: string
-        +labelKey: string
-        +selectors: string[]
-        +docSelectors?: Partial<Record<'main'|'floating'|'notify'|'character', string[]>>
-    }
-    class AnimControl {
-        +ANIM_GROUPS: AnimGroupDef[]
-        +ANIM_GROUP_IDS: string[]
-        +DEFAULT_ANIM_GROUPS: Record<string, boolean>
-        +getAnimMode(settings): AnimMode
-        +isGroupEnabled(settings, groupId): boolean
-        +applyAnimControl(doc, settings, kind): void
-        +getGroupAnimSpeed(settings, groupId): number
-        +readAnimSpeed(doc): number
-    }
-    class RetractState~T~ {
-        +shown: T | null
-        +leaving: boolean
-    }
-    class useRetract {
-        +<<hook>> useRetract~T~(value, durationMs = RETRACT_MS, groupId = 'ctxmenu'): RetractState~T~
-    }
-    class SearchHistory {
-        +searchHistory: string[]
-        +searchQ: string
-        +historyDetail: boolean
-        +showSuggest: boolean
-        +pushHistory(term: string): string[]
-        +removeHistory(term: string): string[]
-        +clearHistory(): string[]
-        +loadHistory(): string[]
-    }
-    class ChatWindow {
-        +showScrollBtn: boolean
-        +scrollBtnGate: boolean
-        +scrollBtnGateRef: boolean
-        +initialScrollPhaseRef: boolean
-        +scrollToBottom(): void
-    }
-    class Settings {
-        +historyPanel: RetractState
-        +searchHistory: string[]
-        +searchQ: string
-        +historyDetail: boolean
-        +setSearchQ(q: string): void
-    }
-    class MiniChat {
-        +drawer: RetractState
-        +searchPanel: RetractState
-        +showScrollBtn: boolean
+        +string value
+        +React.ReactNode label
+        +boolean disabled
+        +React.ReactNode tooltip
     }
 
-    AnimControl --> AppSettings : reads settings
-    AnimControl --> AnimGroupDef : owns 16 groups
-    useRetract --> RetractState : returns state
-    useRetract --> AnimControl : reads --anim-speed via readAnimSpeed
-    SearchHistory --> RetractState : historyPanel uses useRetract
-    Settings --> SearchHistory : manages history CRUD
-    ChatWindow --> AnimControl : .scroll-to-bottom in 'panel' group
-    MiniChat --> useRetract : drawer / searchPanel
-    MiniChat --> ChatWindow : 同步闸门/按钮逻辑
+    class SelectMenuProps {
+        <<interface>>
+        +string value
+        +function onChange(value: string)
+        +SelectOption[] options
+        +boolean disabled
+        +string className
+        +CSSProperties style
+        +string title
+        +string placeholder
+    }
+
+    class RetractState {
+        <<interface>>
+        +T|null shown
+        +boolean leaving
+    }
+
+    class AnimGroupDef {
+        <<interface>>
+        +string id
+        +string labelKey
+        +string[] selectors
+        +Partial<Record<AnimDocKind, string[]>> docSelectors
+    }
+
+    class AppSettings {
+        <<interface>>
+        +boolean enableAnimations
+        +'all-on'|'all-off'|'custom' animMode
+        +Record<string, boolean> animGroups
+        +number animSpeed
+        +string animSpeedPreset
+        +number animSpeedSeconds
+        +Record<string, boolean> animGroupSpeedCustom
+        +Record<string, number> animGroupSpeedSecs
+        +Record<string, number> animGroupSpeedPresets
+        +string searchProvider
+        +string searchApiKey
+        +string deepThinkLevel
+        +number chatTimeGroupMinutes
+    }
+
+    class SettingsSearchItem {
+        <<interface>>
+        +string id
+        +string key
+        +string sub
+        +string kw
+    }
+
+    %% 服务/组件类
+    class SelectMenu {
+        <<React Component>>
+        +useRetract()
+        +reposition()
+        +openMenu()
+        +close()
+        +choose()
+    }
+
+    class CustomSelect {
+        <<React Component>>
+        +SelectMenu wrapper
+    }
+
+    class useRetract {
+        <<Hook>>
+        +RetractState<T>(value, durationMs, groupId)
+        +scaledRetractMs()
+        +isRetractSuppressed()
+    }
+
+    class animControl {
+        <<Utility Module>>
+        +ANIM_GROUPS: AnimGroupDef[]
+        +isGroupEnabled(settings, groupId)
+        +applyAnimControl(doc, settings, kind)
+        +getAnimMode(settings)
+        +getGroupAnimSpeed(settings, groupId)
+    }
+
+    class Settings {
+        <<React Component>>
+        +searchHistory: string[]
+        +historyDetail: boolean
+        +SETTING_SEARCH_INDEX: SettingsSearchItem[]
+    }
+
+    %% 关系
+    SelectMenu ..|> SelectOption : uses
+    SelectMenu ..|> SelectMenuProps : props
+    SelectMenu ..|> useRetract : calls
+    CustomSelect ..|> SelectMenu : wraps
+    CustomSelect ..|> SelectMenuProps : props
+    useRetract ..|> RetractState : returns
+    useRetract ..|> animControl : reads isGroupEnabled / readAnimSpeed
+    animControl ..|> AnimGroupDef : manages
+    Settings ..|> SelectMenu : uses (replaces native select)
+    Settings ..|> CustomSelect : uses
+    Settings ..|> SettingsSearchItem : manages
+    Settings ..|> AppSettings : reads/writes
