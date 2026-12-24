@@ -3749,6 +3749,9 @@ export const ChatWindow: React.FC<{
 
   const changeChatWorldBook = async (val: string) => {
 
+    // 小念世界书绑定锁定：底层兜底，拒绝任何异常调用覆盖其内置教学世界书
+    if (isTutor) return;
+
     setChatWorldBookId(val);
 
     const settings = await api.getSettings();
@@ -5671,31 +5674,37 @@ export const ChatWindow: React.FC<{
 
                 )}
 
-                <div style={{ padding: '4px 0' }}>
+                {/* 小念世界书绑定锁定：「其他操作」中也不提供更换世界书入口（v3.0.43 热修复） */}
 
-                  <SelectMenu
+                {!isTutor && (
 
-                    value={chatWorldBookId}
+                  <div style={{ padding: '4px 0' }}>
 
-                    onChange={(v) => { changeChatWorldBook(v); setMoreOpen(false); }}
+                    <SelectMenu
 
-                    title={t('worldbook.select')}
+                      value={chatWorldBookId}
 
-                    style={{ width: '100%', fontSize: 13 }}
+                      onChange={(v) => { changeChatWorldBook(v); setMoreOpen(false); }}
 
-                    options={[
+                      title={t('worldbook.select')}
 
-                      { value: '', label: `📖 ${t('worldbook.inherit')}` },
+                      style={{ width: '100%', fontSize: 13 }}
 
-                      { value: 'none', label: t('worldbook.none') },
+                      options={[
 
-                      ...worldBooks.map((w) => ({ value: w.id, label: w.name })),
+                        { value: '', label: `📖 ${t('worldbook.inherit')}` },
 
-                    ]}
+                        { value: 'none', label: t('worldbook.none') },
 
-                  />
+                        ...worldBooks.map((w) => ({ value: w.id, label: w.name })),
 
-                </div>
+                      ]}
+
+                    />
+
+                  </div>
+
+                )}
 
                 {/* 长记忆：per-chat 独立开关 + 手动让 AI 总结记忆（T03：小念会话隐藏） */}
 
