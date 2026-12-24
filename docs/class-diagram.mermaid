@@ -1,0 +1,76 @@
+classDiagram
+    class AppSettings {
+        +animMode: 'all-on' | 'all-off' | 'custom'
+        +animGroups: Record<string, boolean>
+        +animSpeed: number
+        +animSpeedPreset: string
+        +animSpeedSeconds: number
+        +animGroupSpeedPresets: Record<string, number>
+        +animGroupSpeedSecs: Record<string, number>
+        +animGroupSpeedCustom: Record<string, boolean>
+        +enableAnimations: boolean
+        +animControlMode: string
+    }
+    class AnimGroupDef {
+        <<interface>>
+        +id: string
+        +labelKey: string
+        +selectors: string[]
+        +docSelectors?: Partial<Record<'main'|'floating'|'notify'|'character', string[]>>
+    }
+    class AnimControl {
+        +ANIM_GROUPS: AnimGroupDef[]
+        +ANIM_GROUP_IDS: string[]
+        +DEFAULT_ANIM_GROUPS: Record<string, boolean>
+        +getAnimMode(settings): AnimMode
+        +isGroupEnabled(settings, groupId): boolean
+        +applyAnimControl(doc, settings, kind): void
+        +getGroupAnimSpeed(settings, groupId): number
+        +readAnimSpeed(doc): number
+    }
+    class RetractState~T~ {
+        +shown: T | null
+        +leaving: boolean
+    }
+    class useRetract {
+        +<<hook>> useRetract~T~(value, durationMs = RETRACT_MS, groupId = 'ctxmenu'): RetractState~T~
+    }
+    class SearchHistory {
+        +searchHistory: string[]
+        +searchQ: string
+        +historyDetail: boolean
+        +showSuggest: boolean
+        +pushHistory(term: string): string[]
+        +removeHistory(term: string): string[]
+        +clearHistory(): string[]
+        +loadHistory(): string[]
+    }
+    class ChatWindow {
+        +showScrollBtn: boolean
+        +scrollBtnGate: boolean
+        +scrollBtnGateRef: boolean
+        +initialScrollPhaseRef: boolean
+        +scrollToBottom(): void
+    }
+    class Settings {
+        +historyPanel: RetractState
+        +searchHistory: string[]
+        +searchQ: string
+        +historyDetail: boolean
+        +setSearchQ(q: string): void
+    }
+    class MiniChat {
+        +drawer: RetractState
+        +searchPanel: RetractState
+        +showScrollBtn: boolean
+    }
+
+    AnimControl --> AppSettings : reads settings
+    AnimControl --> AnimGroupDef : owns 16 groups
+    useRetract --> RetractState : returns state
+    useRetract --> AnimControl : reads --anim-speed via readAnimSpeed
+    SearchHistory --> RetractState : historyPanel uses useRetract
+    Settings --> SearchHistory : manages history CRUD
+    ChatWindow --> AnimControl : .scroll-to-bottom in 'panel' group
+    MiniChat --> useRetract : drawer / searchPanel
+    MiniChat --> ChatWindow : 同步闸门/按钮逻辑

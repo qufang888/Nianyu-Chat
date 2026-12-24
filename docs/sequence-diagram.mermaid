@@ -1,0 +1,35 @@
+%% 场景 A：搜索历史单条删除（普通态 / 详情态）—— 对应 R4、R5
+sequenceDiagram
+    participant User
+    participant Settings as Settings.tsx (历史列表行)
+    participant SH as SearchHistory (push/remove/clear)
+    participant LS as localStorage
+    participant UI as 面板渲染 (settings-search-history)
+
+    User->>Settings: 点击 × (history-remove-btn，普通态或详情态)
+    Settings->>Settings: e.preventDefault(); e.stopPropagation()
+    note right of Settings: 阻止冒泡，父行 onClick（填词）不被触发；搜索框 value 不变
+    Settings->>SH: removeHistory(term)
+    SH->>LS: 写入更新后的数组
+    LS-->>SH: OK
+    SH-->>Settings: 返回新数组
+    Settings->>Settings: setSearchHistory(newArray)
+    Settings->>UI: 重新渲染列表，该条移除
+    UI-->>User: 历史记录已删除，搜索框未填词
+
+%% 场景 B：切回已贴底聊天，「回到底部」按钮不闪现 —— 对应 R3
+sequenceDiagram
+    participant User
+    participant CW as ChatWindow.tsx
+    participant Ref as scrollBtnGateRef / initialScrollPhaseRef
+    participant DOM as 滚动容器 (scrollRef)
+    participant UI as scroll-to-bottom 按钮
+
+    User->>CW: 切回已贴底聊天 A (key={type:id} 卸载重挂载)
+    CW->>Ref: useLayoutEffect: scrollBtnGateRef=true, showScrollBtn=false
+    CW->>DOM: scrollTop = scrollHeight (贴底)
+    CW->>CW: rAF x2 确认稳定贴底
+    CW->>Ref: scrollBtnGateRef=false
+    CW->>UI: showScrollBtn = !isNearBottom(el) => false (已贴底)
+    UI-->>User: 按钮保持隐藏，无闪现，按钮组正常弹出
+    note over User,UI: 若用户主动上滑：onScroll 闸门已解除，setShowScrollBtn(true)，按钮正常弹出
