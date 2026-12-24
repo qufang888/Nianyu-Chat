@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState, Fragment } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, Fragment } from 'react';
 import { useStoriesPanel } from '../hooks/useStoriesPanel';
 import { CtxMenuPortal } from './CtxMenuPortal';
 import { api } from '../ipc';
@@ -163,6 +163,10 @@ export const MiniChat: React.FC = () => {
   const [promptView, setPromptView] = useState<string | null>(null); // 查看提示词弹窗
   const [pinned, setPinned] = useState(true);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
+  // 首屏闸门：切会话首帧 showScrollBtn=false 且 gate=true，强制隐藏按钮，避免闪现
+  const [scrollBtnGate, setScrollBtnGate] = useState(true);
+  const scrollBtnGateRef = useRef(true);
+  const initialScrollPhaseRef = useRef(true);
   const scrollRef = useRef<HTMLDivElement>(null);
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [clearOpen, setClearOpen] = useState(false);
@@ -757,7 +761,12 @@ export const MiniChat: React.FC = () => {
 
   useEffect(() => {
     if (current) {
-      loadMessages(current);
+      loadMessages(current).then(() => {
+        const el = scrollRef.current;
+        if (el) {
+          el.scrollTop = el.scrollHeight;
+        }
+      });
       loadMembers(current);
       setStreamingMsgs({});
       setRoleMissing(false);
@@ -773,6 +782,11 @@ export const MiniChat: React.FC = () => {
       setAutoRound(0);
       setContinuing(false);
       api.getGlobalTokens().then(setGlobalTokens);
+      // 切会话首帧：重置闸门并强制隐藏按钮，避免闪现
+      scrollBtnGateRef.current = true;
+      setScrollBtnGate(true);
+      setShowScrollBtn(false);
+      initialScrollPhaseRef.current = true;
       // 检测角色/成员删除、群聊转单聊
       (async () => {
         if (current.chat_type === 'single') {
@@ -810,6 +824,41 @@ export const MiniChat: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current?.chat_type, current?.chat_id]);
 
+  // 闸门续期与解除：切会话首屏及消息条数变化时重新贴底并续期闸门，
+  // 连续两帧确认稳定贴底后才解除，解除时按真实位置判定按钮显隐。
+  useLayoutEffect(() => {
+    if (!initialScrollPhaseRef.current) return;
+    let cancelled = false;
+    const stickToBottom = () => {
+      const el = scrollRef.current;
+      if (!el) return;
+      el.scrollTop = el.scrollHeight;
+    };
+    scrollBtnGateRef.current = true;
+    setScrollBtnGate(true);
+    setShowScrollBtn(false);
+    stickToBottom();
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      if (cancelled) return;
+      stickToBottom();
+      raf2 = requestAnimationFrame(() => {
+        if (cancelled) return;
+        stickToBottom();
+        const el = scrollRef.current;
+        scrollBtnGateRef.current = false;
+        setScrollBtnGate(false);
+        setShowScrollBtn(el ? !isNearBottom(el) : false);
+      });
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current?.chat_type, current?.chat_id, messages.length]);
+
   // v3.0.1-beta.4：粘底跟随器 —— 用户向上翻看历史时不再被强制拉回底部
   const stickRef = useRef<StickToBottom | null>(null);
   if (!stickRef.current) {
@@ -821,6 +870,8 @@ export const MiniChat: React.FC = () => {
     const el = scrollRef.current;
     if (!el) return;
     const onScroll = () => {
+      // 闸门期间强制隐藏按钮，避免切会话首帧闪现
+      if (scrollBtnGateRef.current) return;
       const nearBottom = isNearBottom(el);
       setShowScrollBtn(!nearBottom);
       // 记录用户当前是否贴底：向上翻 → 停止跟随；滚回底部 → 恢复跟随
@@ -2777,7 +2828,7 @@ export const MiniChat: React.FC = () => {
       >
         {dragOver && <div className="drop-hint">📎 {t('chat.dropToAdd')}</div>}
         <button
-          className={`scroll-to-bottom mini-scroll-to-bottom${showScrollBtn ? ' visible' : ''}`}
+          className={`scroll-to-bottom mini-scroll-to-bottom${showScrollBtn && !scrollBtnGate ? ' visible' : ''}`}
           onClick={scrollToBottom}
           title={t('chat.scrollToBottom')}
         >

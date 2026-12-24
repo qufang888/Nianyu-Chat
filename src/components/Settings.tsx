@@ -2121,24 +2121,22 @@ export const Settings: React.FC<{
                       title={t('settings.searchHistoryHint')}
                     >
                       <span className="history-term">{term}</span>
-                      {historyDetail && (
-                        <button
-                          type="button"
-                          className="history-remove-btn"
-                          title={t('settings.searchHistoryRemove')}
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                          }}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setSearchHistory(removeHistory(term));
-                          }}
-                        >
-                          ×
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        className="history-remove-btn"
+                        title={t('settings.searchHistoryRemove')}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                        }}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setSearchHistory(removeHistory(term));
+                        }}
+                      >
+                        ×
+                      </button>
                     </div>
                   ))}
                   {/* 未满 5 条也允许进入详情态逐条删除（不必凑满 5 条才能删） */}
