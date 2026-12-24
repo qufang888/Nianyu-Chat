@@ -8,7 +8,7 @@ import SelectMenu from './SelectMenu';
 // v2.3.97：WorldBookEditor 已抽离为独立组件（供拖拽导入的「导入并编辑」在 Library 之外复用），
 // 本组件的调用方式与 props 均未变化，WorldBookTab 行为零变化。
 import { WorldBookEditor } from './WorldBookEditor';
-import { TUTOR_WORLD_BOOK_ID } from '../builtinIds';
+import { TUTOR_ROLE_ID, TUTOR_WORLD_BOOK_ID } from '../builtinIds';
 import { RuleEditor } from './RuleEditor';
 import { buildRegexScripts } from '../utils/export';
 
@@ -179,6 +179,8 @@ const WorldBookTab: React.FC = () => {
   const chatAppliedCount = (wbId: string) =>
     Object.values(settings?.chatWorldBooks || {}).filter((v) => v === wbId).length;
   const toggleChatApply = async (wbId: string, chatType: string, chatId: string) => {
+    // 小念世界书绑定锁定：拒绝「应用到指定聊天」等一切按聊覆盖写入
+    if (chatType === 'single' && chatId === TUTOR_ROLE_ID) return;
     const key = `${chatType}:${chatId}`;
     const cur = { ...(settings?.chatWorldBooks || {}) };
     if (cur[key] === wbId) delete cur[key];
@@ -315,14 +317,26 @@ const WorldBookTab: React.FC = () => {
                 {chats.map((c) => {
                   const key = `${c.chat_type}:${c.chat_id}`;
                   const checked = (settings?.chatWorldBooks || {})[key] === pickerWb.id;
+                  const tutorLocked = c.chat_type === 'single' && c.chat_id === TUTOR_ROLE_ID;
                   return (
                     <label
                       key={key}
-                      style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 6px', borderRadius: 8, cursor: 'pointer' }}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        padding: '5px 6px',
+                        borderRadius: 8,
+                        cursor: tutorLocked ? 'not-allowed' : 'pointer',
+                        opacity: tutorLocked ? 0.45 : undefined,
+                      }}
+                      title={tutorLocked ? t('worldbook.protected') : undefined}
                     >
                       <input
                         type="checkbox"
                         checked={checked}
+                        disabled={tutorLocked}
+                        title={tutorLocked ? t('worldbook.protected') : undefined}
                         onChange={() => toggleChatApply(pickerWb.id, c.chat_type, c.chat_id)}
                       />
                       <span style={{ fontSize: 13 }}>
