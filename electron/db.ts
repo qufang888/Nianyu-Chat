@@ -35,7 +35,7 @@ import {
 import type { Skill, SkillImportResult } from '../src/types';
 import { migrateCursorHotspot } from './cursorHotspotMigration';
 // v3.0.43-local（T01）：内置人物卡 id 真源（isProtectedRoleId），deleteRole 静默拒绝删除内置卡。
-import { isProtectedRoleId } from '../src/builtinIds';
+import { isProtectedRoleId, TUTOR_ROLE_ID, TUTOR_WORLD_BOOK_ID } from '../src/builtinIds';
 // v3.0.38：统计真源改为统一账本（db.ts → usageLedger，反向无依赖，杜绝循环）。
 import { getUsageLedger } from './usageLedger';
 // v3.0.18：所有 JSON 落盘统一收敛到 secureStore（明文迁移 + AES-256-GCM 信封）。
@@ -648,9 +648,14 @@ class DataManager {
   }
 
   createRole(role: Role): void {
-    const idx = this.store.roles.findIndex((r) => r.id === role.id);
-    if (idx >= 0) this.store.roles[idx] = role;
-    else this.store.roles.push(role);
+    // 小念强制绑定「念语使用教学」世界书：任何写入路径都兜底锁定，防止绑定被改掉。
+    const finalRole =
+      role.id === TUTOR_ROLE_ID && role.worldBookId !== TUTOR_WORLD_BOOK_ID
+        ? { ...role, worldBookId: TUTOR_WORLD_BOOK_ID }
+        : role;
+    const idx = this.store.roles.findIndex((r) => r.id === finalRole.id);
+    if (idx >= 0) this.store.roles[idx] = finalRole;
+    else this.store.roles.push(finalRole);
     this.saveStore();
   }
 

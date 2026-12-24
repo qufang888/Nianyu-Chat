@@ -8,6 +8,7 @@ import SelectMenu from './SelectMenu';
 // v2.3.97：WorldBookEditor 已抽离为独立组件（供拖拽导入的「导入并编辑」在 Library 之外复用），
 // 本组件的调用方式与 props 均未变化，WorldBookTab 行为零变化。
 import { WorldBookEditor } from './WorldBookEditor';
+import { TUTOR_WORLD_BOOK_ID } from '../builtinIds';
 import { RuleEditor } from './RuleEditor';
 import { buildRegexScripts } from '../utils/export';
 
@@ -269,7 +270,21 @@ const WorldBookTab: React.FC = () => {
                 <button className="btn-ghost" onClick={() => onSetDefault(wb.id)}>
                   {t('library.setDefault')}
                 </button>
-                <button className="btn-ghost" onClick={() => onDelete(wb.id)}>
+                <button
+                  className="btn-ghost"
+                  style={{
+                    opacity: wb.id === TUTOR_WORLD_BOOK_ID ? 0.45 : 1,
+                    cursor: wb.id === TUTOR_WORLD_BOOK_ID ? 'not-allowed' : 'pointer',
+                  }}
+                  title={wb.id === TUTOR_WORLD_BOOK_ID ? t('worldbook.protected') : undefined}
+                  onClick={() => {
+                    if (wb.id === TUTOR_WORLD_BOOK_ID) {
+                      showToast(t('worldbook.protected'), { error: true });
+                      return;
+                    }
+                    onDelete(wb.id);
+                  }}
+                >
                   {t('library.delete')}
                 </button>
               </div>

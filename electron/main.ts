@@ -198,7 +198,7 @@ import { initUsageLedger, getUsageLedger, getUsageSummary, bindMessageToUsage } 
 import { applyMigration } from './migrateUsage';
 // v3.0.43-local（T01/T03）：内置卡 id 判定真源。
 // （各拦截点按各自 handler 的既有返回形状直接落拒绝值，未用到 builtinGuard 构造器）
-import { isProtectedRoleId, isTutorChatId } from '../src/builtinIds';
+import { isProtectedRoleId, isTutorChatId, isTutorRoleId, TUTOR_WORLD_BOOK_ID } from '../src/builtinIds';
 import { normalizeRelation } from '../src/types';
 import { RELATION_TYPES, RELATION_LABELS } from '../src/types';
 import {
@@ -6613,7 +6613,15 @@ function scheduleDiaryAi(d: DiaryEntry, contentUnchanged = false): void {
 function registerIPC(): void {
   ipcMain.handle('roles:list', () => dm.listRoles());
   ipcMain.handle('roles:get', (_e, id) => dm.getRole(id));
-  ipcMain.handle('roles:save', (_e, role) => dm.createRole(role));
+  ipcMain.handle('roles:save', (_e, role: Role) => {
+    // 小念人物卡设定不可编辑：仅内置内容刷新（seedBuiltinContent → dm.createRole）可更新，
+    // 任何来自渲染层的保存请求一律静默拒绝，防止修改人设/世界书绑定/参数。
+    if (isTutorRoleId(role?.id)) {
+      console.warn('[builtin] IPC roles:save 拒绝修改内置教学助手「小念」设定', role?.id);
+      return;
+    }
+    dm.createRole(role);
+  });
   ipcMain.handle('roles:delete', (_e, id) => {
     // T01：内置人物卡受保护——结构化拒绝（不 throw），前端按 error 映射 roles.deleteProtected 提示。
     if (isProtectedRoleId(id)) {
@@ -8732,8 +8740,21 @@ function registerIPC(): void {
   // ---------- 世界书 ----------
   ipcMain.handle('worldbooks:list', () => dm.listWorldBooks());
   ipcMain.handle('worldbooks:get', (_e, id) => dm.getWorldBook(id));
-  ipcMain.handle('worldbooks:save', (_e, wb: WorldBook) => dm.saveWorldBook(wb));
-  ipcMain.handle('worldbooks:delete', (_e, id) => dm.deleteWorldBook(id));
+  ipcMain.handle('worldbooks:save', (_e, wb: WorldBook) => {
+    // 小念绑定的「念语使用教学」世界书不可编辑：仅内置内容版本刷新（seedBuiltinContent）可更新。
+    if (wb?.id === TUTOR_WORLD_BOOK_ID) {
+      console.warn('[builtin] IPC worldbooks:save 拒绝修改内置「念语使用教学」世界书');
+      return;
+    }
+    dm.saveWorldBook(wb);
+  });
+  ipcMain.handle('worldbooks:delete', (_e, id: string) => {
+    if (id === TUTOR_WORLD_BOOK_ID) {
+      console.warn('[builtin] IPC worldbooks:delete 拒绝删除内置「念语使用教学」世界书');
+      return;
+    }
+    dm.deleteWorldBook(id);
+  });
   ipcMain.handle('worldbooks:copy', (_e, id) => dm.copyWorldBook(id) || null);
   ipcMain.handle('worldbooks:import', (_e, content: string, name: string) => {
     const wb = parseWorldBook(content, name);
