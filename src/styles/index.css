@@ -1253,13 +1253,13 @@ input[type='range']::-moz-range-thumb {
   isolation: isolate;
 }
 @keyframes scrollBtnPopIn {
-  from { transform: translateX(-50%) translateY(8px); }
+  from { transform: translateX(-50%) translateY(10px); }
   to { transform: translateX(-50%) translateY(0); }
 }
 .scroll-to-bottom.visible {
   visibility: visible;
   pointer-events: auto;
-  animation: scrollBtnPopIn calc(0.16s * var(--anim-speed, 1)) linear;
+  animation: scrollBtnPopIn calc(0.2s * var(--anim-speed, 1)) linear;
 }
 .scroll-to-bottom:not(.visible) {
   visibility: hidden;

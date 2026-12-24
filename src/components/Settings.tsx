@@ -254,11 +254,11 @@ const SETTING_SEARCH_INDEX: SettingSearchItem[] = [
   { id: 'sec-animations', key: 'settings.animations', kw: ['动画', 'animation', '动效', '全部开启', '全部关闭', '自定义', '分组', 'all on', 'all off', 'custom', 'group'] },
   // v2.3.97 补：动效分组开关区。**条件渲染**（仅动效「自定义」档存在），
   // 由 filterStaticByDom() 在条件不满足时自动从候选里剔除，故不会退化成「搜得到点了没反应」。
-  { id: 'sec-anim-control', key: 'animCtl.title', kw: ['动效分组', '动画分组', '分组开关', '自定义档', 'animation group', 'group toggle'] },
+  { id: 'sec-anim-control', key: 'animCtl.title', kw: ['动效分组', '动画分组', '分组开关', '自定义档', 'animation group', 'group toggle', '回到底部', '滚动到底部', 'scroll to bottom'] },
   // v2.3.105 补：动效「速度」分区此前只靠动态规则⑥兜底（能搜到标题，但无手写关键词，
   //搜「快一点 / 放慢 / 倍率」这类口语表达搜不到）。该分区**无条件渲染**，
   // 故可安全静态登记；补上中英文关键词与倍率/秒数等口语说法。
-  { id: 'sec-anim-speed', key: 'animCtl.speedTitle', kw: ['动效速度', '动画速度', '速度', '快一点', '慢一点', '放慢', '加快', '倍率', '秒数', '动画时长', 'speed', 'animation speed', 'duration', 'faster', 'slower'] },
+  { id: 'sec-anim-speed', key: 'animCtl.speedTitle', kw: ['动效速度', '动画速度', '速度', '快一点', '慢一点', '放慢', '加快', '倍率', '秒数', '动画时长', 'speed', 'animation speed', 'duration', 'faster', 'slower', '回到底部', '滚动到底部', 'scroll to bottom'] },
   { id: 'sec-update', key: 'settings.updateTitle', kw: ['更新', '升级', '版本', '检查更新', '自动更新', '下载更新', 'github', 'update', 'upgrade', 'version', 'release'] },
   // ===== 模型管理（二级页 sub='models'）=====
   { id: 'sec-globalparams', key: 'settings.globalModelParams', sub: 'models', kw: ['全局参数', '全局模型参数', '默认参数', '温度', 'temperature', 'top p', 'topp', 'top k', 'topk', '采样', '流式', 'stream', '打字机'] },
