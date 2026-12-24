@@ -15,6 +15,7 @@ import { useToast } from './Toast';
 import type { CharacterRuntimeSettings, ChatListItem, DesktopCharacter } from '../types';
 import { PlaceholderCharacter } from '../character/PlaceholderCharacter';
 import { CharacterStage } from './CharacterStage';
+import SelectMenu from './SelectMenu';
 import {
   normalizeSpeakRate,
   normalizeSpeakRateUnit,
@@ -539,22 +540,21 @@ export const CharacterCollection: React.FC<CharacterCollectionProps> = ({ stageR
                   <div className="dc-coll-rate">
                     <div className="dc-coll-rate-head">
                       <span className="dc-coll-rate-label">{t('characters.speakRate')}</span>
-                      <select
-                        className="dc-coll-rate-unit"
-                        value={displayUnit}
-                        aria-label={t('characters.speakRateUnitLabel')}
-                        onChange={(e) =>
-                          // 切单位只改「展示偏好」，绝不改真源 speakRate；
-                          // 持久化后重开面板/重启应用仍是这个单位（P1 根因修复）
-                          void patchCharacter(c.id, {
-                            speakRateUnit: normalizeSpeakRateUnit(e.target.value),
-                          })
-                        }
-                      >
-                        <option value="min">{t('characters.speakRateUnitMin')}</option>
-                        <option value="hour">{t('characters.speakRateUnitHour')}</option>
-                        <option value="day">{t('characters.speakRateUnitDay')}</option>
-                      </select>
+                  <SelectMenu
+                    className="dc-coll-rate-unit"
+                    value={displayUnit}
+                    onChange={(value) =>
+                      void patchCharacter(c.id, {
+                        speakRateUnit: normalizeSpeakRateUnit(value),
+                      })
+                    }
+                    options={[
+                      { value: 'min', label: t('characters.speakRateUnitMin') },
+                      { value: 'hour', label: t('characters.speakRateUnitHour') },
+                      { value: 'day', label: t('characters.speakRateUnitDay') },
+                    ]}
+                    title={t('characters.speakRateUnitLabel')}
+                  />
                       {/* v3.0.4 需求 1：数字输入框与滑块双向同步。
                           输入值单位 = 当前展示单位；写入时经 rateToPerMinute 换算回
                           「条/分钟」真源（DesktopCharacter.speakRate），走既有整数组覆盖（HC-8）。
@@ -635,14 +635,17 @@ export const CharacterCollection: React.FC<CharacterCollectionProps> = ({ stageR
                   </div>
                   <div className="dc-coll-bind">
                     <span className="muted">{t('characters.bind')}</span>
-                    <select value={bindValue(c)} onChange={(e) => onBind(c, e.target.value)}>
-                      <option value="">{t('characters.unbound')}</option>
-                      {chats.map((ch) => (
-                        <option key={`${ch.chat_type}:${ch.chat_id}`} value={`${ch.chat_type}:${ch.chat_id}`}>
-                          {ch.chat_name || ch.name}
-                        </option>
-                      ))}
-                    </select>
+                    <SelectMenu
+                      value={bindValue(c)}
+                      onChange={(value) => void onBind(c, value)}
+                      options={[
+                        { value: '', label: t('characters.unbound') },
+                        ...chats.map((ch) => ({
+                          value: `${ch.chat_type}:${ch.chat_id}`,
+                          label: ch.chat_name || ch.name,
+                        })),
+                      ]}
+                    />
                   </div>
                   <div className="dc-coll-foot">
                     <button className="btn-ghost" onClick={() => api.dcSetActive(c.id)} disabled={isActive}>

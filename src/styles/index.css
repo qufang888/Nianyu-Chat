@@ -240,6 +240,13 @@ input[type='range']::-moz-range-thumb {
   color: var(--color-nav-active);
   background: var(--color-hover);
 }
+[data-theme='frost'] .sidebar .nav-item.active {
+  color: #ffffff;
+  background: var(--color-nav-active);
+}
+[data-theme='frost'] .sidebar .nav-item.active:hover {
+  background: #5a9bd8;
+}
 .sidebar .nav-logo {
   font-size: calc(24px * var(--font-scale));
   font-weight: 700;
@@ -4508,6 +4515,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   background: var(--color-primary, #4a9eff);
   color: var(--color-primary-text, #fff);
   font-weight: 600;
+  transition: background var(--transition);
 }
 .settings-layout > .panel {
   width: auto;

@@ -15,6 +15,7 @@ import {
 } from '../utils/diaryIdentity';
 import { MAX_SUGGESTIONS, highlightParts, rankCandidates } from '../utils/fuzzySearch';
 import SuggestMore from './SuggestMore';
+import SelectMenu from './SelectMenu';
 import { flashElement } from '../utils/flash';
 import {
   buildSearchIndex, hasEffectiveCondition, resolveQuery, searchDiaries,
@@ -733,15 +734,16 @@ export const DiaryView: React.FC<{
           {identity && selfRoles.length > 0 && (
             <label className="diary-identity-picker">
               <span className="diary-identity-label">{t('diary.identityPickerLabel')}</span>
-              <select
-                className="diary-identity-select"
-                aria-label={t('diary.identityPickerLabel')}
-                value={pickerMode === 'current' ? 'current' : (specificRoleId ?? 'current')}
-                onChange={(e) => handleIdentityChange(e.target.value)}
-              >
-                <option value="current">{identityLabel}</option>
-                {selfRoles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-              </select>
+            <SelectMenu
+              className="diary-identity-select"
+              value={pickerMode === 'current' ? 'current' : (specificRoleId ?? 'current')}
+              onChange={handleIdentityChange}
+              options={[
+                { value: 'current', label: identityLabel },
+                ...selfRoles.map((r) => ({ value: r.id, label: r.name })),
+              ]}
+              title={t('diary.identityPickerLabel')}
+            />
             </label>
           )}
           {identity && (
@@ -857,12 +859,16 @@ export const DiaryView: React.FC<{
                 <div className="diary-search-panel">
                   <label className="diary-search-field">
                     <span>{t('diary.searchScope')}</span>
-                    <select value={scope} onChange={(e) => { setScope(e.target.value as SearchScope); setPage(1); }}>
-                      <option value="all">{t('diary.searchScopeAll')}</option>
-                      <option value="title">{t('diary.searchScopeTitle')}</option>
-                      <option value="content">{t('diary.searchScopeContent')}</option>
-                      {TAGS_ENABLED && <option value="tags">{t('diary.searchScopeTags')}</option>}
-                    </select>
+                    <SelectMenu
+                      value={scope}
+                      onChange={(value) => { setScope(value as SearchScope); setPage(1); }}
+                      options={[
+                        { value: 'all', label: t('diary.searchScopeAll') },
+                        { value: 'title', label: t('diary.searchScopeTitle') },
+                        { value: 'content', label: t('diary.searchScopeContent') },
+                        ...(TAGS_ENABLED ? [{ value: 'tags', label: t('diary.searchScopeTags') }] : []),
+                      ]}
+                    />
                   </label>
                   <div className="diary-search-field">
                     <span>{t('diary.searchLogic')}</span>
@@ -936,11 +942,15 @@ export const DiaryView: React.FC<{
                   )}
                   <label className="diary-search-field">
                     <span>{t('diary.searchSort')}</span>
-                    <select value={sort} onChange={(e) => { setSort(e.target.value as SearchSort); setPage(1); }}>
-                      <option value="relevance">{t('diary.searchSortRelevance')}</option>
-                      <option value="newest">{t('diary.searchSortNewest')}</option>
-                      <option value="oldest">{t('diary.searchSortOldest')}</option>
-                    </select>
+                    <SelectMenu
+                      value={sort}
+                      onChange={(value) => { setSort(value as SearchSort); setPage(1); }}
+                      options={[
+                        { value: 'relevance', label: t('diary.searchSortRelevance') },
+                        { value: 'newest', label: t('diary.searchSortNewest') },
+                        { value: 'oldest', label: t('diary.searchSortOldest') },
+                      ]}
+                    />
                   </label>
                 </div>
               )}

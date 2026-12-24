@@ -250,6 +250,8 @@ export const ANIM_GROUPS: AnimGroupDef[] = [
       // v2.3.97：实心危险按钮（恢复出厂/删除全部数据/清空错误日志）。
       // 它的 hover/disabled 走 var(--transition) 过渡，与 .btn-primary 同族。
       '.btn-danger',
+      // v3.0.50：Token 使用量标签的 box-shadow 与 hover 背景过渡（var(--transition)）。
+      '.token-bar',
       // v2.3.105：液态玻璃主题的**果冻按钮弹簧**（.mini-btn 按压缩放 transform 过渡 +
       // ::before 斜向扫光的 background-position 位移）。此前只有 .btn-primary/.ctb-btn 登记，
       // .mini-btn（含小窗与弹窗内的小按钮）缺席，自定义档关掉 theme 组时这两条动画照样播。
@@ -265,6 +267,9 @@ export const ANIM_GROUPS: AnimGroupDef[] = [
       '.ob-modal .modal-head',
       '.ob-modal .modal-close',
       '.ob-modal-foot',
+      // v3.0.50：about-modal / bond-modal 等通用弹窗内 label 与按钮的主题色过渡。
+      '.ob-modal .modal-body label',
+      '.ob-modal .modal-body button',
       '.ctb-btn',
       '.stories-tab',
       '.story-node',
@@ -324,6 +329,9 @@ export const ANIM_GROUPS: AnimGroupDef[] = [
       '.modal-card',
       // v3.0.4：关于页强调线的呼吸滑动（伪元素动画，登记父选择器即可被分组开关关掉）
       '.about-accent',
+      // v3.0.50：about-accent::after 伪元素上的 about-accent-slide 动画需单独登记，
+      // 门禁规则作用于宿主元素本身，杀不到伪元素（与 .app-root::before / .mini-shell::before 范式同理）。
+      '.about-accent::after',
       // 事件弹窗：只列真正带过渡/动画的具体类。**禁用通配 `*`**（否则该弹窗内将来出现的
       // .stream-char/.pseudo-char 会被 theme 组静默关掉，破坏「流式恒开」承诺）。
       '.event-overlay',

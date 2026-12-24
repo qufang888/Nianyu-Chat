@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { api } from '../ipc';
 import { useI18n } from '../i18n/I18nContext';
 import { useToast } from './Toast';
+import SelectMenu from './SelectMenu';
 import type { ModelConfig } from '../types';
 
 const COLORS = ['#7c6cf0', '#4fc3f7', '#ff9f43'];
@@ -192,17 +193,16 @@ export const ModelCompare: React.FC = () => {
         />
         <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, whiteSpace: 'nowrap' }}>
           <span style={{ color: 'var(--color-text-secondary)' }}>{t('compare.judgeModel')}</span>
-          <select
+          <SelectMenu
             value={judgeModelId}
-            onChange={(e) => setJudgeModelId(e.target.value)}
+            onChange={setJudgeModelId}
             style={{ padding: '6px 8px', borderRadius: 8, minWidth: 130 }}
             title={t('compare.judgeModelTip')}
-          >
-            <option value="">{t('compare.judgeDefault')}</option>
-            {models.map((m) => (
-              <option key={m.id} value={m.id}>{m.name}</option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: t('compare.judgeDefault') },
+              ...models.map((m) => ({ value: m.id, label: m.name })),
+            ]}
+          />
         </label>
         <button className="btn-primary" disabled={running} onClick={run}>
           {running ? t('compare.running') : t('compare.start')}
@@ -246,11 +246,10 @@ export const ModelCompare: React.FC = () => {
             <div key={idx} style={cellStyle}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, borderBottom: `2px solid ${COLORS[idx]}`, paddingBottom: 8 }}>
                 <span style={{ width: 10, height: 10, borderRadius: 5, background: COLORS[idx], flexShrink: 0 }} />
-                <select
+                <SelectMenu
                   value={id}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setSel((prev) => prev.map((x, j) => (j === idx ? v : x)));
+                  onChange={(value) => {
+                    setSel((prev) => prev.map((x, j) => (j === idx ? value : x)));
                     setResults((prev) => {
                       const next = { ...prev };
                       delete next[id];
@@ -263,12 +262,11 @@ export const ModelCompare: React.FC = () => {
                     });
                   }}
                   style={{ flex: 1, minWidth: 0 }}
-                >
-                  <option value="">{t('compare.pickModel')}</option>
-                  {models.map((m) => (
-                    <option key={m.id} value={m.id}>{m.name}</option>
-                  ))}
-                </select>
+                  options={[
+                    { value: '', label: t('compare.pickModel') },
+                    ...models.map((m) => ({ value: m.id, label: m.name })),
+                  ]}
+                />
                 {showTimer && (
                   <span
                     style={{ fontSize: 11, whiteSpace: 'nowrap', color: done ? 'var(--color-success)' : 'var(--color-text-secondary)' }}

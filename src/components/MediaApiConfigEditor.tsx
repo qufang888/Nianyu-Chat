@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { TTS_PROVIDERS, type MediaApiConfig } from '../types';
 import { useI18n } from '../i18n/I18nContext';
 import ComboBox from './ComboBox';
+import SelectMenu from './SelectMenu';
 import { Hint } from './Hint';
 
 /**
@@ -407,18 +408,17 @@ export const MediaApiConfigEditor: React.FC<MediaApiConfigEditorProps> = ({
                   {providerSelectable && (
                     <div className="field" style={{ maxWidth: 360 }}>
                       <label htmlFor={`${rowId}-provider`}>{t('settings.mcfg.provider')}</label>
-                      <select
-                        id={`${rowId}-provider`}
-                        value={c.provider || 'custom'}
-                        onChange={(e) => patchOne(c.id, { provider: e.target.value })}
-                      >
-                        <option value="custom">{t('settings.mcfg.providerCustom')}</option>
-                        {TTS_PROVIDERS.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.nameKey ? t(p.nameKey) : p.name}
-                          </option>
-                        ))}
-                      </select>
+                    <SelectMenu
+                      value={c.provider || 'custom'}
+                      onChange={(value) => patchOne(c.id, { provider: value })}
+                      options={[
+                        { value: 'custom', label: t('settings.mcfg.providerCustom') },
+                        ...TTS_PROVIDERS.map((p) => ({
+                          value: p.id,
+                          label: p.nameKey ? t(p.nameKey) : p.name,
+                        })),
+                      ]}
+                    />
                     </div>
                   )}
 

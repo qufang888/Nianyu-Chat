@@ -7,6 +7,7 @@ import { useI18n } from '../i18n/I18nContext';
 import { api } from '../ipc';
 import type { GoutouStatusView, ModelConfig } from '../types';
 import { useToast } from './Toast';
+import SelectMenu from './SelectMenu';
 
 interface Props {
   /** 模型列表（复用现有模型路由，跟随默认或指定模型） */
@@ -138,14 +139,15 @@ export default function GoutouPluginPanel({ models = [] }: Props) {
         </label>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 12 }}>
           <span>{t('goutou.workflowMode')}</span>
-          <select
+          <SelectMenu
             aria-label={t('goutou.workflowMode')}
             value={cfg.workflowMode || 'auto'}
-            onChange={(e) => void patchConfig({ workflowMode: e.target.value })}
-          >
-            <option value="auto">{t('goutou.modeAuto')}</option>
-            <option value="manual">{t('goutou.modeManual')}</option>
-          </select>
+            onChange={(value) => void patchConfig({ workflowMode: value })}
+            options={[
+              { value: 'auto', label: t('goutou.modeAuto') },
+              { value: 'manual', label: t('goutou.modeManual') },
+            ]}
+          />
           <span>{t('goutou.scope')}</span>
           <input
             aria-label={t('goutou.scope')}
@@ -155,24 +157,32 @@ export default function GoutouPluginPanel({ models = [] }: Props) {
             onChange={(e) => void patchConfig({ scope: e.target.value })}
           />
           <span>{t('goutou.topK')}</span>
-          <select
+          <SelectMenu
             aria-label={t('goutou.topK')}
             value={String(cfg.topK || 3)}
-            onChange={(e) => void patchConfig({ topK: Number(e.target.value) })}
-          >
-            {[1, 2, 3, 4, 5, 6, 8].map((n) => (
-              <option key={n} value={String(n)}>{n}</option>
-            ))}
-          </select>
+            onChange={(value) => void patchConfig({ topK: Number(value) })}
+            options={[
+              { value: '1', label: '1' },
+              { value: '2', label: '2' },
+              { value: '3', label: '3' },
+              { value: '4', label: '4' },
+              { value: '5', label: '5' },
+              { value: '6', label: '6' },
+              { value: '8', label: '8' },
+            ]}
+          />
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12 }}>
           <span>{t('goutou.model')}</span>
-          <select aria-label={t('goutou.model')} value={cfg.modelId || ''} onChange={(e) => void patchConfig({ modelId: e.target.value })}>
-            <option value="">{t('goutou.modelFollow')}</option>
-            {models.map((m) => (
-              <option key={m.id} value={m.id}>{m.name}</option>
-            ))}
-          </select>
+          <SelectMenu
+            aria-label={t('goutou.model')}
+            value={cfg.modelId || ''}
+            onChange={(value) => void patchConfig({ modelId: value })}
+            options={[
+              { value: '', label: t('goutou.modelFollow') },
+              ...models.map((m) => ({ value: m.id, label: m.name })),
+            ]}
+          />
         </div>
       </div>
 

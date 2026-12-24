@@ -8,6 +8,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../ipc';
 import { useI18n } from '../i18n/I18nContext';
 import type { ActiveBehaviorOverride, AppSettings, ModelConfig, ActiveBehaviorKindKey, ActiveBehaviorRoleConfig } from '../types';
+import SelectMenu from './SelectMenu';
 
 const KINDS: ActiveBehaviorKindKey[] = ['sceneImage', 'moment', 'randomEvent'];
 
@@ -102,14 +103,17 @@ export const RoleActiveBehaviorConfig: React.FC<{ roleId: string }> = ({ roleId 
                 <div className="role-ab-row">
                   <label>
                     {t('roleActiveBehavior.frequency')}
-                    <select value={String(freq)} onChange={(e) => {
-                      const v = e.target.value;
-                      void saveOverride(kind, { frequency: v === 'low' || v === 'high' ? v : v === 'normal' ? 'normal' : Number(v) });
-                    }}>
-                      <option value="normal">{t('roleActiveBehavior.freqNormal')}</option>
-                      <option value="low">{t('roleActiveBehavior.freqLow')}</option>
-                      <option value="high">{t('roleActiveBehavior.freqHigh')}</option>
-                    </select>
+                    <SelectMenu
+                      value={String(freq)}
+                      onChange={(value) => {
+                        void saveOverride(kind, { frequency: value === 'low' || value === 'high' ? value : value === 'normal' ? 'normal' : Number(value) });
+                      }}
+                      options={[
+                        { value: 'normal', label: t('roleActiveBehavior.freqNormal') },
+                        { value: 'low', label: t('roleActiveBehavior.freqLow') },
+                        { value: 'high', label: t('roleActiveBehavior.freqHigh') },
+                      ]}
+                    />
                   </label>
                   <label>
                     {t('roleActiveBehavior.cooldown')}
@@ -125,19 +129,21 @@ export const RoleActiveBehaviorConfig: React.FC<{ roleId: string }> = ({ roleId 
                 <div className="role-ab-row">
                   <label>
                     {t('roleActiveBehavior.model')}
-                    <select value={modelSel.mode === 'custom' ? `custom:${modelSel.modelId || ''}` : modelSel.mode}
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        if (v === 'custom:') return;
-                        const sel = v.startsWith('custom:')
-                          ? { mode: 'custom' as const, modelId: v.slice(7) }
-                          : { mode: v as 'inherit' | 'systemDefault' };
+                    <SelectMenu
+                      value={modelSel.mode === 'custom' ? `custom:${modelSel.modelId || ''}` : modelSel.mode}
+                      onChange={(value) => {
+                        if (value === 'custom:') return;
+                        const sel = value.startsWith('custom:')
+                          ? { mode: 'custom' as const, modelId: value.slice(7) }
+                          : { mode: value as 'inherit' | 'systemDefault' };
                         void saveOverride(kind, { model: sel });
-                      }}>
-                      <option value="inherit">{t('roleActiveBehavior.modelInherit')}</option>
-                      <option value="systemDefault">{t('roleActiveBehavior.modelSystemDefault')}</option>
-                      {models.map((m) => <option key={m.id} value={`custom:${m.id}`}>{modelLabel(m)}</option>)}
-                    </select>
+                      }}
+                      options={[
+                        { value: 'inherit', label: t('roleActiveBehavior.modelInherit') },
+                        { value: 'systemDefault', label: t('roleActiveBehavior.modelSystemDefault') },
+                        ...models.map((m) => ({ value: `custom:${m.id}`, label: modelLabel(m) })),
+                      ]}
+                    />
                   </label>
                 </div>
               </div>

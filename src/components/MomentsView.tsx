@@ -4,6 +4,7 @@ import { useI18n } from '../i18n/I18nContext';
 import { useToast } from './Toast';
 import { AvatarImg } from './ChatList';
 import ImageGrid from './ImageGrid';
+import SelectMenu from './SelectMenu';
 // v2.3.97：包裹 `<input type="file">` 的自绘引导弹窗
 import ImagePickGuide from './ImagePickGuide';
 import type { MomentMediaStatusEvent, Role, SelfRole } from '../types';
@@ -112,20 +113,22 @@ const ComposeModal: React.FC<{
         <div className="modal-body">
           <div className="compose-row">
             <label>{t('moments.poster')}</label>
-            <select value={roleId} onChange={(e) => setRoleId(e.target.value)}>
-              {roles.map((r) => (
-                <option key={r.id} value={r.id}>{r.name}</option>
-              ))}
-            </select>
+            <SelectMenu
+              value={roleId}
+              onChange={(value) => setRoleId(value)}
+              options={roles.map((r) => ({ value: r.id, label: r.name }))}
+            />
           </div>
           <div className="compose-row">
             <label>{t('moments.selfRole')}</label>
-            <select value={selfRoleId} onChange={(e) => setSelfRoleId(e.target.value)}>
-              <option value="">{t('moments.allSelfRoles')}</option>
-              {selfRoles.map((r) => (
-                <option key={r.id} value={r.id}>{r.name}</option>
-              ))}
-            </select>
+            <SelectMenu
+              value={selfRoleId}
+              onChange={(value) => setSelfRoleId(value)}
+              options={[
+                { value: '', label: t('moments.allSelfRoles') },
+                ...selfRoles.map((r) => ({ value: r.id, label: r.name })),
+              ]}
+            />
           </div>
           <div className="compose-row">
             <textarea
@@ -363,50 +366,49 @@ export const MomentsView: React.FC = () => {
       </div>
 
       <div className="moments-toolbar">
-        <select
+        <SelectMenu
           className="moments-filter"
           value={filterRole}
-          onChange={(e) => setFilterRole(e.target.value)}
-        >
-          <option value="">{t('moments.allRoles')}</option>
-          {roles.map((r) => (
-            <option key={r.id} value={r.id}>{r.name}</option>
-          ))}
-        </select>
-        <select
+          onChange={setFilterRole}
+          options={[
+            { value: '', label: t('moments.allRoles') },
+            ...roles.map((r) => ({ value: r.id, label: r.name })),
+          ]}
+        />
+        <SelectMenu
           className="moments-filter"
           value={filterSelf}
-          onChange={(e) => setFilterSelf(e.target.value)}
+          onChange={setFilterSelf}
           title={t('moments.selfRoleFilter')}
-        >
-          <option value="">{t('moments.allSelfRoles')}</option>
-          {selfRoles.map((r) => (
-            <option key={r.id} value={r.id}>{r.name}</option>
-          ))}
-        </select>
+          options={[
+            { value: '', label: t('moments.allSelfRoles') },
+            ...selfRoles.map((r) => ({ value: r.id, label: r.name })),
+          ]}
+        />
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
           <span style={{ fontSize: 13 }}>{t('moments.globalDailyLimit')}</span>
-          <select
+          <SelectMenu
             className="moments-filter"
             style={{ width: 'auto' }}
-            value={dailyMomentLimit}
-            onChange={(e) => {
-              const v = Number(e.target.value);
+            value={String(dailyMomentLimit)}
+            onChange={(value) => {
+              const v = Number(value);
               setDailyMomentLimit(v);
               api.saveSettings({ dailyMomentLimit: v });
             }}
             title={t('moments.globalDailyLimitHint')}
-          >
-            {![1, 3, 5, 10, 20, 0].includes(dailyMomentLimit) && (
-              <option value={dailyMomentLimit}>{dailyMomentLimit}</option>
-            )}
-            <option value={1}>1</option>
-            <option value={3}>3</option>
-            <option value={5}>5</option>
-            <option value={10}>10</option>
-            <option value={20}>20</option>
-            <option value={0}>{t('moments.unlimited')}</option>
-          </select>
+            options={[
+              ...(![1, 3, 5, 10, 20, 0].includes(dailyMomentLimit)
+                ? [{ value: String(dailyMomentLimit), label: String(dailyMomentLimit) }]
+                : []),
+              { value: '1', label: '1' },
+              { value: '3', label: '3' },
+              { value: '5', label: '5' },
+              { value: '10', label: '10' },
+              { value: '20', label: '20' },
+              { value: '0', label: t('moments.unlimited') },
+            ]}
+          />
           <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
             {t('moments.globalDailyLimitHint')}
           </span>

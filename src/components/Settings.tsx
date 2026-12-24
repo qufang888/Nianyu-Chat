@@ -2878,7 +2878,7 @@ export const Settings: React.FC<{
             「主题色」与「自动对比度调节」。 */}
         {theme === 'aura' && (
           <>
-            <div id="sec-aura-accent-wrap" style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--color-border)' }}>
+            <div id="sec-aura-accent-wrap" style={{ marginTop: 12, paddingTop: 8 }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
                 <span style={{ fontSize: 13 }}>{t('settings.auraAccent')}</span>
                 <input
@@ -2903,7 +2903,7 @@ export const Settings: React.FC<{
                 半透明/渐变承载面上检测文字对比度 < 4.5:1 时，自动加深背景（boost）或
                 翻转为浅底深字（flip）。与「高级动画控制」三档正交——anim-off 不影响它，
                 故需要独立开关。缺省视为开启（settings.autoContrast !== false）。 */}
-            <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--color-border)' }}>
+            <div style={{ marginTop: 12, paddingTop: 8 }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}>
                 <input
                   type="checkbox"
@@ -3875,7 +3875,7 @@ export const Settings: React.FC<{
           </label>
 
           {/* ===== 记忆提示词（v2.3.36）：总结/注入两条提示词，AI 自动提炼与手动总结共用，失焦落盘 ===== */}
-          <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px dashed var(--color-border, rgba(128,128,128,0.35))' }}>
+          <div style={{ marginTop: 12, paddingTop: 8 }}>
             <div id="sec-memory-prompts" style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>{t('settings.memoryPromptsTitle')}</div>
             <div style={{ fontSize: 13, marginBottom: 6 }}>
               {t('settings.memorySummarizePromptLabel')}<Hint text={t('settings.memorySummarizePromptDesc')} />
@@ -4929,7 +4929,7 @@ export const Settings: React.FC<{
           </label>
 
           {/* ===== 语速 / 音调（由提供商原生参数实现，仅对支持该参数的协议生效） ===== */}
-          <div style={{ borderTop: '1px solid var(--color-border)', paddingTop: 10 }}>
+          <div style={{ marginTop: 12, paddingTop: 10 }}>
             <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6, display: 'flex', alignItems: 'center' }}>
               {t('settings.ttsSpeedPitch')}
               <Hint text={t('settings.ttsSpeedPitchDesc')} />
@@ -4968,7 +4968,7 @@ export const Settings: React.FC<{
           </div>
 
           {/* ===== 已适配的 TTS 提供商（用户明令：界面需列出当前支持的提供商） ===== */}
-          <div style={{ borderTop: '1px solid var(--color-border)', paddingTop: 10 }}>
+          <div style={{ marginTop: 12, paddingTop: 10 }}>
             <div id="sec-tts-providers" style={{ fontSize: 13, fontWeight: 600, marginBottom: 6, display: 'flex', alignItems: 'center' }}>
               {t('settings.ttsProviders')}
               <Hint text={t('settings.ttsProvidersDesc')} />
@@ -5655,7 +5655,7 @@ export const Settings: React.FC<{
         <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 560 }}>
           {/* v3.0.44：音效主题管理 —— 仅「轻吟」+ 用户自建自定义主题。
               选择即落盘 + 失效缓存 + 试听代表音；自定义主题可新建空主题/改名/删除。 */}
-          <div id="sec-sound-theme" style={{ borderTop: '1px solid var(--color-border, rgba(128,128,128,0.18))', paddingTop: 12 }}>
+          <div id="sec-sound-theme" style={{ marginTop: 14, paddingTop: 12 }}>
             <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{t('settings.soundTheme')}</div>
             <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 8 }}>
               {t('settings.soundThemeDesc')}
@@ -5768,8 +5768,8 @@ export const Settings: React.FC<{
             <div
               key={row.type}
               style={{
-                borderTop: '1px solid var(--color-border, rgba(128,128,128,0.18))',
                 paddingTop: 12,
+                marginTop: 14,
               }}
             >
               <div id={`sec-sound-row-${row.type}`} style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
