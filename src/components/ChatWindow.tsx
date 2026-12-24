@@ -5598,13 +5598,15 @@ export const ChatWindow: React.FC<{
 
                 >🔄 {t('chat.refreshUITip')}</button>
 
-                <button
+                {!isTutor && (
+                  <button
 
-                  className="tool-btn" style={{ width: '100%', justifyContent: 'flex-start', padding: '6px 10px', fontSize: 13 }}
+                    className="tool-btn" style={{ width: '100%', justifyContent: 'flex-start', padding: '6px 10px', fontSize: 13 }}
 
-                  onClick={() => { handleDeleteChat(); setMoreOpen(false); }}
+                    onClick={() => { handleDeleteChat(); setMoreOpen(false); }}
 
-                >🗑️ {t('chat.deleteChat')}</button>
+                  >🗑️ {t('chat.deleteChat')}</button>
+                )}
 
                 <button
 

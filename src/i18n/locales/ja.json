@@ -30,6 +30,7 @@
   "animCtl.groupProgress": "プログレスバー",
   "animCtl.groupQueue": "リクエストキューのパネル",
   "animCtl.groupScrollbar": "カスタムスクロールバー",
+  "animCtl.groupSearch": "検索パネルの表示/非表示",
   "animCtl.groupSpeedCustom": "カスタム秒数",
   "animCtl.groupSpeedDesc": "「カスタム」モードでは、グループごとに再生速度を個別に調整できます。「グローバルに従う」は上で設定した全体の速度を使用します。特定のグループにプリセット倍率を選んだり、カスタム秒数を入力したりすることもできます。",
   "animCtl.groupSpeedFollow": "グローバルに従う",

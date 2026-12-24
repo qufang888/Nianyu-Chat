@@ -30,6 +30,7 @@
   "animCtl.groupProgress": "Barras de progresso",
   "animCtl.groupQueue": "Painel da fila de pedidos",
   "animCtl.groupScrollbar": "Barra de deslocamento personalizada",
+  "animCtl.groupSearch": "Mostrar/ocultar painel de busca",
   "animCtl.groupSpeedCustom": "Segundos personalizados",
   "animCtl.groupSpeedDesc": "No modo «Personalizado» pode ajustar a velocidade de reprodução de cada grupo individualmente: «Seguir global» usa a velocidade global definida acima; também pode escolher um multiplicador predefinido ou introduzir segundos personalizados para um grupo.",
   "animCtl.groupSpeedFollow": "Seguir global",

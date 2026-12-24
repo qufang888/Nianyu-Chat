@@ -30,6 +30,7 @@
   "animCtl.groupProgress": "진행률 막대",
   "animCtl.groupQueue": "요청 대기열 패널",
   "animCtl.groupScrollbar": "사용자 지정 스크롤바",
+  "animCtl.groupSearch": "검색 패널 표시/숨기기",
   "animCtl.groupSpeedCustom": "사용자 지정 초",
   "animCtl.groupSpeedDesc": "「사용자 지정」모드에서는 그룹별로 재생 속도를 개별 조정할 수 있습니다. 「전역 따르기」는 위에서 설정한 전역 속도를 사용하며, 특정 그룹에 프리셋 배율을 선택하거나 사용자 지정 초를 입력할 수도 있습니다.",
   "animCtl.groupSpeedFollow": "전역 따르기",

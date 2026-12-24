@@ -195,12 +195,16 @@ function AdvancedSection({
   open,
   onToggle,
   children,
+  hasContent = true,
 }: {
   sectionId: string;
   open: boolean;
   onToggle: (id: string) => void;
   children: React.ReactNode;
+  /** 内容为空时（如某分组被关闭后高级项全无），不渲染外壳，不占位置，避免「点了没反应」 */
+  hasContent?: boolean;
 }) {
+  if (!hasContent) return null;
   const { t } = useI18n();
   return (
     <div className="advanced-section" data-open={open ? 'true' : 'false'} data-section-id={sectionId}>
@@ -2452,7 +2456,7 @@ export const Settings: React.FC<{
                 fontWeight: animMode === m ? 600 : undefined,
               }}
             >
-              <input type="radio" checked={animMode === m} onChange={() => setAnimMode(m)} />
+              <input type="radio" checked={animMode === m} onChange={() => { setAnimMode(m); if (m === 'custom') setAdvOpen('adv-appearance', true); }} />
               {t(
                 m === 'all-on'
                   ? 'animCtl.modeAllOn'
@@ -2615,15 +2619,15 @@ export const Settings: React.FC<{
         <div id="sec-cursor" className="section-title">{t('settings.cursor')}<Hint text={t('settings.cursorDesc')} /></div>
         <CursorSettings />
 
-        {/* 高级设置折叠区（v3.0.44）：仅低频/条件项留存，始终挂载以保证搜索可达 */}
+        {/* 高级设置折叠区（v3.0.44）：仅低频/条件项留存，内容为空时不渲染外壳 */}
         <AdvancedSection
           sectionId="adv-appearance"
           open={advOpenMap['adv-appearance'] === true}
           onToggle={toggleAdv}
+          hasContent={animCustom}
         >
-        {/* ===== 分组开关：仅「自定义」档渲染（全开/全关档下它们本就不起作用，展示即误导）===== */}
-        {animCustom && (
-          <>
+        {/* 分组开关：仅「自定义」档有内容（hasContent 由外壳门控，此处不再重复门控） */}
+        <>
             <div id="sec-anim-control" className="section-title" style={{ marginTop: 16 }}>
               {t('animCtl.title')}
             </div>
@@ -2857,7 +2861,6 @@ export const Settings: React.FC<{
               )}
             </div>
           </>
-        )}
 
 
         {/* ===== v2.3.122：琉璃幻境（aura）专属 =====

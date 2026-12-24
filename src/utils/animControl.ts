@@ -388,6 +388,17 @@ export const ANIM_GROUPS: AnimGroupDef[] = [
     selectors: [],
   },
   {
+    id: 'search',
+    labelKey: 'animCtl.groupSearch',
+    // 设置页「最近搜索」面板与消息查找条的弹出/收回动画（popupLinearIn / popupLinearOut）。
+    // 独立成组，用户可在高级动画控制里单独开关、单独调速。
+    selectors: [
+      '.settings-search-history',
+      '.settings-suggest',
+      '.msg-search',
+    ],
+  },
+  {
     id: 'tutorial',
     labelKey: 'animCtl.groupTutorial',
     // v2.3.92 新建组：新手引导高亮环是**无限循环**动画，且新用户首启即默认显示，

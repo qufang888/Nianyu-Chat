@@ -30,6 +30,7 @@
   "animCtl.groupProgress": "Barres de progression",
   "animCtl.groupQueue": "Panneau de la file d’attente des requêtes",
   "animCtl.groupScrollbar": "Barre de défilement personnalisée",
+  "animCtl.groupSearch": "Afficher/masquer le panneau de recherche",
   "animCtl.groupSpeedCustom": "Secondes personnalisées",
   "animCtl.groupSpeedDesc": "En mode « Personnalisé », vous pouvez régler la vitesse de lecture de chaque groupe séparément : « Suivre global » utilise la vitesse globale définie ci-dessus ; vous pouvez aussi choisir un multiplicateur prédéfini ou saisir des secondes personnalisées pour un groupe.",
   "animCtl.groupSpeedFollow": "Suivre global",

@@ -30,6 +30,7 @@
   "animCtl.groupProgress": "Fortschrittsbalken",
   "animCtl.groupQueue": "Panel der Anfrage-Warteschlange",
   "animCtl.groupScrollbar": "Eigene Bildlaufleiste",
+  "animCtl.groupSearch": "Suchfeld ein-/ausblenden",
   "animCtl.groupSpeedCustom": "Eigene Sekunden",
   "animCtl.groupSpeedDesc": "Im Modus „Benutzerdefiniert“ lässt sich die Wiedergabegeschwindigkeit jeder Gruppe einzeln einstellen: „Global folgen“ übernimmt die oben eingestellte globale Geschwindigkeit; alternativ kann für eine einzelne Gruppe ein Voreinstellungs-Multiplikator gewählt oder eine eigene Sekundenzahl eingegeben werden.",
   "animCtl.groupSpeedFollow": "Global folgen",

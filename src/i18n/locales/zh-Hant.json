@@ -30,6 +30,7 @@
   "animCtl.groupProgress": "進度條",
   "animCtl.groupQueue": "請求佇列面板",
   "animCtl.groupScrollbar": "自訂捲軸",
+  "animCtl.groupSearch": "搜尋面板顯示/收回",
   "animCtl.groupSpeedCustom": "自訂秒數",
   "animCtl.groupSpeedDesc": "自訂模式下可單獨調節每個分組的播放速度：「跟隨全域」表示沿用上方的全域速度，也可為單個分組選擇預設倍率或填入自訂秒數。",
   "animCtl.groupSpeedFollow": "跟隨全域",

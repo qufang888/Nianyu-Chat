@@ -172,6 +172,8 @@ export const MiniChat: React.FC = () => {
   const [momentsOpen, setMomentsOpen] = useState(false);
   // 消息查找（🔍）与关系值（💞）开关
   const [searchOpen, setSearchOpen] = useState(false);
+  // 消息查找面板的弹出/收回动画（popupLinearIn / popupLinearOut），归「搜索面板弹出/收回」分组，受高级动画控制独立开关/调速
+  const searchPanel = useRetract(searchOpen ? true : null, 160, 'search');
   const [bondOpen, setBondOpen] = useState(false);
   const [bondRoleId, setBondRoleId] = useState('');
   // 已结束的 streamId 集合，防止同一 AI 消息被重复追加（与 ChatWindow 一致）
@@ -2549,10 +2551,11 @@ export const MiniChat: React.FC = () => {
         </div>
       )}
 
-      {searchOpen && (
+      {searchPanel.shown && (
         <MessageSearch
           messages={allMessagesUnique}
           compact
+          className={searchPanel.leaving ? 'leaving' : undefined}
           onClose={() => setSearchOpen(false)}
           onJump={(msgId) => {
             const el = document.querySelector(`[data-mid="${msgId}"]`);

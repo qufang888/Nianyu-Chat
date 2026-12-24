@@ -15,11 +15,13 @@ export function MessageSearch({
   onJump,
   compact,
   onClose,
+  className,
 }: {
   messages: ChatMessage[];
   onJump: (msgId: number | string) => void;
   compact?: boolean;
   onClose: () => void;
+  className?: string;
 }) {
   const { t } = useI18n();
   const [q, setQ] = useState('');
@@ -77,7 +79,7 @@ export function MessageSearch({
   };
 
   return (
-    <div className={`msg-search${compact ? ' compact' : ''}`}>
+    <div className={`msg-search${compact ? ' compact' : ''}${className ? ' ' + className : ''}`}>
       <div className="msg-search-bar">
         <span className="msg-search-icon">🔍</span>
         <input
