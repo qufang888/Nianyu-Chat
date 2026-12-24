@@ -54,6 +54,7 @@ import {
 import { DEFAULT_MEMORY_SUMMARIZE_PROMPT, DEFAULT_MEMORY_INJECT_PROMPT } from '../utils/builtinPrompts';
 import { Hint } from './Hint';
 import CursorSettings from './CursorSettings';
+import { useRetract } from '../hooks/useRetract';
 import {
   ANIM_GROUPS,
   ANIM_MODES,
@@ -807,6 +808,8 @@ export const Settings: React.FC<{
   // v3.0.31：搜索历史。聚焦且查询为空时显示最近 5 条 + 详情；有输入时切换为候选态。
   const [searchHistory, setSearchHistory] = useState<string[]>(() => loadHistory());
   const [historyDetail, setHistoryDetail] = useState(false);
+  // v3.0.47：最近搜索历史面板的弹出/缩回动画（search 分组，160ms 基准，可在高级动画控制里独立开关/调速）
+  const historyPanel = useRetract((showSuggest && !searchQ.trim()) ? true : null, 160, 'search');
   const [guideOpen, setGuideOpen] = useState(false);
   // ===== 模型管理页（独立二级菜单）搜索：模糊搜索模型配置，点击结果跳转并高亮闪动 3 秒 =====
   const [modelSearchQ, setModelSearchQ] = useState('');
@@ -2087,9 +2090,9 @@ export const Settings: React.FC<{
                 }}
               />
               {/* v3.0.31：空查询聚焦 = 历史态（最近 5 条 + 详情）；有输入 = SearchSuggest 候选态 */}
-              {showSuggest && !searchQ.trim() && (
+              {historyPanel.shown !== null && (
                 <div
-                  className="settings-suggest settings-search-history"
+                  className={`settings-suggest settings-search-history${historyPanel.leaving ? ' leaving' : ''}`}
                   style={{ position: 'absolute', top: 'calc(100% + 2px)', left: 0, width: '100%', maxHeight: '70vh', overflowY: 'auto' }}
                 >
                   <div data-theme-text className="search-suggest-more" style={{ cursor: 'default', color: 'var(--color-text-secondary)' }}>
@@ -2121,7 +2124,10 @@ export const Settings: React.FC<{
                           className="search-suggest-more"
                           style={{ width: 'auto', border: 0, float: 'right' }}
                           title={t('settings.searchHistoryRemove')}
-                          onMouseDown={(e) => e.preventDefault()}
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation(); // 阻止冒泡到外层div的onMouseDown（否则会把词填入搜索框）
+                          }}
                           onClick={(e) => {
                             e.stopPropagation();
                             setSearchHistory(removeHistory(term));
