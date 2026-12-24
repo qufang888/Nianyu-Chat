@@ -657,6 +657,24 @@ export const ChatWindow: React.FC<{
 
   const [showScrollBtn, setShowScrollBtn] = useState(false);
 
+  // 会话切换闸门：点开任意聊天默认就在最底部，切会话期间按钮绝不应出现。
+  // ChatWindow 是单实例、不按 chatId 重新挂载，showScrollBtn / scrollRef /
+  // stickRef 全部跨会话残留。若切会话首帧沿用上一会话的 showScrollBtn=true
+  // 或旧 scrollTop，按钮会直接出现在该位置一帧后被滚底隐藏（「闪了一下」）。
+  // 在渲染阶段按 chatKey 同步置位闸门并清空按钮，直到新会话加载且贴底稳定
+  // 后才解除；期间所有路径（scroll 事件、布局 effect、raf）强制隐藏按钮。
+  // React「按 props 重置 state」模式会丢弃本次渲染并立即重渲染，浏览器
+  // 永远不会绘制残留的 visible 态。
+  const [scrollBtnGate, setScrollBtnGate] = useState(false);
+  const scrollBtnGateRef = useRef(false);
+  const [scrollBtnChatKey, setScrollBtnChatKey] = useState(chatKey);
+  if (scrollBtnChatKey !== chatKey) {
+    setScrollBtnChatKey(chatKey);
+    setShowScrollBtn(false);
+    setScrollBtnGate(true);
+    scrollBtnGateRef.current = true;
+  }
+
   // 刷新 UI 计数器：自增可强制重建输入框并重新聚焦，作为「输入框无法输入」的应急恢复手段
 
   const [refreshNonce, setRefreshNonce] = useState(0);
@@ -1973,6 +1991,10 @@ export const ChatWindow: React.FC<{
     if (!el) return;
 
     const onScroll = () => {
+
+      // 会话切换闸门期间：程序性滚动（切会话/异步加载滚底）不得显示按钮，
+      // 也不得改写粘底跟随状态，避免把 following 误判为「用户已上翻」。
+      if (scrollBtnGateRef.current) return;
 
       const nearBottom = isNearBottom(el);
 
@@ -3437,35 +3459,65 @@ export const ChatWindow: React.FC<{
 
   };
 
-  // v3.0.41：折叠/展开与单条展开会改变内容高度，但不一定触发 scroll 事件，
+  // 会话切换：绘制前瞬时把新会话定位到最底部（软件默认行为）并复位粘底跟随。
+  // 与渲染期闸门配合，确保切会话首帧即「在底部、按钮隐藏」。
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    stickRef.current?.onUserScroll(); // 滚底后复位 following = true
+  }, [chatType, chatId]);
+
+  // 闸门解除：切会话后连续两帧确认已贴底、且无新消息到达后解除闸门。
+  // 依赖 messages.length 是为了覆盖「切会话瞬间消息尚未加载完」的异步窗口：
+  // 每次消息条数变化都重新贴底并重新计两帧，直到内容稳定。
+  // 解除后按钮按真实位置判定（在底部 → 隐藏）；用户之后主动上滑由 onScroll
+  // 正常弹出按钮。闸门期间不调用 onUserScroll 的流式路径判断，避免粘底回归。
+  useLayoutEffect(() => {
+    // 仅闸门开启期间贴底；闸门解除后彻底不干预滚动，
+    // 恢复 v3.0.47 原行为（用户上翻看历史时新消息到达不会被拉回底部）。
+    if (!scrollBtnGateRef.current) return;
+    const stickToBottom = () => {
+      const el = scrollRef.current;
+      if (!el) return;
+      el.scrollTop = el.scrollHeight;
+      stickRef.current?.onUserScroll();
+    };
+    stickToBottom();
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      if (!scrollBtnGateRef.current) return;
+      stickToBottom();
+      raf2 = requestAnimationFrame(() => {
+        if (!scrollBtnGateRef.current) return;
+        stickToBottom();
+        const el = scrollRef.current;
+        scrollBtnGateRef.current = false;
+        setScrollBtnGate(false);
+        setShowScrollBtn(el ? !isNearBottom(el) : false);
+      });
+    });
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chatType, chatId, messages.length]);
+
+  // v3.0.41：折叠/展开与消息增删会改变内容高度，但不一定触发 scroll 事件，
   // 导致「返回底部」按钮残留或该出现时不出现。布局提交后按真实 scrollHeight 重算。
+  // 闸门期间强制隐藏；刻意不调用 onUserScroll，避免打断流式粘底跟随。
   useLayoutEffect(() => {
     const sync = () => {
       const el = scrollRef.current;
       if (!el) return;
-      setShowScrollBtn(!isNearBottom(el));
-      stickRef.current?.onUserScroll();
+      setShowScrollBtn(!scrollBtnGateRef.current && !isNearBottom(el));
     };
     sync();
     // 内容高度可能在提交后的下一帧才最终稳定（图片/CSS 布局），再校准一次
     const raf = requestAnimationFrame(sync);
     return () => cancelAnimationFrame(raf);
-    // 刻意不依赖 messages：流式输出由 followOnContentChange + scroll 监听负责，避免打断粘底跟随
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [collapsed, expandedIds]);
-
-  // v3.0.41：消息数骤减/清空/切到短会话时，若 scrollTop 已是 0，浏览器不产生 scroll 事件，
-  // 纯 UI 同步「返回底部」按钮状态；刻意不调用 onUserScroll，避免影响流式粘底跟随。
-  useLayoutEffect(() => {
-    const sync = () => {
-      const el = scrollRef.current;
-      if (!el) return;
-      setShowScrollBtn(!isNearBottom(el));
-    };
-    sync();
-    const raf = requestAnimationFrame(sync);
-    return () => cancelAnimationFrame(raf);
-  }, [chatType, chatId, messages.length]);
 
 
 
@@ -6516,7 +6568,7 @@ export const ChatWindow: React.FC<{
 
         <button
 
-          className={`scroll-to-bottom${showScrollBtn ? ' visible' : ''}`}
+          className={`scroll-to-bottom${showScrollBtn && !scrollBtnGate ? ' visible' : ''}`}
 
           onClick={scrollToBottom}
 
