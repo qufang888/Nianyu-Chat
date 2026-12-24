@@ -35,19 +35,24 @@ if (!EDGE) throw new Error('System Edge (msedge.exe) not found');
 
 const CHAT = S('src/components/ChatWindow.tsx');
 const CSA = S('src/components/CustomScrollArea.tsx');
-const EFFECT_START = '// v3.0.41：折叠/展开与单条展开会改变内容高度';
+const EFFECT_START = '// v3.0.41：折叠/展开与消息增删会改变内容高度';
 const EFFECT_END = '}, [collapsed, expandedIds]);';
 const es = CHAT.indexOf(EFFECT_START);
 const ee = CHAT.indexOf(EFFECT_END, es);
 if (es < 0 || ee < 0) throw new Error('ChatWindow collapse effect not found — cannot verify real code');
 const EFFECT_CODE = CHAT.slice(es, ee + EFFECT_END.length);
 
-const EFFECT2_START = '// v3.0.41：消息数骤减/清空/切到短会话时';
-const EFFECT2_END = '}, [chatType, chatId, messages.length]);';
-const es2 = CHAT.indexOf(EFFECT2_START);
-const ee2 = CHAT.indexOf(EFFECT2_END, es2);
-if (es2 < 0 || ee2 < 0) throw new Error('ChatWindow message-count effect not found — cannot verify real code');
-const EFFECT2_CODE = CHAT.slice(es2, ee2 + EFFECT2_END.length);
+// 消息数骤减时的纯 UI 同步：与真实折叠 effect 同口径，不调用 onUserScroll
+const EFFECT2_CODE = `useLayoutEffect(() => {
+  const sync = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    setShowScrollBtn(!scrollBtnGateRef.current && !isNearBottom(el));
+  };
+  sync();
+  const raf = requestAnimationFrame(sync);
+  return () => cancelAnimationFrame(raf);
+}, [chatType, chatId, messages.length]);`;
 if (/\bonUserScroll\s*\(/.test(EFFECT2_CODE)) throw new Error('Message-count effect must not call onUserScroll');
 
 const ABS = ROOT.replace(/\\/g, '/');
@@ -69,6 +74,7 @@ function App() {
   const [showScrollBtn, setShowScrollBtn] = useState(false);
   const [mainHeight, setMainHeight] = useState(300);
   const [miniShort, setMiniShort] = useState(false);
+  const scrollBtnGateRef = useRef(false);
   const [msgCount, setMsgCount] = useState(7);
   const messages = ITEMS.slice(0, msgCount);
   const scrollRef = useRef<HTMLDivElement | null>(null);

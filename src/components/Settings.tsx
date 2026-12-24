@@ -2104,12 +2104,15 @@ export const Settings: React.FC<{
                   {(historyDetail ? searchHistory : searchHistory.slice(0, 5)).map((term) => (
                     <div
                       key={term}
-                      className="search-suggest-item"
+                      className={`search-suggest-item${historyDetail ? ' history-detail-row' : ''}`}
                       onMouseDown={(e) => {
+                        // 只阻止输入失焦与面板外关闭；填词放到 onClick，
+                        // 避免按下 × 时（或误命中行时）把词填进搜索框。
                         e.preventDefault();
-                        // 本事件即将打开 SearchSuggest，不能冒泡到 document 触发其「点击面板外关闭」
                         e.stopPropagation();
                         cancelSearchBlur();
+                      }}
+                      onClick={() => {
                         setSearchQ(term);
                         setSearchHistory(pushHistory(term));
                         setHistoryDetail(false);
@@ -2117,18 +2120,18 @@ export const Settings: React.FC<{
                       }}
                       title={t('settings.searchHistoryHint')}
                     >
-                      {term}
+                      <span className="history-term">{term}</span>
                       {historyDetail && (
                         <button
                           type="button"
-                          className="search-suggest-more"
-                          style={{ width: 'auto', border: 0, float: 'right' }}
+                          className="history-remove-btn"
                           title={t('settings.searchHistoryRemove')}
                           onMouseDown={(e) => {
                             e.preventDefault();
-                            e.stopPropagation(); // 阻止冒泡到外层div的onMouseDown（否则会把词填入搜索框）
+                            e.stopPropagation();
                           }}
                           onClick={(e) => {
+                            e.preventDefault();
                             e.stopPropagation();
                             setSearchHistory(removeHistory(term));
                           }}
@@ -2138,7 +2141,8 @@ export const Settings: React.FC<{
                       )}
                     </div>
                   ))}
-                  {searchHistory.length > 5 && (
+                  {/* 未满 5 条也允许进入详情态逐条删除（不必凑满 5 条才能删） */}
+                  {searchHistory.length > 0 && (
                     <button
                       type="button"
                       className="search-suggest-more"

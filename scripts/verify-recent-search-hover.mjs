@@ -357,16 +357,15 @@ function buildDom(hoverNodeFlag = '') {
     states: hoverNodeFlag === 'title' ? ['hover'] : [],
   });
   const item1 = new Element('div', {
-    classes: ['search-suggest-item'], attrs: { title: '点击历史词可快速搜索' },
+    classes: ['search-suggest-item', 'history-detail-row'], attrs: { title: '点击历史词可快速搜索' },
     states: hoverNodeFlag === 'item' ? ['hover'] : [],
   });
   const item2 = new Element('div', {
     classes: ['search-suggest-item'], attrs: { title: '点击历史词可快速搜索' },
   });
   const removeBtn = new Element('button', {
-    classes: ['search-suggest-more'],
+    classes: ['history-remove-btn'],
     attrs: { type: 'button', title: '删除该历史' },
-    inline: { width: 'auto', border: '0', float: 'right' },
     states: hoverNodeFlag === 'removeBtn' ? ['hover'] : [],
   });
   const expandBtn = new Element('button', {
@@ -471,21 +470,38 @@ const { code: js } = await transform(settings, { loader: 'tsx', format: 'esm', t
 const histStart = settings.indexOf('settings-search-history');
 const histBlock = settings.slice(histStart, settings.indexOf('<SearchSuggest', histStart));
 const mdStart = histBlock.indexOf('onMouseDown={(e) => {');
-const mdBlock = histBlock.slice(mdStart, histBlock.indexOf('title={t(', mdStart));
+const mdEnd = histBlock.indexOf('onClick={() => {', mdStart);
+const mdBlock = histBlock.slice(mdStart, mdEnd);
+const clickStart = mdEnd;
+const clickBlock = histBlock.slice(clickStart, histBlock.indexOf('title={t(', clickStart));
+const removeBtnStart = histBlock.indexOf('className="history-remove-btn"');
+const removeBtnBlock = histBlock.slice(removeBtnStart, histBlock.indexOf('</button>', removeBtnStart));
 for (const [name, re] of [
   ['e.preventDefault()', /e\.preventDefault\(\)/],
   ['e.stopPropagation()', /e\.stopPropagation\(\)/],
   ['cancelSearchBlur()', /cancelSearchBlur\(\)/],
+]) {
+  ok(`历史词行 onMouseDown 保留 ${name}`, re.test(mdBlock));
+}
+ok('历史词行 onMouseDown 不再填词（避免误命中时填入搜索框）', !/setSearchQ/.test(mdBlock));
+for (const [name, re] of [
   ['setSearchQ(term)', /setSearchQ\(term\)/],
   ['setSearchHistory(pushHistory(term))', /setSearchHistory\(pushHistory\(term\)\)/],
   ['setHistoryDetail(false)', /setHistoryDetail\(false\)/],
   ['setShowSuggest(true)', /setShowSuggest\(true\)/],
 ]) {
-  ok(`历史词行 onMouseDown 保留 ${name}`, re.test(mdBlock));
+  ok(`历史词行 onClick 保留 ${name}`, re.test(clickBlock));
 }
-ok('esbuild 转译成功且包含历史词行点击链', js.includes('cancelSearchBlur()') && js.includes('pushHistory(term)'));
+ok('单条 × 按钮 onClick 阻止冒泡并删除该条', /e\.stopPropagation\(\)/.test(removeBtnBlock)
+  && /setSearchHistory\(removeHistory\(term\)\)/.test(removeBtnBlock));
+ok('单条 × 按钮 onMouseDown 阻止冒泡且独立可点', /className="history-remove-btn"/.test(removeBtnBlock)
+  && /onMouseDown/.test(removeBtnBlock) && !/float/.test(removeBtnBlock));
+ok('未满 5 条也显示详情入口（searchHistory.length > 0）',
+  /\{searchHistory\.length > 0 && \([\s\S]*?setHistoryDetail\(\(v\) => !v\)/.test(histBlock));
+ok('esbuild 转译成功且包含历史词行点击链', js.includes('cancelSearchBlur()') && js.includes('pushHistory(term)')
+  && js.includes('removeHistory(term)'));
 ok('历史词行未新增 onMouseEnter / active 类（纯 CSS hover 方案，不改点击行为）',
-  !/onMouseEnter/.test(histBlock) && /className="search-suggest-item"/.test(histBlock));
+  !/onMouseEnter/.test(histBlock) && /className=\{`search-suggest-item/.test(histBlock));
 ok('标题行仍为纯 div（无 onMouseDown / onClick）',
   /<div data-theme-text className="search-suggest-more"[^>]*>\s*\{t\('settings\.searchHistoryRecent'\)\}/.test(histBlock));
 
@@ -502,8 +518,8 @@ const mutants = [
   ['M4 追加更高特异性标题 hover 覆盖规则', css + m4Override, 'titleNoBg'],
   ['M5 给新规则写死颜色 #ffffff', css.replace(hoverRule, hoverRule.replace('var(--color-search-active-bg)', '#ffffff')), 'noHardcodedColor'],
   ['M6 把 × 按钮行 hover 色改回 --color-primary-ink',
-    css.replace('.settings-search-history .search-suggest-item:hover .search-suggest-more {\n  color: var(--color-search-active-text);\n}',
-      '.settings-search-history .search-suggest-item:hover .search-suggest-more {\n  color: var(--color-primary-ink);\n}'), 'removeBtnReadable'],
+    css.replace('.settings-search-history .search-suggest-item.history-detail-row:hover .history-remove-btn {\n  color: var(--color-search-active-text);\n}',
+      '.settings-search-history .search-suggest-item.history-detail-row:hover .history-remove-btn {\n  color: var(--color-primary-ink);\n}'), 'removeBtnReadable'],
 ];
 for (const [label, mutated, key] of mutants) {
   const R = cssAssertions(mutated);

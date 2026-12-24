@@ -657,23 +657,17 @@ export const ChatWindow: React.FC<{
 
   const [showScrollBtn, setShowScrollBtn] = useState(false);
 
-  // 会话切换闸门：点开任意聊天默认就在最底部，切会话期间按钮绝不应出现。
-  // ChatWindow 是单实例、不按 chatId 重新挂载，showScrollBtn / scrollRef /
-  // stickRef 全部跨会话残留。若切会话首帧沿用上一会话的 showScrollBtn=true
-  // 或旧 scrollTop，按钮会直接出现在该位置一帧后被滚底隐藏（「闪了一下」）。
-  // 在渲染阶段按 chatKey 同步置位闸门并清空按钮，直到新会话加载且贴底稳定
-  // 后才解除；期间所有路径（scroll 事件、布局 effect、raf）强制隐藏按钮。
-  // React「按 props 重置 state」模式会丢弃本次渲染并立即重渲染，浏览器
-  // 永远不会绘制残留的 visible 态。
-  const [scrollBtnGate, setScrollBtnGate] = useState(false);
-  const scrollBtnGateRef = useRef(false);
-  const [scrollBtnChatKey, setScrollBtnChatKey] = useState(chatKey);
-  if (scrollBtnChatKey !== chatKey) {
-    setScrollBtnChatKey(chatKey);
-    setShowScrollBtn(false);
-    setScrollBtnGate(true);
-    scrollBtnGateRef.current = true;
-  }
+  // 首屏闸门：点开任意聊天默认就在最底部，首屏滚底稳定前按钮绝不应出现。
+  // App.tsx 给 ChatWindow 加了 key={type:id}，切会话是卸载重挂载（全新实例），
+  // 因此闸门初始即为开启：挂载首帧 showScrollBtn=false 且 gate=true，
+  // 在 messages 加载/贴底稳定前，所有路径（scroll、布局 effect、raf）都
+  // 强制隐藏按钮；稳定后再解除并按真实位置判定，此后用户主动上滑正常弹出。
+  // 这修复了「气泡下方操作栏还没弹出来，回到底部按钮却先闪一帧后消失」。
+  const [scrollBtnGate, setScrollBtnGate] = useState(true);
+  const scrollBtnGateRef = useRef(true);
+  // 首屏阶段标记：仅此期间允许消息条数变化续期闸门；一旦用户真实滚动过
+  // 就永久退出首屏阶段，之后新消息到达不再续期、更不会强制拉回底部。
+  const initialScrollPhaseRef = useRef(true);
 
   // 刷新 UI 计数器：自增可强制重建输入框并重新聚焦，作为「输入框无法输入」的应急恢复手段
 
@@ -1992,9 +1986,13 @@ export const ChatWindow: React.FC<{
 
     const onScroll = () => {
 
-      // 会话切换闸门期间：程序性滚动（切会话/异步加载滚底）不得显示按钮，
+      // 首屏闸门期间：程序性滚动（挂载/异步加载滚底）不得显示按钮，
       // 也不得改写粘底跟随状态，避免把 following 误判为「用户已上翻」。
       if (scrollBtnGateRef.current) return;
+
+      // 闸门已解除后发生的滚动 = 用户主动滚动：退出首屏阶段，
+      // 此后消息条数变化不再续期闸门、不强制贴底。
+      initialScrollPhaseRef.current = false;
 
       const nearBottom = isNearBottom(el);
 
@@ -3459,8 +3457,8 @@ export const ChatWindow: React.FC<{
 
   };
 
-  // 会话切换：绘制前瞬时把新会话定位到最底部（软件默认行为）并复位粘底跟随。
-  // 与渲染期闸门配合，确保切会话首帧即「在底部、按钮隐藏」。
+  // 挂载 / 会话切换：绘制前瞬时把新会话定位到最底部（软件默认行为）并复位粘底跟随。
+  // 与首屏闸门配合，确保切会话首帧即「在底部、按钮隐藏」。
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -3468,28 +3466,31 @@ export const ChatWindow: React.FC<{
     stickRef.current?.onUserScroll(); // 滚底后复位 following = true
   }, [chatType, chatId]);
 
-  // 闸门解除：切会话后连续两帧确认已贴底、且无新消息到达后解除闸门。
-  // 依赖 messages.length 是为了覆盖「切会话瞬间消息尚未加载完」的异步窗口：
-  // 每次消息条数变化都重新贴底并重新计两帧，直到内容稳定。
-  // 解除后按钮按真实位置判定（在底部 → 隐藏）；用户之后主动上滑由 onScroll
-  // 正常弹出按钮。闸门期间不调用 onUserScroll 的流式路径判断，避免粘底回归。
+  // 闸门续期与解除：首屏及每次消息条数变化（覆盖异步加载晚到）都重新贴底
+  // 并续期闸门，连续两帧确认稳定贴底后才解除。解除时按钮按真实位置判定
+  // （在底部 → 隐藏）；此后用户主动上滑由 onScroll 正常弹出。
+  // 仅在首屏/消息加载窗口运行，不介入流式输出与用户上翻后的滚动行为。
   useLayoutEffect(() => {
-    // 仅闸门开启期间贴底；闸门解除后彻底不干预滚动，
-    // 恢复 v3.0.47 原行为（用户上翻看历史时新消息到达不会被拉回底部）。
-    if (!scrollBtnGateRef.current) return;
+    // 用户已主动滚动过 → 永久退出首屏阶段，不续期、不贴底，
+    // 避免上翻读历史时新消息到达被拉回底部。
+    if (!initialScrollPhaseRef.current) return;
+    let cancelled = false;
     const stickToBottom = () => {
       const el = scrollRef.current;
       if (!el) return;
       el.scrollTop = el.scrollHeight;
       stickRef.current?.onUserScroll();
     };
+    scrollBtnGateRef.current = true;
+    setScrollBtnGate(true);
+    setShowScrollBtn(false);
     stickToBottom();
     let raf2 = 0;
     const raf1 = requestAnimationFrame(() => {
-      if (!scrollBtnGateRef.current) return;
+      if (cancelled) return;
       stickToBottom();
       raf2 = requestAnimationFrame(() => {
-        if (!scrollBtnGateRef.current) return;
+        if (cancelled) return;
         stickToBottom();
         const el = scrollRef.current;
         scrollBtnGateRef.current = false;
@@ -3498,6 +3499,7 @@ export const ChatWindow: React.FC<{
       });
     });
     return () => {
+      cancelled = true;
       cancelAnimationFrame(raf1);
       cancelAnimationFrame(raf2);
     };

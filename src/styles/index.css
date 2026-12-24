@@ -4695,6 +4695,41 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
 .settings-search-history > div.search-suggest-more:hover {
   background: transparent;
 }
+/* 历史详情态：flex 布局让词与 × 分列，长词 ellipsis 不挤压 × 的可点击区；
+   × 为独立 button，阻止冒泡后只删除该条，绝不把词填入搜索框。 */
+.settings-search-history .search-suggest-item.history-detail-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.settings-search-history .search-suggest-item.history-detail-row .history-term {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.settings-search-history .search-suggest-item.history-detail-row .history-remove-btn {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: 16px;
+  line-height: 24px;
+  text-align: center;
+  cursor: pointer;
+}
+.settings-search-history .search-suggest-item.history-detail-row:hover .history-remove-btn {
+  color: var(--color-search-active-text);
+}
+.settings-search-history .search-suggest-item.history-detail-row .history-remove-btn:hover {
+  background: var(--color-hover);
+}
 
 /* ===== 需求 13：聊天列表顶部搜索框 ===== */
 .list-search-row {
