@@ -92,7 +92,9 @@ import {
   previewThemeSound,
   SOUND_THEMES,
   SOUND_THEME_LABEL_KEYS,
-  type SoundTheme,
+  type CustomSoundId,
+  type SoundThemeConfig,
+  type SoundThemeId,
   type SoundType,
 } from '../utils/sound';
 // v3.0.3：桌宠动画细调的唯一真源（与角色窗共用同一份 ⇒ 设置页的换算示例与实际表现一致）。
@@ -1457,7 +1459,13 @@ export const Settings: React.FC<{
     patch({ miniWindow: next });
     api.saveSettings({ miniWindow: next }).then(reloadSettings);
   };
-  const patchSound = (p: Partial<typeof sound>) => patch({ sound: { ...sound, ...p } });
+  /** v3.0.44：音效设置统一落盘口径——传完整 sound 对象并立刻失效 sound.ts 缓存，
+   *  避免连续读旧闭包 sound 互相覆盖（db.saveSettings 对 sound 是整体替换）。 */
+  const saveSound = (next: typeof sound) => {
+    patch({ sound: next });
+    api.saveSettings({ sound: next }).then(reloadSettings);
+    invalidateSoundCache();
+  };
 
   // 生图 / TTS / ASR 模型名拉取：复用 OpenAI 兼容 /models，按类型关键字过滤后填入 ComboBox 建议列表
   // （v2.3.39 起由原生 datalist 改为可滚动组合框），用户既能从下拉选也能手填。
@@ -1495,28 +1503,116 @@ export const Settings: React.FC<{
   };
 
 
-  // 自定义音效：选择本地 MP3/WAV 文件并保存
+  // ===== v3.0.44：音效主题管理（轻吟 + 自定义主题）=====
+  const soundTheme: SoundThemeId = sound.theme || 'user';
+  const soundThemes: SoundThemeConfig[] = sound.themes || [];
+  const [renameThemeId, setRenameThemeId] = useState<CustomSoundId | null>(null);
+  const [renameText, setRenameText] = useState('');
+
+  const newThemeId = (): CustomSoundId =>
+    `ct-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}` as CustomSoundId;
+  const nextThemeName = (): string => {
+    const used = new Set(soundThemes.map((x) => x.name));
+    let n = soundThemes.length + 1;
+    while (used.has(t('settings.soundThemeMy', { n }))) n++;
+    return t('settings.soundThemeMy', { n });
+  };
+  const notifySilentPreview = (ok: boolean) => {
+    if (!ok) showToast(t('settings.soundThemePreviewSilent'), { duration: 2000 });
+  };
+
+  const switchTheme = (id: SoundThemeId) => {
+    saveSound({ ...sound, theme: id });
+    void previewThemeSound(id).then(notifySilentPreview);
+  };
+  const createEmptyTheme = () => {
+    const cfg: SoundThemeConfig = {
+      id: newThemeId(),
+      name: nextThemeName(),
+      base: null,
+      files: {},
+      createdAt: Date.now(),
+    };
+    saveSound({ ...sound, theme: cfg.id, themes: [...soundThemes, cfg] });
+    showToast(t('settings.soundThemePreviewSilent'), { duration: 2000 });
+  };
+  const renameTheme = (id: CustomSoundId, name: string) => {
+    const trimmed = name.trim().slice(0, 24);
+    if (!trimmed) return;
+    saveSound({
+      ...sound,
+      themes: soundThemes.map((x) => (x.id === id ? { ...x, name: trimmed } : x)),
+    });
+    setRenameThemeId(null);
+  };
+  const deleteTheme = async (id: CustomSoundId) => {
+    const cfg = soundThemes.find((x) => x.id === id);
+    if (!cfg) return;
+    const ok = await api.showConfirm!(t('settings.soundThemeDeleteConfirm', { name: cfg.name }));
+    if (!ok) return;
+    saveSound({
+      ...sound,
+      theme: soundTheme === id ? 'user' : soundTheme,
+      themes: soundThemes.filter((x) => x.id !== id),
+    });
+    if (renameThemeId === id) setRenameThemeId(null);
+  };
+
+  /** 在「轻吟」下导入/重置 → 自动克隆 base:'user' 自定义主题并切为当前；绝不写 sound.custom */
+  const ensureWritableTheme = (): { next: typeof sound; themeId: CustomSoundId } => {
+    if (soundTheme !== 'user' && soundThemes.some((x) => x.id === soundTheme)) {
+      return { next: sound, themeId: soundTheme as CustomSoundId };
+    }
+    const cfg: SoundThemeConfig = {
+      id: newThemeId(),
+      name: nextThemeName(),
+      base: 'user',
+      files: {},
+      createdAt: Date.now(),
+    };
+    return { next: { ...sound, theme: cfg.id, themes: [...soundThemes, cfg] }, themeId: cfg.id };
+  };
+
+  // 自定义音效：按 `theme:${themeId}:${type}` 命名隔离，main.ts 现有 sanitize 会把 ':' 换成 '_'
   const pickSound = async (type: SoundType) => {
     const src = await api.pickAudioFile();
     if (!src) return;
-    const fname = await api.setCustomSound({ key: type, srcPath: src });
+    const { next, themeId } = ensureWritableTheme();
+    const fname = await api.setCustomSound({ key: `theme:${themeId}:${type}`, srcPath: src });
     if (!fname) {
       showToast(t('common.failed'));
       return;
     }
-    const custom = { ...(sound.custom || { error: null, click: null, notification: null }), [type]: fname };
-    patchSound({ custom });
-    api.saveSettings({ sound: { ...sound, custom } }).then(reloadSettings);
-    invalidateSoundCache();
+    const themes = (next.themes || []).map((cfg) =>
+      cfg.id === themeId ? { ...cfg, files: { ...cfg.files, [type]: fname } } : cfg
+    );
+    saveSound({ ...next, themes });
   };
-  const resetSound = (type: SoundType) => {
-    const custom = { ...(sound.custom || { error: null, click: null, notification: null }), [type]: null };
-    patchSound({ custom });
-    api.saveSettings({ sound: { ...sound, custom } }).then(reloadSettings);
-    invalidateSoundCache();
+  const resetSound = async (type: SoundType) => {
+    const { next, themeId } = ensureWritableTheme();
+    const themes = (next.themes || []).map((cfg) => {
+      if (cfg.id !== themeId) return cfg;
+      const files = { ...cfg.files };
+      delete files[type];
+      return { ...cfg, files };
+    });
+    saveSound({ ...next, themes });
   };
-  const previewSoundType = (type: SoundType) => {
-    void previewSound(type);
+  const previewSoundType = async (type: SoundType) => {
+    notifySilentPreview(await previewSound(type));
+  };
+  const rowStatusText = (type: SoundType): string => {
+    if (soundTheme === 'user') return t(SOUND_THEME_LABEL_KEYS.user);
+    const cfg = soundThemes.find((x) => x.id === soundTheme);
+    if (!cfg) return t('settings.soundThemeSilent');
+    const file = cfg.files[type];
+    if (file) return file;
+    return cfg.base === 'user' ? t('settings.soundThemeInheritUser') : t('settings.soundThemeSilent');
+  };
+  const resetRowDisabled = (type: SoundType): boolean => {
+    if (soundTheme === 'user') return true;
+    const cfg = soundThemes.find((x) => x.id === soundTheme);
+    return !cfg?.files?.[type];
   };
 
   // 一键恢复初始设置：弹出选择框，让用户决定保留或清空 API Key 与模型
@@ -5573,9 +5669,7 @@ export const Settings: React.FC<{
             checked={!!sound.enabled}
             onChange={(e) => {
               const v = e.target.checked;
-              patchSound({ enabled: v });
-              api.saveSettings({ sound: { ...sound, enabled: v } }).then(reloadSettings);
-              invalidateSoundCache();
+              saveSound({ ...sound, enabled: v });
             }}
           />
           <span>{t('settings.soundEnabled')}</span>
@@ -5593,9 +5687,7 @@ export const Settings: React.FC<{
             value={Math.round((sound.volume ?? 0.7) * 100)}
             onChange={(e) => {
               const v = Number(e.target.value) / 100;
-              patchSound({ volume: v });
-              api.saveSettings({ sound: { ...sound, volume: v } }).then(reloadSettings);
-              invalidateSoundCache();
+              saveSound({ ...sound, volume: v });
             }}
             style={{ width: '100%', marginTop: 6 }}
           />
@@ -5603,39 +5695,33 @@ export const Settings: React.FC<{
 
         {/* 各音效自定义（MP3 / WAV） */}
         <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 560 }}>
-          {/* v2.3.111 需求 3：音效主题选择器（6 套内置主题，每套覆盖全部 5 类音效；v3.0.40 删除 popup）。
-              选择即落盘 + 即时生效（invalidateSoundCache）+ 即时试听代表音；
-              每类下方的「导入外部音效」保留，优先级仍高于主题（见 sound.ts 解析链）。 */}
-          <div style={{ borderTop: '1px solid var(--color-border, rgba(128,128,128,0.18))', paddingTop: 12 }}>
+          {/* v3.0.44：音效主题管理 —— 仅「轻吟」+ 用户自建自定义主题。
+              选择即落盘 + 失效缓存 + 试听代表音；自定义主题可新建空主题/改名/删除。 */}
+          <div id="sec-sound-theme" style={{ borderTop: '1px solid var(--color-border, rgba(128,128,128,0.18))', paddingTop: 12 }}>
             <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{t('settings.soundTheme')}</div>
             <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 8 }}>
               {t('settings.soundThemeDesc')}
             </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {SOUND_THEMES.map((th: SoundTheme) => {
-                const active = (sound.theme || 'user') === th;
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              {SOUND_THEMES.map((th) => {
+                const active = soundTheme === th;
+                const label = t(SOUND_THEME_LABEL_KEYS[th]);
                 return (
                   <span key={th} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                     <button
                       type="button"
                       className={active ? 'btn-primary' : 'btn-ghost'}
                       aria-pressed={active}
-                      onClick={() => {
-                        patchSound({ theme: th });
-                        api.saveSettings({ sound: { ...sound, theme: th } }).then(reloadSettings);
-                        invalidateSoundCache();
-                        // 选择即时预览：播该主题的代表音（messageSend）
-                        void previewThemeSound(th);
-                      }}
+                      onClick={() => switchTheme(th)}
                     >
-                      {t(SOUND_THEME_LABEL_KEYS[th])}
+                      {label}
                     </button>
                     <button
                       type="button"
                       className="btn-ghost"
-                      title={`${t('settings.soundPreview')} · ${t(SOUND_THEME_LABEL_KEYS[th])}`}
-                      aria-label={`${t('settings.soundPreview')} · ${t(SOUND_THEME_LABEL_KEYS[th])}`}
-                      onClick={() => void previewThemeSound(th)}
+                      title={`${t('settings.soundPreview')} · ${label}`}
+                      aria-label={`${t('settings.soundPreview')} · ${label}`}
+                      onClick={() => void previewThemeSound(th).then(notifySilentPreview)}
                     >
                       ▶
                     </button>
@@ -5643,37 +5729,110 @@ export const Settings: React.FC<{
                 );
               })}
             </div>
+            <div style={{ fontSize: 13, fontWeight: 600, marginTop: 12, marginBottom: 6 }}>
+              {t('settings.soundThemeCustom')}
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <button type="button" className="btn-ghost" onClick={createEmptyTheme}>
+                + {t('settings.soundThemeNew')}
+              </button>
+              {soundThemes.length === 0 && (
+                <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+                  {t('settings.soundThemeEmpty')}
+                </span>
+              )}
+            </div>
+            {soundThemes.map((cfg) => {
+              const active = soundTheme === cfg.id;
+              const renaming = renameThemeId === cfg.id;
+              return (
+                <div key={cfg.id} style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+                  <button
+                    type="button"
+                    className={active ? 'btn-primary' : 'btn-ghost'}
+                    aria-pressed={active}
+                    onClick={() => switchTheme(cfg.id)}
+                  >
+                    {cfg.name}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    title={`${t('settings.soundPreview')} · ${cfg.name}`}
+                    aria-label={`${t('settings.soundPreview')} · ${cfg.name}`}
+                    onClick={() => void previewThemeSound(cfg.id).then(notifySilentPreview)}
+                  >
+                    ▶
+                  </button>
+                  {renaming ? (
+                    <>
+                      <input
+                        type="text"
+                        value={renameText}
+                        maxLength={24}
+                        aria-label={t('settings.soundThemeName')}
+                        style={{ width: 160, fontSize: 12, padding: '4px 6px' }}
+                        onChange={(e) => setRenameText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') renameTheme(cfg.id, renameText);
+                          if (e.key === 'Escape') setRenameThemeId(null);
+                        }}
+                      />
+                      <button type="button" className="btn-primary" onClick={() => renameTheme(cfg.id, renameText)}>
+                        {t('common.save')}
+                      </button>
+                      <button type="button" className="btn-ghost" onClick={() => setRenameThemeId(null)}>
+                        {t('common.cancel')}
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        onClick={() => { setRenameThemeId(cfg.id); setRenameText(cfg.name); }}
+                      >
+                        {t('settings.soundThemeRename')}
+                      </button>
+                      <button type="button" className="btn-ghost" onClick={() => void deleteTheme(cfg.id)}>
+                        {t('settings.soundThemeDelete')}
+                      </button>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+            <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 8 }}>
+              {t('settings.soundThemeCloneTip')}
+            </div>
           </div>
-          {SOUND_ROWS.map((row) => {
-            const customVal = (sound.custom || ({} as any))[row.type] || null;
-            return (
-              <div
-                key={row.type}
-                style={{
-                  borderTop: '1px solid var(--color-border, rgba(128,128,128,0.18))',
-                  paddingTop: 12,
-                }}
-              >
-                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{t(row.labelKey)}</div>
-                <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 8 }}>
-                  {/* v2.3.111：无自定义文件时显示当前主题名（而非笼统的「内置默认」），
-                      让用户明确知道这行音效正跟随哪套主题 */}
-                  {t('settings.soundCurrent')}：{customVal ? customVal : t(SOUND_THEME_LABEL_KEYS[sound.theme || 'user'])}
-                </div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <button className="btn-ghost" onClick={() => pickSound(row.type)}>
-                    {t('settings.soundPick')}
-                  </button>
-                  <button className="btn-ghost" onClick={() => previewSoundType(row.type)}>
-                    {t('settings.soundPreview')}
-                  </button>
-                  <button className="btn-ghost" onClick={() => resetSound(row.type)} disabled={!customVal}>
-                    {t('settings.soundReset')}
-                  </button>
-                </div>
+          {SOUND_ROWS.map((row) => (
+            <div
+              key={row.type}
+              style={{
+                borderTop: '1px solid var(--color-border, rgba(128,128,128,0.18))',
+                paddingTop: 12,
+              }}
+            >
+              <div id={`sec-sound-row-${row.type}`} style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+                {t(row.labelKey)}
               </div>
-            );
-          })}
+              <div data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 8 }}>
+                {t('settings.soundCurrent')}：{rowStatusText(row.type)}
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button className="btn-ghost" onClick={() => void pickSound(row.type)}>
+                  {t('settings.soundPick')}
+                </button>
+                <button className="btn-ghost" onClick={() => void previewSoundType(row.type)}>
+                  {t('settings.soundPreview')}
+                </button>
+                <button className="btn-ghost" onClick={() => void resetSound(row.type)} disabled={resetRowDisabled(row.type)}>
+                  {t('settings.soundReset')}
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
 
         </div>{/* end cat-extensions */}

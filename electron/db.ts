@@ -15,6 +15,12 @@ import type {
 } from '../src/types';
 import { DEFAULT_SETTINGS, TTS_PROVIDERS } from '../src/types';
 import type { CharacterRuntimeSettings, DesktopCharacter } from '../src/types';
+import type {
+  CustomSoundId,
+  SoundThemeConfig,
+  SoundThemeId,
+  SoundType,
+} from '../src/types';
 import {
   listSkills,
   getSkill,
@@ -1340,6 +1346,79 @@ class DataManager {
               : raw.enableAnimations === false
                 ? 'all-off'
                 : 'all-on';
+        }
+        // v3.0.44：音效主题收敛为「轻吟 + 用户自定义主题」。
+        // 1) 旧主题 id（default/aurora/crystal/wood/bubble/chime）→ 'user'；
+        // 2) 旧 sound.custom 有非 null 文件 → 一次性迁移为 ct-legacy 自定义主题（base:'user'）
+        //    并设为当前主题，同时删除 legacy custom 字段；
+        // 3) 过滤脏 themes 配置（非法 id / 重复 id / 非字符串文件）。
+        {
+          const rawSound = (raw.sound && typeof raw.sound === 'object'
+            ? raw.sound
+            : {}) as Record<string, unknown>;
+          const soundTypes: SoundType[] = ['error', 'click', 'notification', 'miniPopup', 'messageSend'];
+          const themes: SoundThemeConfig[] = [];
+          const seen = new Set<string>();
+          if (Array.isArray(rawSound.themes)) {
+            for (const t of rawSound.themes) {
+              if (!t || typeof t !== 'object') continue;
+              const o = t as Record<string, unknown>;
+              if (typeof o.id !== 'string' || !o.id.startsWith('ct-') || seen.has(o.id)) continue;
+              const files: Partial<Record<SoundType, string>> = {};
+              const rf = o.files && typeof o.files === 'object'
+                ? (o.files as Record<string, unknown>)
+                : {};
+              for (const k of soundTypes) {
+                const f = rf[k];
+                if (typeof f === 'string' && f) files[k] = f;
+              }
+              seen.add(o.id);
+              themes.push({
+                id: o.id as CustomSoundId,
+                name: typeof o.name === 'string' && o.name.trim()
+                  ? o.name.trim().slice(0, 24)
+                  : '我的音效',
+                base: o.base === 'user' ? 'user' : null,
+                files,
+                createdAt: typeof o.createdAt === 'number' ? o.createdAt : undefined,
+              });
+            }
+          }
+          const themeId: SoundThemeId =
+            typeof rawSound.theme === 'string' &&
+            (rawSound.theme === 'user' || rawSound.theme.startsWith('ct-'))
+              ? (rawSound.theme as SoundThemeId)
+              : 'user';
+          const rawCustom = rawSound.custom && typeof rawSound.custom === 'object'
+            ? (rawSound.custom as Record<string, unknown>)
+            : {};
+          const legacyFiles: Partial<Record<SoundType, string>> = {};
+          for (const k of soundTypes) {
+            const f = rawCustom[k];
+            if (typeof f === 'string' && f) legacyFiles[k] = f;
+          }
+          let currentTheme: SoundThemeId = themeId;
+          if (Object.keys(legacyFiles).length > 0) {
+            const legacyId: CustomSoundId = 'ct-legacy';
+            if (!seen.has(legacyId)) {
+              themes.unshift({
+                id: legacyId,
+                name: '旧版自定义音效',
+                base: 'user',
+                files: legacyFiles,
+                createdAt: Date.now(),
+              });
+            }
+            currentTheme = legacyId;
+          }
+          merged.sound = {
+            enabled: rawSound.enabled !== false,
+            volume: typeof rawSound.volume === 'number'
+              ? Math.max(0, Math.min(1, rawSound.volume))
+              : DEFAULT_SETTINGS.sound.volume,
+            theme: currentTheme,
+            themes,
+          };
         }
         // 需求 7：多 API 配置迁移（TTS/ASR/生图/生视频）
         migrateMediaApiConfigs(merged);
