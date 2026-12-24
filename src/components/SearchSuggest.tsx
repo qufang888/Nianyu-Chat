@@ -91,9 +91,19 @@ export function SearchSuggest<T>({
   const hasQuery = query.trim().length > 0;
   const shouldShow = open && (hasQuery || showWhenEmpty);
 
-  // 相关度排序（唯一真源）：不截断，截断交给下面的 slice
+  // 相关度排序（唯一真源）：不截断，截断交给下面的 slice；
+  // v3.0.44 双保险：过滤空白标题候选，避免出现「空行 / 点了没反应」的空标签项。
   const ranked = useMemo(
-    () => rankCandidates(query, items, (it) => (getTextRef.current ? getTextRef.current(it) : (it as unknown as Searchable))),
+    () => rankCandidates(
+      query,
+      items,
+      (it) => (getTextRef.current ? getTextRef.current(it) : (it as unknown as Searchable))
+    ).filter((r) => {
+      const label = getTextRef.current
+        ? getTextRef.current(r.item).label
+        : (r.item as unknown as Searchable).label;
+      return String(label ?? '').trim() !== '';
+    }),
     [query, items]
   );
   const total = ranked.length;

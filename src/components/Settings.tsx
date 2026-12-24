@@ -170,7 +170,7 @@ const SETTING_CATS: { id: string; labelKey: string }[] = [
 // 保证即使锚点因切二级页短暂不在 DOM 里，展开动作也不会漏。
 const ADVANCED_ANCHORS: Record<string, string> = {
   // 通用
-  'sec-update': 'adv-general',
+  // v3.0.44：'sec-update' 已迁至直接可见区（sec-launch 之后），不再登记
   'sec-closebehavior': 'adv-general',
   // 聊天
   'sec-emoevent': 'adv-chat',
@@ -319,7 +319,14 @@ const SETTING_SEARCH_INDEX: SettingSearchItem[] = [
   { id: 'sec-chat-time', key: 'settings.chatTimeGroup', kw: ['时间显示', '时间分组', '聊天时间', '时间戳', '阈值', '分钟', 'time group', 'chat time'] },
   { id: 'sec-skills', key: 'skill.title', kw: ['技能', 'skill', '技能包', 'skill.md', '说明书', '注入'] },
   { id: 'sec-translation', key: 'settings.translation', kw: ['翻译', 'translation', '译文'] },
-  { id: 'sec-sound', key: 'settings.sound', kw: ['音效', 'sound', '提示音', '通知音', '声音'] },
+  { id: 'sec-sound', key: 'settings.sound', kw: ['音效', 'sound', '提示音', '通知音', '声音', '自定义音效主题'] },
+  // v3.0.44：音效主题区与 5 类音效行补稳定锚点静态条目（手写关键词，便于直接定位）
+  { id: 'sec-sound-theme', key: 'settings.soundTheme', kw: ['音效主题', '轻吟', '自定义音效主题', '新建空主题', '继承轻吟', '未设置静音', 'sound theme', 'lingyin', 'custom sound theme'] },
+  { id: 'sec-sound-row-error', key: 'settings.soundError', kw: ['报错弹窗音效', '错误音', 'error sound'] },
+  { id: 'sec-sound-row-click', key: 'settings.soundClick', kw: ['UI 点击音效', '点击音', 'click sound'] },
+  { id: 'sec-sound-row-notification', key: 'settings.soundNotification', kw: ['消息提示音效', '通知音', 'notification sound'] },
+  { id: 'sec-sound-row-miniPopup', key: 'settings.soundMiniPopup', kw: ['小窗弹出音', 'mini popup sound'] },
+  { id: 'sec-sound-row-messageSend', key: 'settings.soundMessageSend', kw: ['消息发送音', '发送音', 'message send sound'] },
   { id: 'sec-mini', key: 'settings.mini', kw: ['小窗', '迷你', 'mini', '快捷'] },
   { id: 'sec-inactive-chat', key: 'settings.inactiveChatDays', kw: ['不常用', '不常用聊天', '不活跃', '闲置', '归档', '收起来', '多少天', '天数', 'inactive', 'archive', 'folder', 'days', 'stale'] },
   { id: 'sec-floatingball', key: 'settings.floatingBall', kw: ['悬浮球', '浮动球', '球', 'floating', '桌面'] },
@@ -336,6 +343,18 @@ const SETTING_SEARCH_INDEX: SettingSearchItem[] = [
  *  1) 预置 seen，避免同一个标题被静态表和动态规则重复收录（候选列表出现两项同名）；
  *  2) 合并去重时跳过，避免动态条目覆盖静态条目（静态条目带手写关键词，搜索质量更高）。 */
 const STATIC_ID_SET = new Set<string>(SETTING_SEARCH_INDEX.map((i) => i.id));
+
+/** v3.0.44：锚点「真实可见」判定——排除 display:none / visibility:hidden / 隐藏占位 / 零尺寸。
+ *  注意：高级设置折叠区（.advanced-section[data-open='false']）内的锚点**始终挂载**，
+ *  只是被 grid 0fr 视觉收起，goToSetting 会自动展开它们，故不算死锚点，仍应保留在索引中。 */
+const isVisibleAnchor = (el: HTMLElement | null): boolean => {
+  if (!el) return false;
+  if (el.closest('[style*="display: none"]')) return false;
+  const st = window.getComputedStyle(el);
+  if (st.display === 'none' || st.visibility === 'hidden') return false;
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0;
+};
 
 // v2.3.112 F2：表单控件「最近 label 文本」的状态词集合（忽略大小写）。
 // 为什么需要：诸如「启用流式输出」字段，复选框自己的 label 内是
@@ -392,22 +411,51 @@ export const Settings: React.FC<{
   const panelRef = useRef<HTMLDivElement>(null);
   const catRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const [activeCat, setActiveCat] = useState(SETTING_CATS[0].id);
-  // v2.3.121：程序化跳转期间抑制 scroll-spy 的毫秒时间戳。平滑滚动逐帧触发 scroll，
-  // spy 会经过中间分类、把点击设置的高亮覆盖掉；对最后一个分类（cat-window，高度可能
-  // 小于视口、永远滚不到距顶 90px 内）更会永久高亮错误 —— 即「点窗口与系统不亮、要点两下」。
-  const suppressSpyUntilRef = useRef(0);
+  // v3.0.44：以「目标到达 / 主动偏离」替代旧的 800ms 时间抑制。
+  // 平滑滚动逐帧触发 scroll，spy 会经过中间分类把点击高亮覆盖掉；但固定 800ms 窗口
+  // 会让用户在跳转期间拖滚动条/滚轮的主动滚动被吞掉（「点了没反应 / 高亮不更新」）。
+  const suppressTargetRef = useRef<{ catId: string; targetScrollTop: number } | null>(null);
   const scrollToCat = (id: string) => {
-    // v2.3.97 清理死代码：原先这里有 `if (id === 'cat-models') { setSub('models'); return; }`，
-    // 但模型管理早已独立为二级页（sub='models'），SETTING_CATS 里**没有** cat-models 项，
-    // 该分支永不可达 —— 留着只会让人误以为左侧还有第 9 个分类。
-    catRefs.current[id]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    // 点击必响应：先给确定高亮，再从二级页切回主页并滚到目标分类
     setActiveCat(id);
-    suppressSpyUntilRef.current = Date.now() + 800; // 800ms > 平滑滚动时长，期间不让 spy 覆盖点击高亮
+    const doScroll = () => {
+      const panel = panelRef.current;
+      const el = catRefs.current[id];
+      if (!panel || !el) return;
+      const panelTop = panel.getBoundingClientRect().top;
+      const delta = el.getBoundingClientRect().top - panelTop;
+      const maxScroll = Math.max(0, panel.scrollHeight - panel.clientHeight);
+      const target = Math.max(0, Math.min(maxScroll, panel.scrollTop + delta));
+      suppressTargetRef.current = { catId: id, targetScrollTop: target };
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      // 目标已在视口内或重复点击同一项时，scroll 事件可能不触发，仍保证高亮准确
+      if (Math.abs(panel.scrollTop - target) <= 24) setActiveCat(id);
+    };
+    if (sub !== 'main' || onlyModels) {
+      setSub('main');
+      window.requestAnimationFrame(() => window.requestAnimationFrame(doScroll));
+    } else {
+      doScroll();
+    }
   };
   const onPanelScroll = () => {
     const panel = panelRef.current;
     if (!panel) return;
-    if (Date.now() < suppressSpyUntilRef.current) return; // 程序化跳转中：保留点击的高亮
+    const sup = suppressTargetRef.current;
+    if (sup) {
+      const deviation = Math.abs(panel.scrollTop - sup.targetScrollTop);
+      if (deviation > 24) {
+        // 用户主动滚动或拖动滚动条偏离目标：立即解除抑制并执行 spy
+        suppressTargetRef.current = null;
+      } else if (deviation <= 2) {
+        // 已到达目标：解除抑制并保持点击高亮（末位分类被最大滚动距钳制时同样落在这里）
+        suppressTargetRef.current = null;
+        setActiveCat(sup.catId);
+        return;
+      } else {
+        return; // 程序化平滑滚动途中：保留点击高亮
+      }
+    }
     const top = panel.getBoundingClientRect().top;
     // v2.3.121：滚到底部时改判「可见的最后一个分类」。末位分类（cat-window）内容高度可能
     // 小于面板视口，scrollIntoView 被最大滚动距钳制、其顶部永远到不了距顶 90px，旧规则
@@ -426,19 +474,32 @@ export const Settings: React.FC<{
     }
     setActiveCat(current);
   };
-  // v2.3.121：用户主动滚动（滚轮/触摸）立即解除跳转抑制，让 scroll-spy 恢复实时跟随
+  // v3.0.44：所有主动滚动入口都立即解除抑制——滚轮 / 触摸 / 指针按下（含滚动条拖动）/
+  // 键盘翻页；滚动条拖动产生的 scroll 事件本身由 onPanelScroll 的偏差判定实时接管。
   useEffect(() => {
     const panel = panelRef.current;
     if (!panel) return;
-    const clearSuppress = () => { suppressSpyUntilRef.current = 0; };
+    const clearSuppress = () => { suppressTargetRef.current = null; };
+    const onKey = (e: KeyboardEvent) => {
+      if (['PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', 'Home', 'End', ' '].includes(e.key)) clearSuppress();
+    };
     panel.addEventListener('wheel', clearSuppress, { passive: true });
     panel.addEventListener('touchmove', clearSuppress, { passive: true });
+    panel.addEventListener('pointerdown', clearSuppress, { passive: true });
+    panel.addEventListener('mousedown', clearSuppress, { passive: true });
+    panel.addEventListener('keydown', onKey);
     return () => {
       panel.removeEventListener('wheel', clearSuppress);
       panel.removeEventListener('touchmove', clearSuppress);
+      panel.removeEventListener('pointerdown', clearSuppress);
+      panel.removeEventListener('mousedown', clearSuppress);
+      panel.removeEventListener('keydown', onKey);
     };
   }, []);
   const [draft, setDraft] = useState<AppSettings | null>(settings);
+  // v3.0.44：高级设置折叠态改为组件内会话状态（默认全部折叠）——不读写 draft.advSections，
+  // 关闭设置重开时自动回到全折叠；搜索命中仍由 goToSetting 自动展开目标折叠区。
+  const [advOpenMap, setAdvOpenMap] = useState<Record<string, boolean>>({});
   const [detectingAll, setDetectingAll] = useState(false);
   const [status, setStatus] = useState('');
   // v3.0.18：加密状态只读提示（不暴露密钥内容）
@@ -796,6 +857,8 @@ export const Settings: React.FC<{
   // 内容指纹：索引内容没变就**不 setState**。这是终止「重建→重渲染→DOM 变动→再重建」自激循环的
   // 最可靠一层（React 对新数组引用一定会重渲染，光靠依赖数组比较是拦不住的）。
   const indexSigRef = useRef<string>('');
+  // v3.0.44：goToSetting 600ms 重试后仍不可达的死候选 id，从候选集剔除且不再由重建放回
+  const deadCandidateIdsRef = useRef<Set<string>>(new Set());
 
   const buildDynamicIndex = React.useCallback((): void => {
     const panel = panelRef.current;
@@ -1017,24 +1080,33 @@ export const Settings: React.FC<{
     const usedIds = new Set<string>();
     for (const list of [dynIndexCache.current.models || [], dynIndexCache.current.main || []]) {
       for (const item of list) {
-        if (usedIds.has(item.id) || STATIC_ID_SET.has(item.id)) continue;
+        if (usedIds.has(item.id) || STATIC_ID_SET.has(item.id) || deadCandidateIdsRef.current.has(item.id)) continue;
+        // v3.0.44：空标题与动态缓存中已卸载 DOM 的锚点一律剔除（二级页条目等切页后由 retry 负责）
+        if (!t(item.key).trim()) continue;
+        if (!item.sub && !document.getElementById(item.id)) continue;
         usedIds.add(item.id);
         merged.push(item);
       }
     }
-    // 静态条目也要过滤：条件渲染的锚点（如 sec-anim-control 仅「自定义」档存在）在条件不满足时
-    // 必须从候选里消失，否则又会退化成「搜得到、点了没反应」。二级页条目（带 sub）永远保留 ——
-    // 它们的锚点要等切页后才存在，由 goToSetting 的 retry 负责。
-    const staticAlive = SETTING_SEARCH_INDEX.filter(
-      (item) => !!item.sub || document.getElementById(item.id) !== null
-    );
+    // 静态条目逐条校验：空标题 0、重复 id 0、无 sub 者 DOM 存在且可见。
+    // 条件渲染的锚点（如 sec-anim-control 仅「自定义」档存在）在条件不满足时必须消失；
+    // 二级页条目（带 sub）的锚点要等切页后才存在，由 goToSetting 的 retry 负责。
+    const staticAlive: SettingSearchItem[] = [];
+    const seenStaticIds = new Set<string>();
+    for (const item of SETTING_SEARCH_INDEX) {
+      if (seenStaticIds.has(item.id) || deadCandidateIdsRef.current.has(item.id)) continue;
+      if (!t(item.key).trim()) continue;
+      seenStaticIds.add(item.id);
+      if (!item.sub && !isVisibleAnchor(document.getElementById(item.id))) continue;
+      staticAlive.push(item);
+    }
     const next = [...staticAlive, ...merged];
     // 指纹比对：内容没变就不 setState，掐断「重建→重渲染→Observer 回调→再重建」的自激循环。
     const sig = next.map((i) => i.id).join('|');
     if (sig === indexSigRef.current) return;
     indexSigRef.current = sig;
     setSearchIndex(next);
-  }, [onlyModels]);
+  }, [onlyModels, t]);
 
   // 监听 DOM 变化 → 防抖重建索引（缺口 A 的修复主体）
   React.useEffect(() => {
@@ -1073,6 +1145,42 @@ export const Settings: React.FC<{
     if (!draftReady) return;
     buildDynamicIndex();
   }, [lang, draftReady, buildDynamicIndex]);
+  // v3.0.44：3s 低频兜底重建——覆盖 MutationObserver 未捕获的样式/条件变化；
+  // 指纹比对保证内容不变时不 setState，不会造成额外渲染或自激循环。
+  React.useEffect(() => {
+    if (!draftReady) return;
+    const timer = window.setInterval(buildDynamicIndex, 3000);
+    return () => window.clearInterval(timer);
+  }, [draftReady, buildDynamicIndex]);
+  // v3.0.44：dev 只读审计钩子，供 QA 脚本核对「空标题 0 / 死锚点 0 / 隐藏锚点 0 / 重复 id 0」
+  React.useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const w = window as Window & { __nianyuSearchAudit?: () => {
+      emptyLabel: string[]; missingAnchor: string[]; hiddenAnchor: string[]; duplicateIds: string[];
+      index: { id: string; label: string; sub: string | null }[];
+    } };
+    w.__nianyuSearchAudit = () => {
+      const emptyLabel: string[] = [];
+      const missingAnchor: string[] = [];
+      const hiddenAnchor: string[] = [];
+      const duplicateIds: string[] = [];
+      const seen = new Set<string>();
+      const index = searchIndex.map((item) => {
+        const label = t(item.key).trim();
+        if (!label) emptyLabel.push(item.id);
+        if (seen.has(item.id)) duplicateIds.push(item.id);
+        seen.add(item.id);
+        if (!item.sub) {
+          const el = document.getElementById(item.id);
+          if (!el) missingAnchor.push(item.id);
+          else if (!isVisibleAnchor(el)) hiddenAnchor.push(item.id);
+        }
+        return { id: item.id, label, sub: item.sub ?? null };
+      });
+      return { emptyLabel, missingAnchor, hiddenAnchor, duplicateIds, index };
+    };
+    return () => { delete w.__nianyuSearchAudit; };
+  }, [searchIndex, t]);
   // v2.3.107 修复：设置搜索此前**完全搜不到任何东西**（用户实测「什么都没用」）。
   // 根因：候选面板 SearchSuggest 收到的候选是 `{id,key,kw,sub}` 结构，**没有 `label` 字段**，
   // 而调用方**没有传 `getText`** —— 组件内部退化为「把候选对象本身当作 {label}」，
@@ -1095,13 +1203,13 @@ export const Settings: React.FC<{
       )
     );
   };
-  // v2.3.102 需求 3：设置某个「高级设置」折叠区的展开态（写入 draft.advSections 并持久化）。
-  // 折态随 settings 跨重启持久化；缺 key 视为收起。沿用与全页一致的落盘口径（乐观更新 draft + api.saveSettings）。
+  // v3.0.44：高级设置折叠态仅存组件会话状态，默认全折叠、不写盘、不读 draft.advSections。
   const setAdvOpen = (sectionId: string, open: boolean) => {
-    setDraft((d) => (d ? { ...d, advSections: { ...(d.advSections || {}), [sectionId]: open } } : d));
-    api.saveSettings({ advSections: { ...(draft?.advSections || {}), [sectionId]: open } });
+    setAdvOpenMap((m) => ({ ...m, [sectionId]: open }));
   };
-  const toggleAdv = (sectionId: string) => setAdvOpen(sectionId, draft?.advSections?.[sectionId] !== true);
+  const toggleAdv = (sectionId: string) => {
+    setAdvOpenMap((m) => ({ ...m, [sectionId]: m[sectionId] !== true }));
+  };
 
   const goToSetting = (id: string, sub?: SettingSearchItem['sub']) => {
     // 滚动 + 高亮闪动。目标可能尚未挂载（刚切二级页、或条件区块正在重渲染），故交由 retry 轮询兜底。
@@ -1115,7 +1223,7 @@ export const Settings: React.FC<{
       const sectionId = secEl?.getAttribute('data-section-id') || ADVANCED_ANCHORS[id] || '';
       const collapsed = secEl
         ? secEl.getAttribute('data-open') !== 'true'
-        : !!sectionId && draft?.advSections?.[sectionId] !== true;
+        : !!sectionId && advOpenMap[sectionId] !== true;
       const reveal = () => {
         // v2.3.112 F6：跳转落点改为页面最上方（目标在可滚动内容末尾时浏览器会翻到最底部）
         el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1141,8 +1249,10 @@ export const Settings: React.FC<{
           if (jump()) return;
           // 约 600ms（20ms/次）后放弃。
           if (++tries >= 30) {
-            // 到点仍找不到：**必须给可见反馈**，不能静默收手（多为二级页锚点或重建索引的极短竞态）。
+            // 约 600ms 仍不可达：**必须给可见反馈**，并从候选集剔除该死候选（杜绝「点了没反应」反复出现）
             showToast(t('settings.searchTargetMissing'), { error: true });
+            deadCandidateIdsRef.current.add(id);
+            setSearchIndex((list) => list.filter((item) => !(item.id === id && item.sub === sub)));
             return;
           }
           window.setTimeout(retry, 20);
@@ -2179,12 +2289,6 @@ export const Settings: React.FC<{
             <span>{t('settings.launchOnBoot')}<Hint text={t('settings.launchOnBootDesc')} /></span>
           </label>
 
-        {/* 高级设置折叠区（v2.3.102 需求 3）：软件更新 / 关闭行为 / 重跑引导 —— 低频项收进此处。 */}
-        <AdvancedSection
-          sectionId="adv-general"
-          open={draft?.advSections?.['adv-general'] === true}
-          onToggle={toggleAdv}
-        >
         {/* ===== 软件更新（v2.3.45）：检查 GitHub Releases → 提醒 → 下载安装包 ===== */}
         <div id="sec-update" className="section-title" style={{ marginTop: 16 }}>{t('settings.updateTitle')}</div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -2295,6 +2399,14 @@ export const Settings: React.FC<{
           {t('settings.updateNotesHint', { v: updateSt?.currentVersion || '' })}
         </div>
 
+        {/* 高级设置折叠区（v2.3.102 需求 3）：关闭行为 / 重跑引导 —— 低频项收进此处。
+            v3.0.44：软件更新已迁至上方直接可见区；折叠态改为会话状态，默认全折叠。 */}
+        <AdvancedSection
+          sectionId="adv-general"
+          open={advOpenMap['adv-general'] === true}
+          onToggle={toggleAdv}
+        >
+
 
         {/* ===== 关闭主界面行为 ===== */}
         <div id="sec-closebehavior" className="section-title" style={{ marginTop: 24 }}>{t('settings.closeBehavior')}</div>
@@ -2356,8 +2468,6 @@ export const Settings: React.FC<{
         <div id="cat-appearance" ref={(el) => { catRefs.current['cat-appearance'] = el; }} className="settings-category">
         {/* ===== 字体（子页面入口） ===== */}
         <div id="sec-font" className="section-title" style={{ marginTop: 16 }}>{t('settings.font')}</div>
-        {/* v3.0.31：静态索引锚点占位（真实控件在字体子页 FontSettings 内；切页后本节点卸载，不会重复 id） */}
-        <span id="sec-font-import" style={{ display: 'none' }} />
         <div
           className="theme-card"
           style={{ cursor: 'pointer', maxWidth: 420 }}
@@ -2560,7 +2670,7 @@ export const Settings: React.FC<{
         {/* 高级设置折叠区（v2.3.102 需求 3）：动效速度 / 动效分组 / 输入框外观 / 光标 / 毛玻璃背景 —— 偏技术/低频项收进此项的高级设置。 */}
         <AdvancedSection
           sectionId="adv-appearance"
-          open={draft?.advSections?.['adv-appearance'] === true}
+          open={advOpenMap['adv-appearance'] === true}
           onToggle={toggleAdv}
         >
         {/* ===== 界面动效速度（v2.3.97）：五档预设 + 自定义秒数 =====
@@ -3097,7 +3207,7 @@ export const Settings: React.FC<{
           {/* 高级设置折叠区（v2.3.102 需求 3）：情绪与事件演算 / 不常用聊天 —— 低频项收进此项的高级设置。 */}
           <AdvancedSection
             sectionId="adv-chat"
-            open={draft?.advSections?.['adv-chat'] === true}
+            open={advOpenMap['adv-chat'] === true}
             onToggle={toggleAdv}
           >
 
@@ -3635,7 +3745,7 @@ export const Settings: React.FC<{
           {/* 高级设置折叠区（v2.3.102 需求 3）：随机间隔范围 / 切换行为 —— 低频项收进此项的高级设置。 */}
           <AdvancedSection
             sectionId="adv-proactive"
-            open={draft?.advSections?.['adv-proactive'] === true}
+            open={advOpenMap['adv-proactive'] === true}
             onToggle={toggleAdv}
           >
           {(draft.idleTimingMode ?? 'fixed') === 'random' && (
@@ -4035,7 +4145,7 @@ export const Settings: React.FC<{
           {/* 高级设置折叠区（v2.3.102 需求 3）：朋友圈视频生成 / 每日上限 / 敏感度 —— 低频项收进此项的高级设置。 */}
           <AdvancedSection
             sectionId="adv-social"
-            open={draft?.advSections?.['adv-social'] === true}
+            open={advOpenMap['adv-social'] === true}
             onToggle={toggleAdv}
           >
           {/* 朋友圈视频生成开关（独立开关，需配置生视频模型） */}
@@ -5610,7 +5720,7 @@ export const Settings: React.FC<{
               v2.3.107：音效已移出（用户实测「调整不了消息音频」，常用项不应藏在折叠区）。 */}
           <AdvancedSection
             sectionId="adv-extensions"
-            open={draft?.advSections?.['adv-extensions'] === true}
+            open={advOpenMap['adv-extensions'] === true}
             onToggle={toggleAdv}
           >
           {/* ===== 翻译（右键消息翻译文本） ===== */}
@@ -6077,7 +6187,7 @@ export const Settings: React.FC<{
            v2.3.123：备份与还原已移出折叠区（备份是常用功能，不该埋在高级设置里），见上方直接可见区。 */}
         <AdvancedSection
           sectionId="adv-window"
-          open={draft?.advSections?.['adv-window'] === true}
+          open={advOpenMap['adv-window'] === true}
           onToggle={toggleAdv}
         >
           {/* ===== 调试模式（v2.3.19）：数据快照保护 + 手动触发 + 错误报告 ===== */}
