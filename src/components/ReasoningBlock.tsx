@@ -38,13 +38,13 @@ export const ReasoningBlock: React.FC<{
       <div
         className="reasoning-head"
         onClick={handleToggle}
-        title={open ? t('chat.reasoningCollapse') : t('chat.reasoningExpand')}
+        data-custom-title={open ? t('chat.reasoningCollapse') : t('chat.reasoningExpand')}
       >
         <span className={`reasoning-arrow ${open ? 'open' : ''}`}>▶</span>
         <span className="reasoning-label">
           {streaming ? t('chat.reasoningThinking') : t('chat.reasoningTitle')}
         </span>
-        <a className="reasoning-copy" onClick={copy} title={t('chat.reasoningCopy')}>
+        <a className="reasoning-copy" onClick={copy} data-custom-title={t('chat.reasoningCopy')}>
           ⧉
         </a>
       </div>

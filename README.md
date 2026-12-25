@@ -6,6 +6,13 @@
 
 基于文档规格实现的 Windows 桌面客户端：**Electron + TypeScript + React**，所有数据本地存储。
 
+## v3.0.56 发版（署名：前方）
+
+- **资源库改为独立完整页面**：`Library.tsx` 根容器改为 `.library-page` 完整页面布局，不再使用居中弹窗（无 `modal-mask`/`onClose`/Esc 关闭逻辑）；`App.tsx` 以 `view='library'` 挂载，标题走 `t('library.title')`；保留世界书 / 规则 / 记忆 / 插件四个 tab；点页面空白或按 Esc 不跳转，只有左侧导航切换才离开。新增验证脚本 `scripts/verify-v3056-library-page.mjs`（Edge + CDP 真渲染，8/8 通过）。
+- **全界面去系统原生控件并重绘，适配 14 套主题**：自绘文件选择器 `FilePickerModal`（替换 Electron 原生 `dialog.showOpenDialog/showSaveDialog`）、自绘悬浮提示 `ThemeTooltip`（替代原生 `title=`，统一迁为 `data-custom-title`）、自绘日期时间选择 `ThemeDateTimeInput`（替代 `<input type=date|time|datetime-local>`）、自绘颜色选择 `ThemeColorPicker`、自绘视频播放 `ThemeVideoPlayer`。`src/theme/variables.css` 14 套主题变量值零改动。
+- **统一线性弹出/缩回动画**：全部弹层统一使用 `popupLinearIn/Out`，线性（`linear`），速度统一 `calc(0.16s * var(--anim-speed, 1))`，受 `animControl.ts` 三档总控（all-on/all-off/custom）与分组门控；新增动画计入高级动画设置、可独立开关。
+- i18n 键集 10 处一致；WCAG AA 对比度全通过；无新回归（typecheck / build / verify:i18n / verify:dye-contrast 全绿）。
+
 ## v3.0.37 发版（署名：前方）
 
 - **验证闸门修正**：修复悬浮球双光标验证脚本在发版后干净工作区的假红断言，产品代码零改动。

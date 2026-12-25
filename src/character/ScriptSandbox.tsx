@@ -127,7 +127,7 @@ export const ScriptSandbox: React.FC<Props> = ({
   return (
     <iframe
       ref={iframeRef}
-      title="pet-script-sandbox"
+      data-custom-title="pet-script-sandbox"
       // ⚠️ 只允许脚本；**不得**加入 allow-same-origin（否则可拿父源权限）
       sandbox={SCRIPT_SANDBOX_ATTR}
       srcDoc={srcdoc}

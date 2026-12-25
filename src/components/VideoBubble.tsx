@@ -165,7 +165,7 @@ const VideoBubble: React.FC = () => {
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ fontSize: 16 }}>{task.done ? (task.ok ? '✅' : '❌') : '🎬'}</span>
-            <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={task.prompt}>
+            <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} data-custom-title={task.prompt}>
               {task.prompt}
             </span>
             <span
@@ -186,7 +186,7 @@ const VideoBubble: React.FC = () => {
                 }
               }}
               style={{ cursor: 'pointer', color: 'var(--color-text-secondary, #999)', padding: '0 2px' }}
-              title={t('video.close')}
+              data-custom-title={t('video.close')}
             >
               ✕
             </span>

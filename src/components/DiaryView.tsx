@@ -6,6 +6,7 @@
  */
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../i18n/I18nContext';
+import ThemeDateTimeInput from './ThemeDateTimeInput';
 import { api } from '../ipc';
 import type { DiaryComment, DiaryCommentTask, DiaryEntry, Role } from '../types';
 import {
@@ -742,7 +743,7 @@ export const DiaryView: React.FC<{
                 { value: 'current', label: identityLabel },
                 ...selfRoles.map((r) => ({ value: r.id, label: r.name })),
               ]}
-              title={t('diary.identityPickerLabel')}
+              data-custom-title={t('diary.identityPickerLabel')}
             />
             </label>
           )}
@@ -787,7 +788,7 @@ export const DiaryView: React.FC<{
                   <button
                     type="button"
                     className="diary-search-icon-btn"
-                    title={t('diary.searchShortcutClear')}
+                    data-custom-title={t('diary.searchShortcutClear')}
                     onClick={clearAllConditions}
                   >
                     {t('diary.searchClearAll')}
@@ -795,7 +796,7 @@ export const DiaryView: React.FC<{
                   <button
                     type="button"
                     className="diary-search-icon-btn"
-                    title={t('diary.searchHistory')}
+                    data-custom-title={t('diary.searchHistory')}
                     aria-expanded={historyOpen}
                     onClick={() => setHistoryOpen((open) => !open)}
                   >
@@ -804,7 +805,7 @@ export const DiaryView: React.FC<{
                   <button
                     type="button"
                     className="diary-search-icon-btn"
-                    title={advancedOpen ? t('diary.advancedSearchClose') : t('diary.advancedSearchOpen')}
+                    data-custom-title={advancedOpen ? t('diary.advancedSearchClose') : t('diary.advancedSearchOpen')}
                     aria-expanded={advancedOpen}
                     onClick={() => setAdvancedOpen((open) => !open)}
                   >
@@ -820,7 +821,7 @@ export const DiaryView: React.FC<{
                         <button type="button" onClick={() => applyHistory(term)}>{term}</button>
                         <button
                           type="button"
-                          title={t('diary.searchHistoryRemove')}
+                          data-custom-title={t('diary.searchHistoryRemove')}
                           aria-label={t('diary.searchHistoryRemove')}
                           onClick={() => setHistory(removeHistory(term))}
                         >
@@ -892,20 +893,20 @@ export const DiaryView: React.FC<{
                   <div className="diary-search-field-row">
                     <label className="diary-search-field">
                       <span>{t('diary.searchDateFrom')}</span>
-                      <input
+                      <ThemeDateTimeInput
                         className="diary-input"
                         type="date"
                         value={dateFrom}
-                        onChange={(e) => { setDateFrom(e.target.value); setActiveQuick(null); setPage(1); }}
+                        onChange={(v) => { setDateFrom(v); setActiveQuick(null); setPage(1); }}
                       />
                     </label>
                     <label className="diary-search-field">
                       <span>{t('diary.searchDateTo')}</span>
-                      <input
+                      <ThemeDateTimeInput
                         className="diary-input"
                         type="date"
                         value={dateTo}
-                        onChange={(e) => { setDateTo(e.target.value); setActiveQuick(null); setPage(1); }}
+                        onChange={(v) => { setDateTo(v); setActiveQuick(null); setPage(1); }}
                       />
                     </label>
                   </div>
@@ -962,7 +963,7 @@ export const DiaryView: React.FC<{
                       type="button"
                       key={chip.key}
                       className={chip.muted ? 'diary-chip diary-chip--muted' : 'diary-chip'}
-                      title={t('diary.searchClearOne')}
+                      data-custom-title={t('diary.searchClearOne')}
                       onClick={chip.clear}
                     >
                       {chip.label} ×
@@ -980,11 +981,11 @@ export const DiaryView: React.FC<{
                   <div className="diary-field-row">
                     <div className="diary-field">
                       <label>{t('diary.date')}</label>
-                      <input
+                      <ThemeDateTimeInput
                         className="diary-input"
                         type="date"
                         value={editor.date}
-                        onChange={(e) => setEditor({ ...editor, date: e.target.value })}
+                        onChange={(v) => setEditor({ ...editor, date: v })}
                       />
                     </div>
                     <div className="diary-field">
@@ -1028,7 +1029,7 @@ export const DiaryView: React.FC<{
                           <button
                             type="button"
                             key={tag}
-                            title={t('diary.searchClearOne')}
+                            data-custom-title={t('diary.searchClearOne')}
                             aria-label={t('diary.searchClearOne')}
                             onClick={() => setEditor({ ...editor, tags: editor.tags.filter((item) => item !== tag) })}
                           >
@@ -1072,7 +1073,7 @@ export const DiaryView: React.FC<{
                         {roles.length === 0 && <div className="diary-hint">{t('diary.noRoles')}</div>}
                         <div className="diary-role-list">
                           {roles.map((r) => (
-                            <label key={r.id} className="diary-check" title={r.name}>
+                            <label key={r.id} className="diary-check" data-custom-title={r.name}>
                               <input
                                 type="checkbox"
                                 checked={editor.visibleRoleIds.includes(r.id)}
@@ -1182,7 +1183,7 @@ export const DiaryView: React.FC<{
                                   <button
                                     type="button"
                                     className="diary-reply-error"
-                                    title={replyErrors[c.id]}
+                                    data-custom-title={replyErrors[c.id]}
                                     onClick={() => void sendReply(entry, c)}
                                   >
                                     {t('diary.replyFailed')}

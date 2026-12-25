@@ -56,7 +56,7 @@ const CapBadge: React.FC<{ label: string; on?: boolean | null }> = ({ label, on 
   }
   return (
     <span
-      title={on === true ? '支持' : on === false ? '不支持' : '未探测'}
+      data-custom-title={on === true ? '支持' : on === false ? '不支持' : '未探测'}
       style={{
         display: 'inline-flex',
         alignItems: 'center',
@@ -490,7 +490,7 @@ export const ModelEditor: React.FC<{
                   type="button"
                   tabIndex={-1}
                   onClick={() => setShowApiKey((v) => !v)}
-                  title={showApiKey ? t('model.apiKeyHide') : t('model.apiKeyShow')}
+                  data-custom-title={showApiKey ? t('model.apiKeyHide') : t('model.apiKeyShow')}
                   style={{
                     position: 'absolute',
                     right: 6,
@@ -939,7 +939,7 @@ export const ModelEditor: React.FC<{
               return (
                 <label
                   key={k}
-                  title={k === 'nsfw' ? t('settings.detectNsfwWarn') : undefined}
+                  data-custom-title={k === 'nsfw' ? t('settings.detectNsfwWarn') : undefined}
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -1101,7 +1101,7 @@ const RangeField: React.FC<{
               opacity: unset ? 1 : 0.75,
             }}
             onClick={onClear}
-            title={noneLabel}
+            data-custom-title={noneLabel}
           >
             {noneLabel || 'None'}
           </button>

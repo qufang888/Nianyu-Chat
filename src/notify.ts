@@ -105,7 +105,7 @@ function buildCard(): HTMLElement {
   card.className = 'ny-card';
   card.innerHTML = `
     <div class="ny-avatar" id="ny-avatar">?</div>
-    <div class="ny-close" title="${tr('notify.close')}">×</div>
+    <div class="ny-close" data-custom-title="${tr('notify.close')}">×</div>
     <div class="ny-body">
       <div class="ny-label" id="ny-label">${tr('notify.newMessage')}</div>
       <div class="ny-name" id="ny-name"></div>
@@ -152,6 +152,10 @@ function mount(): void {
       html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overflow:hidden;
         font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;}
       #root{width:100%;height:100%;}
+      [data-custom-title]:hover::after{content:attr(data-custom-title);position:fixed;z-index:2147483647;
+        max-width:240px;padding:5px 8px;font-size:12px;line-height:1.4;
+        color:var(--color-text);background:var(--color-panel);border:1px solid var(--color-border);
+        border-radius:var(--radius-sm);pointer-events:none;}
       /* 动效开关（animMode='all-off' 时根元素挂 .anim-off）：禁用卡片滑入/滑出等全部 CSS 动画/过渡 */
       .anim-off, .anim-off *, .anim-off *::before, .anim-off *::after {
         animation: none !important; transition: none !important;

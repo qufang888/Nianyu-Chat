@@ -301,7 +301,7 @@ export const MediaApiConfigEditor: React.FC<MediaApiConfigEditorProps> = ({
                     color: isCurrent ? 'var(--color-primary-ink)' : 'var(--color-text)',
                     flex: '0 0 auto',
                   }}
-                  title={t('settings.mcfg.setActive')}
+                  data-custom-title={t('settings.mcfg.setActive')}
                 >
                   <input
                     type="radio"
@@ -339,7 +339,7 @@ export const MediaApiConfigEditor: React.FC<MediaApiConfigEditorProps> = ({
                     textOverflow: 'ellipsis',
                     whiteSpace: 'nowrap',
                   }}
-                  title={c.baseUrl || undefined}
+                  data-custom-title={c.baseUrl || undefined}
                 >
                   {c.model || t('settings.mcfg.noModel')}
                 </span>
@@ -357,7 +357,7 @@ export const MediaApiConfigEditor: React.FC<MediaApiConfigEditorProps> = ({
                   type="button"
                   className="btn-ghost"
                   style={{ padding: '2px 8px', fontSize: 12, flex: '0 0 auto' }}
-                  title={t('settings.mcfg.copy')}
+                  data-custom-title={t('settings.mcfg.copy')}
                   onClick={() => handleDuplicate(c)}
                 >
                   {t('common.copy')}

@@ -281,13 +281,13 @@ export const ChatList: React.FC<{
         ) : (
           <>
             {pinnedHere && (
-              <span className="list-pin" title={t('chats.unpin')}>
+              <span className="list-pin" data-custom-title={t('chats.unpin')}>
                 📌
               </span>
             )}
             <button
               className="list-del"
-              title={t('chats.delete')}
+              data-custom-title={t('chats.delete')}
               onClick={async (e) => {
                 e.stopPropagation();
                 // v3.0.38：与 ChatWindow 删除确认一致，显式说明账本归档口径
@@ -315,7 +315,7 @@ export const ChatList: React.FC<{
             <div className="time">{fmtTime(it.last_time)}</div>
             <button
               className="list-more"
-              title={t('chats.more')}
+              data-custom-title={t('chats.more')}
               onClick={(e) => {
                 e.stopPropagation();
                 const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -358,11 +358,11 @@ export const ChatList: React.FC<{
   return (
     <div className="list-pane">
       <div className="list-header">
-        <button className="btn-collapse" title={t('chats.collapseSidebar')} onClick={onToggleCollapse}>
+        <button className="btn-collapse" data-custom-title={t('chats.collapseSidebar')} onClick={onToggleCollapse}>
           «
         </button>
         <span>{t('chats.title')}</span>
-        <button className="btn-add" title={t('chats.newGroup')} onClick={onNewGroup}>
+        <button className="btn-add" data-custom-title={t('chats.newGroup')} onClick={onNewGroup}>
           ＋
         </button>
       </div>
@@ -386,7 +386,7 @@ export const ChatList: React.FC<{
         {searchQ && (
           <button
             className="list-search-clear"
-            title={t('common.clear')}
+            data-custom-title={t('common.clear')}
             aria-label={t('common.clear')}
             onClick={() => {
               setSearchQ('');
@@ -426,7 +426,7 @@ export const ChatList: React.FC<{
                 )}
               </span>
               {inFolder && (
-                <span className="list-search-badge" title={t('chats.inactiveFolder')}>
+                <span className="list-search-badge" data-custom-title={t('chats.inactiveFolder')}>
                   {t('chats.inactiveBadge')}
                 </span>
               )}

@@ -189,10 +189,10 @@ export const MemoryPanel: React.FC<{ roleId: string }> = ({ roleId }) => {
                 {matches.length ? `${idx + 1} / ${matches.length}` : '0 / 0'}
               </span>
               <span className="mem-search-nav">
-                <button className="btn-ghost" onClick={() => go(idx - 1)} title={t('search.prev')}>
+                <button className="btn-ghost" onClick={() => go(idx - 1)} data-custom-title={t('search.prev')}>
                   {t('search.prev')}
                 </button>
-                <button className="btn-ghost" onClick={() => go(idx + 1)} title={t('search.next')}>
+                <button className="btn-ghost" onClick={() => go(idx + 1)} data-custom-title={t('search.next')}>
                   {t('search.next')}
                 </button>
               </span>
@@ -274,7 +274,7 @@ export const MemoryPanel: React.FC<{ roleId: string }> = ({ roleId }) => {
                   {highlight(m.source === 'auto' ? t('library.auto') : t('library.manual'))}
                 </span>
                 {m.chatId ? (
-                  <span className="badge chat" title={m.chatId}>
+                  <span className="badge chat" data-custom-title={m.chatId}>
                     {highlight(t('memory.chatSpecific', { name: chatNames[m.chatId] || m.chatId }))}
                   </span>
                 ) : (

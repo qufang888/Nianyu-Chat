@@ -134,6 +134,10 @@ export const ANIM_GROUPS: AnimGroupDef[] = [
       // v2.3.98 审计补登记：候选面板内的**行**自带 hover 过渡（background/color var(--transition)），
       // 其过渡挂在行元素上，仅登记面板（.search-suggest）无法 kill 它，故按同组（ctxmenu）补登。
       '.search-suggest-item',
+      // v3.0.56：全界面自绘控件弹层（日期/时间/颜色/全局 tooltip），统一线性缩入
+      '.dt-picker-panel',
+      '.color-picker-panel',
+      '.theme-tooltip',
     ],
   },
   {
@@ -268,6 +272,8 @@ export const ANIM_GROUPS: AnimGroupDef[] = [
       '.speaker-item',
       '.select-menu-trigger',
       '.theme-card',
+      // v3.0.56：自绘视频控制条（opacity/background 走 var(--transition)）
+      '.theme-video-controls',
       // v3.0.31 主题渐变同步：向导弹窗内新补齐的主题色过渡区域必须一并登记，
       // 否则自定义档关掉 theme 组时这些元素仍会渐变（绕过三档动画开关）。
       '.ob-modal .modal-head',

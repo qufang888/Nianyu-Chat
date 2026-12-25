@@ -5075,7 +5075,7 @@ export const ChatWindow: React.FC<{
 
               className="update-banner-close"
 
-              title={t('settings.updateIgnore')}
+              data-custom-title={t('settings.updateIgnore')}
 
               onClick={() => {
 
@@ -5111,7 +5111,7 @@ export const ChatWindow: React.FC<{
 
                 className="model-tag model-tag-click"
 
-                title={t('chat.modelTagToggleTip')}
+                data-custom-title={t('chat.modelTagToggleTip')}
 
                 onClick={toggleModelTagMode}
 
@@ -5131,7 +5131,7 @@ export const ChatWindow: React.FC<{
 
             {chatType === 'single' && roleMood && (
 
-              <span className="mood-badge" title={t('chat.moodTitle')}>
+              <span className="mood-badge" data-custom-title={t('chat.moodTitle')}>
 
                 {t('chat.moodBadge', { mood: roleMood })}
 
@@ -5161,7 +5161,7 @@ export const ChatWindow: React.FC<{
 
             className={`idle-toggle${ttsEnabled ? ' on' : ''}`}
 
-            title={ttsEnabled ? t('chat.ttsGlobalOnTip') : t('chat.ttsGlobalOffTip')}
+            data-custom-title={ttsEnabled ? t('chat.ttsGlobalOnTip') : t('chat.ttsGlobalOffTip')}
 
             onClick={toggleGlobalTts}
 
@@ -5177,7 +5177,7 @@ export const ChatWindow: React.FC<{
 
             className={`idle-toggle${idleReplyOn ? ' on' : ''}`}
 
-            title={idleToggleTitle}
+            data-custom-title={idleToggleTitle}
 
             onClick={async () => {
 
@@ -5220,7 +5220,7 @@ export const ChatWindow: React.FC<{
 
               className="idle-awaiting"
 
-              title={t('chat.idleAwaitingTip')}
+              data-custom-title={t('chat.idleAwaitingTip')}
 
             >
 
@@ -5230,7 +5230,7 @@ export const ChatWindow: React.FC<{
 
                 className="btn-ghost idle-awaiting-skip"
 
-                title={t('chat.idleAwaitingSkipTip')}
+                data-custom-title={t('chat.idleAwaitingSkipTip')}
 
                 disabled={skippingAwaiting}
 
@@ -5248,7 +5248,7 @@ export const ChatWindow: React.FC<{
 
           {/* v2.3.94 P2-5：阈值累计期轻提示（尚未进入等待态，仅告知进度） */}
           {!isTutor && awaitingCount && !awaitingReply && (
-            <span className="idle-awaiting" title={t('chat.idleAwaitingTip')}>
+            <span className="idle-awaiting" data-custom-title={t('chat.idleAwaitingTip')}>
               <span className="idle-awaiting-text">已发 {awaitingCount.count}/{awaitingCount.threshold} 条，之后开始等待你回复</span>
             </span>
           )}
@@ -5262,7 +5262,7 @@ export const ChatWindow: React.FC<{
 
               style={{ padding: '3px 10px', fontSize: 12 }}
 
-              title={t('bond.title')}
+              data-custom-title={t('bond.title')}
 
               onClick={() => setBondOpen(true)}
 
@@ -5284,7 +5284,7 @@ export const ChatWindow: React.FC<{
 
                 style={{ padding: '3px 10px', fontSize: 12 }}
 
-                title={t('group.continueTalkTip')}
+                data-custom-title={t('group.continueTalkTip')}
 
                 onClick={continueOnce}
 
@@ -5302,7 +5302,7 @@ export const ChatWindow: React.FC<{
 
                 style={{ padding: '3px 10px', fontSize: 12 }}
 
-                title={autoChat ? t('group.autoStopTip') : t('group.autoTalkTip')}
+                data-custom-title={autoChat ? t('group.autoStopTip') : t('group.autoTalkTip')}
 
                 onClick={autoChat ? stopAuto : startAuto}
 
@@ -5330,7 +5330,7 @@ export const ChatWindow: React.FC<{
 
                 <>
 
-                  <span className="observer-badge" title={t('observer.active')}>
+                  <span className="observer-badge" data-custom-title={t('observer.active')}>
 
                     🔭 {t('observer.active')}
 
@@ -5342,7 +5342,7 @@ export const ChatWindow: React.FC<{
 
                     style={{ padding: '3px 10px', fontSize: 12 }}
 
-                    title={t('observer.panelTip')}
+                    data-custom-title={t('observer.panelTip')}
 
                     onClick={async () => {
 
@@ -5366,7 +5366,7 @@ export const ChatWindow: React.FC<{
 
                     style={{ padding: '3px 10px', fontSize: 12 }}
 
-                    title={t('observer.privateTip')}
+                    data-custom-title={t('observer.privateTip')}
 
                     onClick={(e) => {
 
@@ -5394,7 +5394,7 @@ export const ChatWindow: React.FC<{
 
                     style={{ padding: '3px 10px', fontSize: 12 }}
 
-                    title={t('observer.configTip')}
+                    data-custom-title={t('observer.configTip')}
 
                     onClick={(e) => {
 
@@ -5422,7 +5422,7 @@ export const ChatWindow: React.FC<{
 
                     style={{ padding: '3px 10px', fontSize: 12 }}
 
-                    title={t('observer.exitTip')}
+                    data-custom-title={t('observer.exitTip')}
 
                     onClick={exitObserver}
 
@@ -5442,7 +5442,7 @@ export const ChatWindow: React.FC<{
 
                   style={{ padding: '3px 10px', fontSize: 12 }}
 
-                  title={t('observer.enterTip')}
+                  data-custom-title={t('observer.enterTip')}
 
                   onClick={enterObserver}
 
@@ -5556,7 +5556,7 @@ export const ChatWindow: React.FC<{
 
               className="tool-btn"
 
-              title={t('group.edit')}
+              data-custom-title={t('group.edit')}
 
               onClick={openGroupEditorLocked}
 
@@ -5574,7 +5574,7 @@ export const ChatWindow: React.FC<{
 
             style={{ padding: '3px 10px', fontSize: 12 }}
 
-            title={t('chat.openMini')}
+            data-custom-title={t('chat.openMini')}
 
             onClick={openMini}
 
@@ -5592,7 +5592,7 @@ export const ChatWindow: React.FC<{
 
             style={{ padding: '3px 10px', fontSize: 12 }}
 
-            title={t('chat.randomEventTip')}
+            data-custom-title={t('chat.randomEventTip')}
 
             onClick={() => triggerEvent()}
 
@@ -5611,7 +5611,7 @@ export const ChatWindow: React.FC<{
 
               className="tool-btn"
 
-              title={t('chat.more')}
+              data-custom-title={t('chat.more')}
 
               onClick={(e) => {
 
@@ -5747,7 +5747,7 @@ export const ChatWindow: React.FC<{
 
                       onChange={(v) => { changeChatWorldBook(v); closeNestedPopupsSequentially(() => setMoreOpen(false), document.querySelector('.more-dropdown')); }}
 
-                      title={t('worldbook.select')}
+                      data-custom-title={t('worldbook.select')}
 
                       style={{ width: '100%', fontSize: 13 }}
 
@@ -5883,7 +5883,7 @@ export const ChatWindow: React.FC<{
 
               onChange={(v) => changeSelfRole(v)}
 
-              title={t('chat.selfRoleLabel')}
+              data-custom-title={t('chat.selfRoleLabel')}
 
               style={{ fontSize: 12, padding: '2px 6px', maxWidth: 140, width: 'auto', flexShrink: 0 }}
 
@@ -5919,7 +5919,7 @@ export const ChatWindow: React.FC<{
             className="token-bar"
             role="button"
             tabIndex={0}
-            title={t('chat.tokenBarHoverTip')}
+            data-custom-title={t('chat.tokenBarHoverTip')}
             onClick={() => setTokenDisplayMode((m) => nextTokenMode(m))}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
@@ -6097,7 +6097,7 @@ export const ChatWindow: React.FC<{
 
           onClick={() => toggleExpand(m.id)}
 
-          title={collapseSummary(m)}
+          data-custom-title={collapseSummary(m)}
 
         >
 
@@ -6133,7 +6133,7 @@ export const ChatWindow: React.FC<{
 
         .map((m) => (
 
-          <div key={m.id} className={`msg-collapsed-item ${m.sender_type}`} onClick={() => toggleExpand(m.id)} title={collapseSummary(m)}>
+          <div key={m.id} className={`msg-collapsed-item ${m.sender_type}`} onClick={() => toggleExpand(m.id)} data-custom-title={collapseSummary(m)}>
 
             {collapseSummary(m)}
 
@@ -6291,7 +6291,7 @@ export const ChatWindow: React.FC<{
 
                     onClick={() => setExpandedStreams((v) => ({ ...v, [expKey]: !v[expKey] }))}
 
-                    title={t('chat.webSearchResultToggle')}
+                    data-custom-title={t('chat.webSearchResultToggle')}
 
                   >
 
@@ -6319,7 +6319,7 @@ export const ChatWindow: React.FC<{
 
                           tabIndex={0}
 
-                          title={t('chat.webSearchResultToggle')}
+                          data-custom-title={t('chat.webSearchResultToggle')}
 
                           onClick={() => (api as any).openExternal?.(r.url)}
 
@@ -6412,7 +6412,7 @@ export const ChatWindow: React.FC<{
 
             >
 
-              <span title={failed.proactive ? undefined : failed.error}>⚠ {failed.proactive ? t('chat.proactiveError', { error: failed.error }) : t('chat.sendFailedShort')}</span>
+              <span data-custom-title={failed.proactive ? undefined : failed.error}>⚠ {failed.proactive ? t('chat.proactiveError', { error: failed.error }) : t('chat.sendFailedShort')}</span>
 
               <button
 
@@ -6543,7 +6543,7 @@ export const ChatWindow: React.FC<{
                 模型收不到图像内容 → 只能凭空编造，用户完全无从察觉。 */}
             {visionWarn && (
 
-              <span className="img-preview-warn" title={t('chat.imageNoVisionTip')}>
+              <span className="img-preview-warn" data-custom-title={t('chat.imageNoVisionTip')}>
 
                 ⚠ {t('chat.imageNoVision')}
 
@@ -6579,7 +6579,7 @@ export const ChatWindow: React.FC<{
 
           onClick={scrollToBottom}
 
-          title={t('chat.scrollToBottom')}
+          data-custom-title={t('chat.scrollToBottom')}
 
         >
 
@@ -6611,7 +6611,7 @@ export const ChatWindow: React.FC<{
 
             className={`tool-btn${voice.recording ? ' recording' : ''}`}
 
-            title={voice.recording ? t('chat.voiceRecording') : t('chat.voiceInput')}
+            data-custom-title={voice.recording ? t('chat.voiceRecording') : t('chat.voiceInput')}
 
             onClick={voice.toggle}
 
@@ -6621,7 +6621,7 @@ export const ChatWindow: React.FC<{
 
           </button>
 
-          <button className="tool-btn" title={t('chat.sendImage')} onClick={pickImage}>
+          <button className="tool-btn" data-custom-title={t('chat.sendImage')} onClick={pickImage}>
 
             📷
 
@@ -6631,13 +6631,13 @@ export const ChatWindow: React.FC<{
 
             <>
 
-              <button className="tool-btn" title={t('chat.drawImage')} onClick={() => setGenOpen(true)}>
+              <button className="tool-btn" data-custom-title={t('chat.drawImage')} onClick={() => setGenOpen(true)}>
 
                 🎨
 
               </button>
 
-              <button className="tool-btn" title={t('chat.drawVideo')} onClick={() => setGenVideoOpen(true)}>
+              <button className="tool-btn" data-custom-title={t('chat.drawVideo')} onClick={() => setGenVideoOpen(true)}>
 
                 🎬
 
@@ -6647,7 +6647,7 @@ export const ChatWindow: React.FC<{
 
                 className={`tool-btn${sceneImageOn ? ' active' : ''}`}
 
-                title={t('chat.sceneImageTip', { state: sceneImageOn ? t('common.on') : t('common.off') })}
+                data-custom-title={t('chat.sceneImageTip', { state: sceneImageOn ? t('common.on') : t('common.off') })}
 
                 onClick={() => toggleSceneImage(!sceneImageOn)}
 
@@ -6661,7 +6661,7 @@ export const ChatWindow: React.FC<{
 
                 className={`tool-btn${webSearchOn ? ' active' : ''}`}
 
-                title={
+                data-custom-title={
 
                   searchStatus === 'searching'
 
@@ -6691,7 +6691,7 @@ export const ChatWindow: React.FC<{
 
             className={`tool-btn${searchOpen ? ' active' : ''}`}
 
-            title={t('search.title')}
+            data-custom-title={t('search.title')}
 
             onClick={() => setSearchOpen((o) => !o)}
 
@@ -6705,7 +6705,7 @@ export const ChatWindow: React.FC<{
 
             className={`tool-btn${enableStreaming ? ' active' : ''}`}
 
-            title={
+            data-custom-title={
 
               streamPref.source === 'model'
 
@@ -6825,7 +6825,7 @@ export const ChatWindow: React.FC<{
 
             <span className="reply-flags">
 
-              <label title={t('chat.visibleToGroupHint')}>
+              <label data-custom-title={t('chat.visibleToGroupHint')}>
 
                 <input
 
@@ -6841,7 +6841,7 @@ export const ChatWindow: React.FC<{
 
               </label>
 
-              <label title={t('chat.toMemoryHint')} style={{ opacity: replyVisible ? 1 : 0.4 }}>
+              <label data-custom-title={t('chat.toMemoryHint')} style={{ opacity: replyVisible ? 1 : 0.4 }}>
 
                 <input
 
@@ -6900,7 +6900,7 @@ export const ChatWindow: React.FC<{
 
               onClick={() => api.interruptStream(chatId)}
 
-              title={t('chat.interruptTip')}
+              data-custom-title={t('chat.interruptTip')}
 
               aria-label={t('chat.interrupt')}
 
@@ -7416,7 +7416,7 @@ export const ChatWindow: React.FC<{
 
           outputSize={600}
 
-          title={t('chat.cropBgTitle')}
+          data-custom-title={t('chat.cropBgTitle')}
 
           hint={t('chat.cropBgHint')}
 
@@ -7460,7 +7460,7 @@ export const ChatWindow: React.FC<{
 
         >
 
-          <div className="stories-tab" title={t('chat.stories')} onMouseEnter={onTabEnter} onPointerDown={onTabPointerDown} data-dragging={storiesDragging ? '' : undefined}>{t('chat.stories')}</div>
+          <div className="stories-tab" data-custom-title={t('chat.stories')} onMouseEnter={onTabEnter} onPointerDown={onTabPointerDown} data-dragging={storiesDragging ? '' : undefined}>{t('chat.stories')}</div>
 
           <div className={`stories-panel${showStories ? ' open' : ''}`} onMouseEnter={onPanelEnter}>
 
@@ -7490,7 +7490,7 @@ export const ChatWindow: React.FC<{
 
                       onClick={() => { if (editingNodeId !== n.id) gotoNode(n); }}
 
-                      title={n.title}
+                      data-custom-title={n.title}
 
                     >
 
@@ -7538,7 +7538,7 @@ export const ChatWindow: React.FC<{
 
                             }}
 
-                            title={t('common.save')}
+                            data-custom-title={t('common.save')}
 
                           >✓</button>
 
@@ -7548,7 +7548,7 @@ export const ChatWindow: React.FC<{
 
                             onClick={(e) => { e.stopPropagation(); setEditingNodeId(null); }}
 
-                            title={t('common.cancel')}
+                            data-custom-title={t('common.cancel')}
 
                           >✕</button>
 
@@ -7574,7 +7574,7 @@ export const ChatWindow: React.FC<{
 
                             }}
 
-                            title={t('chat.renameNode')}
+                            data-custom-title={t('chat.renameNode')}
 
                           >✏</button>
 
@@ -7586,7 +7586,7 @@ export const ChatWindow: React.FC<{
 
                             onClick={(e) => { e.stopPropagation(); forkFromNode(n); }}
 
-                            title={t('chat.forkFromNode')}
+                            data-custom-title={t('chat.forkFromNode')}
 
                           >🌱</button>
 
@@ -7596,7 +7596,7 @@ export const ChatWindow: React.FC<{
 
                             onClick={(e) => { e.stopPropagation(); removeNode(n.id); }}
 
-                            title={t('chat.deleteNode')}
+                            data-custom-title={t('chat.deleteNode')}
 
                           >✕</button>
 
@@ -8123,7 +8123,7 @@ const MessageRow: React.FC<{
 
             {msg.from_proactive && (
 
-              <span className="proactive-tag" title={t('msg.proactiveTitle')}>{t('msg.proactiveTag')}</span>
+              <span className="proactive-tag" data-custom-title={t('msg.proactiveTitle')}>{t('msg.proactiveTag')}</span>
 
             )}
 
@@ -8255,7 +8255,7 @@ const MessageRow: React.FC<{
                 <span
                   className="usage-badge"
                   data-usage-source={usageInfo.source}
-                  title={usageSourceLabel(usageInfo.source, t)}
+                  data-custom-title={usageSourceLabel(usageInfo.source, t)}
                   style={USAGE_BADGE_STYLE}
                 >
                   {badge === '—' ? badge : t('chat.tokensUsed', { n: badge })}
@@ -8295,7 +8295,7 @@ const MessageRow: React.FC<{
 
                   onClick={onSpeak}
 
-                  title={
+                  data-custom-title={
 
                     ttsState === 'playing'
 
@@ -8329,7 +8329,7 @@ const MessageRow: React.FC<{
 
                     onClick={onReplayTts}
 
-                    title={t('chat.ttsReplayTip')}
+                    data-custom-title={t('chat.ttsReplayTip')}
 
                   >
 
@@ -8368,7 +8368,7 @@ const MessageRow: React.FC<{
                 type="button"
                 className="msg-ai-action-btn"
                 disabled={aiActionBusy}
-                title={t('msg.aiContinue')}
+                data-custom-title={t('msg.aiContinue')}
 
                 onClick={(e) => { e.stopPropagation(); void onAiAction?.('continue'); }}
 
@@ -8386,7 +8386,7 @@ const MessageRow: React.FC<{
 
                 disabled={aiActionBusy}
 
-                title={t('msg.aiRewrite')}
+                data-custom-title={t('msg.aiRewrite')}
 
                 onClick={(e) => { e.stopPropagation(); void onAiAction?.('rewrite'); }}
 
@@ -8404,7 +8404,7 @@ const MessageRow: React.FC<{
 
                 disabled={aiActionBusy}
 
-                title={t('msg.aiReplyForUser')}
+                data-custom-title={t('msg.aiReplyForUser')}
 
                 onClick={(e) => { e.stopPropagation(); void onAiAction?.('replyForUser'); }}
 
@@ -8436,7 +8436,7 @@ const MessageRow: React.FC<{
               type="button"
               className="msg-resend-btn"
               disabled={aiActionBusy}
-              title={t('chat.resendInterruptedTip')}
+              data-custom-title={t('chat.resendInterruptedTip')}
               onClick={() => onResendInterrupted(msg)}
             >
               {t('chat.resendInterrupted')}

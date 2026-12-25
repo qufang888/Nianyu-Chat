@@ -98,13 +98,13 @@ export function MessageSearch({
             {idx + 1}/{total}
           </span>
         )}
-        <button className="msg-search-nav" disabled={!total} onClick={() => go(idx - 1)} title={t('search.prev')}>
+        <button className="msg-search-nav" disabled={!total} onClick={() => go(idx - 1)} data-custom-title={t('search.prev')}>
           ↑
         </button>
-        <button className="msg-search-nav" disabled={!total} onClick={() => go(idx + 1)} title={t('search.next')}>
+        <button className="msg-search-nav" disabled={!total} onClick={() => go(idx + 1)} data-custom-title={t('search.next')}>
           ↓
         </button>
-        <button className="msg-search-close" onClick={onClose} title={t('search.close')}>
+        <button className="msg-search-close" onClick={onClose} data-custom-title={t('search.close')}>
           ×
         </button>
       </div>

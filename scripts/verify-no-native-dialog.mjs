@@ -117,19 +117,18 @@ console.log(`\n审计范围：electron/ ${electronFiles.length} 个文件，src/
 // 断言 1：electron/ 全目录不得有 showMessageBox；showErrorBox 只允许保留的 1 处，
 //         且必须带「有意保留」的注释标记（防止后来者误以为是漏改而删注释）。
 // ────────────────────────────────────────────────────────────────────────────
-console.log('【断言 1】原生消息框已清零（showErrorBox 白名单 1 处且有注释）');
+console.log('【断言 1】原生消息框已清零（v3.0.56：showErrorBox 白名单 0，禁止任何 dialog.show*）');
 {
-  const showMessageBox = countMatches(electronFiles, /dialog\.showMessageBox/g);
-  check('electron/ 下 dialog.showMessageBox = 0（已剥注释，只算真实调用）', showMessageBox === 0, `实际 ${showMessageBox} 处`);
+  const anyDialogShow = countMatches(electronFiles, /\bdialog\.show[A-Za-z]*\s*\(/g);
+  check('electron/ 下 dialog.show* 全部为 0（已剥注释，只算真实调用）', anyDialogShow === 0, `实际 ${anyDialogShow} 处`);
 
   const mainPath = path.join(ELECTRON, 'main.ts');
   const mainSrc = read(mainPath);
   const errBox = countIn(mainPath, 'dialog.showErrorBox');
-  check('dialog.showErrorBox 恰好 1 处（有意的白名单）', errBox === 1, `实际 ${errBox} 处`);
-
-  // 注释标记：确认这 1 处确实是「有意保留」而非漏改
-  const hasIntentNote = /有意保留原生框/.test(mainSrc) && /渲染进程此刻已经/.test(mainSrc);
-  check('showErrorBox 处带「有意保留原生框」的注释说明', hasIntentNote);
+  check('dialog.showErrorBox = 0（白名单从 1 改为 0）', errBox === 0, `实际 ${errBox} 处`);
+  check('electron/main.ts 已不再 import electron.dialog', !/^\s*dialog\s*,\s*$/m.test(mainSrc));
+  check('致命错误走独立自绘 BrowserWindow（fatalErrorWindow.ts）',
+    /showFatalErrorWindow/.test(mainSrc) && read(path.join(ELECTRON, 'fatalErrorWindow.ts')).includes('new BrowserWindow'));
 
   // 未处理 rejection 走自绘路径（app:error → ErrorBubble）作为对照
   const usesSelfDrawn = /ipcMain|webContents\.send\('app:error'/.test(mainSrc) && /app:error/.test(mainSrc);

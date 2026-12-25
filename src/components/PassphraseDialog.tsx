@@ -202,7 +202,7 @@ const PassphraseDialog: React.FC<PassphraseDialogProps> = ({
 
           {isDisplay ? (
             <>
-              <div className="pass-value" title="">
+              <div className="pass-value" data-custom-title="">
                 {passphrase}
               </div>
               <button ref={copyRef} type="button" className="btn-ghost pass-copy" onClick={doCopy}>

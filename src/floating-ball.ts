@@ -127,6 +127,11 @@ function baseCSS(): string {
   body.cursor-hidden, body.cursor-hidden *{cursor:none !important;}
   /* v3.0.21：独立压制层——不随 DynamicCursor 引擎的合成 mouseout / 空闲隐藏而解除 */
   body.cursor-native-hidden, body.cursor-native-hidden *{cursor:none !important;}
+  /* v3.0.56：独立文档内的自绘 tooltip（替代原生 title） */
+  [data-custom-title]:hover::after{content:attr(data-custom-title);position:fixed;z-index:2147483647;
+    max-width:240px;padding:5px 8px;font-size:12px;line-height:1.4;white-space:normal;
+    color:var(--color-text);background:var(--color-panel);border:1px solid var(--color-border);
+    border-radius:var(--radius-sm);pointer-events:none;}
   #root{width:100%;height:100%;position:relative;}
 
   .fb-ball{position:absolute;left:${BALL_L}px;top:${BALL_T}px;width:${BALL}px;height:${BALL}px;
@@ -676,7 +681,7 @@ function mountPanel(): void {
               <div class="fb-row-name">${escapeHTML(name)}</div>
               <div class="fb-row-content">${isGroup ? '👥 ' : '💬 '}${escapeHTML(tag)}${it.last_message ? ' · ' + escapeHTML(it.last_message) : ''}</div>
             </div>
-            ${pinSet.has(key) ? `<span class="fb-pin" title="${tr('fb.pinItem')}">📌</span>` : ''}
+            ${pinSet.has(key) ? `<span class="fb-pin" data-custom-title="${tr('fb.pinItem')}">📌</span>` : ''}
           </div>`;
         })
         .join('');

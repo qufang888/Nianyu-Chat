@@ -447,7 +447,7 @@ const FilePickerModal: React.FC<FilePickerModalProps> = ({
                 className={`filepicker-place${listing?.cwd === pl.path ? ' is-active' : ''}`}
                 onClick={() => loadDir(pl.path)}
                 disabled={leaving}
-                title={pl.path}
+                data-custom-title={pl.path}
               >
                 {placeLabel(pl)}
               </button>
@@ -478,7 +478,7 @@ const FilePickerModal: React.FC<FilePickerModalProps> = ({
                   ＋ {t('filepicker.newFolder')}
                 </button>
               )}
-              <span className="filepicker-cwd" title={listing?.cwd || ''}>
+              <span className="filepicker-cwd" data-custom-title={listing?.cwd || ''}>
                 {listing?.cwd || t('filepicker.loading')}
               </span>
             </div>

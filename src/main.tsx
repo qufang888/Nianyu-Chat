@@ -12,6 +12,8 @@ import ConfirmHost from './components/ConfirmHost';
 import FilePickerHost from './components/FilePickerHost';
 // v3.0.19：可携带备份宿主（与 ConfirmHost / FilePickerHost 并列，两窗共享）
 import BackupRestoreHost from './components/BackupRestoreHost';
+// v3.0.56：全局自绘 tooltip 宿主（取代 228 处系统原生 title 提示）
+import TitleTooltipHost from './components/ThemeTooltip';
 import { backupBus, isPortableBackupFile } from './utils/backupBus';
 // v3.0.31：字体拖入导入 + 一次性提示宿主
 import FontImportToastHost from './components/FontImportToastHost';
@@ -66,6 +68,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
           <FilePickerHost />
           <BackupRestoreHost />
           <FontImportToastHost />
+          <TitleTooltipHost />
         </ErrorBoundary>
       </ThemeProvider>
     </I18nProvider>

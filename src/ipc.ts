@@ -388,6 +388,9 @@ export interface NianyuAPI {
   setMenuLang: (lang: string) => Promise<void>;
 
   pickImage: () => Promise<string[] | null>;
+  // v3.0.56：全自绘文件选择器（替代 <input type="file">，不弹 OS 原生框）
+  pickFilesSelfDrawn: (p?: { accept?: string; multiple?: boolean; withDataUrl?: boolean; title?: string }) =>
+    Promise<{ path: string; name: string; dataUrl?: string }[] | null>;
   getImage: (path: string) => Promise<string | null>;
   saveImage: (dataUrl: string) => Promise<string | null>;
   // 拖拽文件取本机路径（Electron 32 起 File.path 已移除，经 preload webUtils）

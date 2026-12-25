@@ -2479,7 +2479,7 @@ export const MiniChat: React.FC = () => {
           <SelectMenu
             value={selfRoleId}
             onChange={(v) => changeSelfRole(v)}
-            title={t('chat.selfRoleLabel')}
+            data-custom-title={t('chat.selfRoleLabel')}
             style={{ fontSize: 12, marginTop: 6, width: '100%' }}
             options={[
               {
@@ -2501,7 +2501,7 @@ export const MiniChat: React.FC = () => {
             <SelectMenu
               value={chatWorldBookId}
               onChange={(v) => changeChatWorldBook(v)}
-              title={t('worldbook.select')}
+              data-custom-title={t('worldbook.select')}
               style={{ fontSize: 12, flex: 1, minWidth: 0 }}
               options={[
                 { value: '', label: `📖 ${t('worldbook.inherit')}` },
@@ -2512,7 +2512,7 @@ export const MiniChat: React.FC = () => {
             <div style={{ display: 'flex', flexDirection: 'column', flexShrink: 0, minHeight: 34 }}>
               <button
                 className={`idle-toggle${idleReplyOn ? ' on' : ''}`}
-                title={t('chat.idleReplyTip')}
+                data-custom-title={t('chat.idleReplyTip')}
                 style={!idleReplyOn ? { flex: 1, justifyContent: 'center' } : undefined}
                 onClick={async () => {
                   // v2.3.28：当前聊天的独立开关（经典 / NHPP 引擎通用——NHPP 调度同样遵守 chatIdleEnabled）
@@ -2533,7 +2533,7 @@ export const MiniChat: React.FC = () => {
               {idleReplyOn && (
                 <span
                   className="idle-countdown"
-                  title={nhppActive ? t('chat.idleReplyNhpp') : t('chat.idleCountdownTip')}
+                  data-custom-title={nhppActive ? t('chat.idleReplyNhpp') : t('chat.idleCountdownTip')}
                   style={{ fontSize: 11, textAlign: 'center', marginTop: 1 }}
                 >
                   {nhppActive
@@ -2545,11 +2545,11 @@ export const MiniChat: React.FC = () => {
               )}
               {/* v2.3.93：等待回复提示 + 「我不回复」按钮（与主窗同一区域、同一视觉语言） */}
               {awaitingReply && (
-                <span className="idle-awaiting" title={t('chat.idleAwaitingTip')}>
+                <span className="idle-awaiting" data-custom-title={t('chat.idleAwaitingTip')}>
                   <span className="idle-awaiting-text">{t('chat.idleAwaiting')}</span>
                   <button
                     className="btn-ghost idle-awaiting-skip"
-                    title={t('chat.idleAwaitingSkipTip')}
+                    data-custom-title={t('chat.idleAwaitingSkipTip')}
                     disabled={skippingAwaiting}
                     onClick={skipAwaitingReply}
                   >
@@ -2559,7 +2559,7 @@ export const MiniChat: React.FC = () => {
               )}
               {/* v2.3.94 P2-5：阈值累计期轻提示（尚未进入等待态，仅告知进度） */}
               {awaitingCount && !awaitingReply && (
-                <span className="idle-awaiting" title={t('chat.idleAwaitingTip')}>
+                <span className="idle-awaiting" data-custom-title={t('chat.idleAwaitingTip')}>
                   <span className="idle-awaiting-text">已发 {awaitingCount.count}/{awaitingCount.threshold} 条，之后开始等待你回复</span>
                 </span>
               )}
@@ -2717,7 +2717,7 @@ export const MiniChat: React.FC = () => {
                     type="button"
                     className="srb-head"
                     onClick={() => setExpandedStreams((v) => ({ ...v, [expKey]: !v[expKey] }))}
-                    title={t('chat.webSearchResultToggle')}
+                    data-custom-title={t('chat.webSearchResultToggle')}
                   >
                     <span className="srb-icon">🌐</span>
                     <span className="srb-title">{t('chat.webSearchResultTitle', { n: sr.length })}</span>
@@ -2731,7 +2731,7 @@ export const MiniChat: React.FC = () => {
                           key={i2}
                           role="link"
                           tabIndex={0}
-                          title={t('chat.webSearchResultToggle')}
+                          data-custom-title={t('chat.webSearchResultToggle')}
                           onClick={() => (api as any).openExternal?.(r.url)}
                           onKeyDown={(e) => { if (e.key === 'Enter') (api as any).openExternal?.(r.url); }}
                         >
@@ -2778,7 +2778,7 @@ export const MiniChat: React.FC = () => {
                 padding: '6px 10px',
               }}
             >
-              <span title={failed.proactive ? undefined : failed.error}>⚠ {failed.proactive ? t('chat.proactiveError', { error: failed.error }) : t('chat.sendFailedShort')}</span>
+              <span data-custom-title={failed.proactive ? undefined : failed.error}>⚠ {failed.proactive ? t('chat.proactiveError', { error: failed.error }) : t('chat.sendFailedShort')}</span>
               <button
                 className="btn-ghost"
                 style={{ padding: '2px 10px', fontSize: 12, color: 'var(--color-primary-ink)' }}
@@ -2837,7 +2837,7 @@ export const MiniChat: React.FC = () => {
         <button
           className={`scroll-to-bottom mini-scroll-to-bottom${showScrollBtn && !scrollBtnGate ? ' visible' : ''}`}
           onClick={scrollToBottom}
-          title={t('chat.scrollToBottom')}
+          data-custom-title={t('chat.scrollToBottom')}
         >
           ⬇ {t('chat.scrollToBottom')}
         </button>
@@ -2851,34 +2851,34 @@ export const MiniChat: React.FC = () => {
           </div>
         )}
       <div className="mini-toolbar">
-        <button className="mini-btn" title={t('mini.menu')} onClick={() => setDrawerOpen((o) => !o)}>
+        <button className="mini-btn" data-custom-title={t('mini.menu')} onClick={() => setDrawerOpen((o) => !o)}>
           ☰
         </button>
         <button
           className={`mini-btn${voice.recording ? ' recording' : ''}`}
-          title={voice.recording ? t('chat.voiceRecording') : t('chat.voiceInput')}
+          data-custom-title={voice.recording ? t('chat.voiceRecording') : t('chat.voiceInput')}
           onClick={voice.toggle}
         >
           {voice.recording ? '⏹' : '🎤'}
         </button>
-        <button className="mini-btn" title={t('chat.sendImage')} onClick={pickImage}>
+        <button className="mini-btn" data-custom-title={t('chat.sendImage')} onClick={pickImage}>
           🖼️
         </button>
         {!isTutor && (
           <>
-            <button className="mini-btn" title={t('chat.drawImage')} onClick={() => setGenOpen(true)}>
+            <button className="mini-btn" data-custom-title={t('chat.drawImage')} onClick={() => setGenOpen(true)}>
               🎨
             </button>
             <button
               className={`mini-btn${sceneImageOn ? ' active' : ''}`}
-              title={t('chat.sceneImageTip', { state: sceneImageOn ? t('common.on') : t('common.off') })}
+              data-custom-title={t('chat.sceneImageTip', { state: sceneImageOn ? t('common.on') : t('common.off') })}
               onClick={() => toggleSceneImage(!sceneImageOn)}
             >
               🖼️
             </button>
             <button
               className={`mini-btn${webSearchOn ? ' active' : ''}`}
-              title={
+              data-custom-title={
                 searchStatus === 'searching'
                   ? t('chat.searching')
                   : searchStatus === 'failed'
@@ -2893,14 +2893,14 @@ export const MiniChat: React.FC = () => {
         )}
         <button
           className={`mini-btn${searchOpen ? ' active' : ''}`}
-          title={t('search.title')}
+          data-custom-title={t('search.title')}
           onClick={() => setSearchOpen((o) => !o)}
         >
           🔍
         </button>
         <button
           className={`mini-btn${enableStreaming ? ' active' : ''}`}
-          title={
+          data-custom-title={
             streamPref.source === 'model'
               ? t('chat.streamTipModel', { state: enableStreaming ? t('common.on') : t('common.off') })
               : t('chat.streamTipGlobal', { state: enableStreaming ? t('common.on') : t('common.off') })
@@ -2933,7 +2933,7 @@ export const MiniChat: React.FC = () => {
           className="mini-token-bar"
           role="button"
           tabIndex={0}
-          title={t('chat.tokenBarHoverTip')}
+          data-custom-title={t('chat.tokenBarHoverTip')}
           onClick={() => setTokenDisplayMode((m) => nextTokenMode(m))}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
@@ -2973,7 +2973,7 @@ export const MiniChat: React.FC = () => {
         {current?.chat_type === 'group' && (
           <div className="send-row">
             <span className="reply-flags">
-              <label title={t('chat.visibleToGroupHint')}>
+              <label data-custom-title={t('chat.visibleToGroupHint')}>
                 <input
                   type="checkbox"
                   checked={replyVisible}
@@ -2981,7 +2981,7 @@ export const MiniChat: React.FC = () => {
                 />
                 {t('chat.visibleToGroup')}
               </label>
-              <label title={t('chat.toMemoryHint')} style={{ opacity: replyVisible ? 1 : 0.4 }}>
+              <label data-custom-title={t('chat.toMemoryHint')} style={{ opacity: replyVisible ? 1 : 0.4 }}>
                 <input
                   type="checkbox"
                   checked={replyToMemory}
@@ -3029,7 +3029,7 @@ export const MiniChat: React.FC = () => {
             <button
               className="btn-primary mini-send"
               onClick={() => current && api.interruptStream(current.chat_id)}
-              title={t('chat.interruptTip')}
+              data-custom-title={t('chat.interruptTip')}
               aria-label={t('chat.interrupt')}
             >
               <span className="interrupt-icon" />
@@ -3111,7 +3111,7 @@ export const MiniChat: React.FC = () => {
             <div
               className="mini-drawer-item"
               onClick={(e) => { e.stopPropagation(); void toggleGlobalTts(); }}
-              title={ttsEnabled ? t('chat.ttsGlobalOnTip') : t('chat.ttsGlobalOffTip')}
+              data-custom-title={ttsEnabled ? t('chat.ttsGlobalOnTip') : t('chat.ttsGlobalOffTip')}
             >
               {ttsEnabled ? '🔊' : '🔇'} {ttsEnabled ? t('chat.ttsGlobalOn') : t('chat.ttsGlobalOff')}
             </div>
@@ -3319,7 +3319,7 @@ export const MiniChat: React.FC = () => {
           onMouseEnter={onWrapperEnter}
           onMouseLeave={onWrapperLeave}
         >
-          <div className="stories-tab" title={t('chat.stories')} onMouseEnter={onTabEnter} onPointerDown={onTabPointerDown} data-dragging={storiesDragging ? '' : undefined}>{t('chat.stories')}</div>
+          <div className="stories-tab" data-custom-title={t('chat.stories')} onMouseEnter={onTabEnter} onPointerDown={onTabPointerDown} data-dragging={storiesDragging ? '' : undefined}>{t('chat.stories')}</div>
           <div className={`stories-panel${showStories ? ' open' : ''}`} onMouseEnter={onPanelEnter}>
               <div className="stories-head">
                 <span>{t('chat.stories')}</span>
@@ -3334,7 +3334,7 @@ export const MiniChat: React.FC = () => {
                       key={n.id}
                       className="story-node"
                       onClick={() => { if (editingNodeId !== n.id) gotoNode(n); }}
-                      title={n.title}
+                      data-custom-title={n.title}
                     >
                       {editingNodeId === n.id ? (
                         <>
@@ -3358,12 +3358,12 @@ export const MiniChat: React.FC = () => {
                               renameNode(n.id, editingTitle);
                               setEditingNodeId(null);
                             }}
-                            title={t('common.save')}
+                            data-custom-title={t('common.save')}
                           >✓</button>
                           <button
                             className="story-del"
                             onClick={(e) => { e.stopPropagation(); setEditingNodeId(null); }}
-                            title={t('common.cancel')}
+                            data-custom-title={t('common.cancel')}
                           >✕</button>
                         </>
                       ) : (
@@ -3376,18 +3376,18 @@ export const MiniChat: React.FC = () => {
                               setEditingNodeId(n.id);
                               setEditingTitle(n.title);
                             }}
-                            title={t('chat.renameNode')}
+                            data-custom-title={t('chat.renameNode')}
                           >✏</button>
                           <button
                             className="story-del"
                             disabled={forking}
                             onClick={(e) => { e.stopPropagation(); forkFromNode(n); }}
-                            title={t('chat.forkFromNode')}
+                            data-custom-title={t('chat.forkFromNode')}
                           >🌱</button>
                           <button
                             className="story-del"
                             onClick={(e) => { e.stopPropagation(); removeNode(n.id); }}
-                            title={t('chat.deleteNode')}
+                            data-custom-title={t('chat.deleteNode')}
                           >✕</button>
                         </>
                       )}
@@ -3671,7 +3671,7 @@ const MiniMessageRow: React.FC<{
           <div className="sender">
             {msg.sender_name}
             {msg.from_proactive && (
-              <span className="proactive-tag" title={t('msg.proactiveTitle')}>{t('msg.proactiveTag')}</span>
+              <span className="proactive-tag" data-custom-title={t('msg.proactiveTitle')}>{t('msg.proactiveTag')}</span>
             )}
           </div>
         )}
@@ -3734,7 +3734,7 @@ const MiniMessageRow: React.FC<{
                 <span
                   className="usage-badge"
                   data-usage-source={usageInfo.source}
-                  title={usageSourceLabel(usageInfo.source, t)}
+                  data-custom-title={usageSourceLabel(usageInfo.source, t)}
                   style={USAGE_BADGE_STYLE}
                 >
                   {badge === '—' ? badge : t('chat.tokensUsed', { n: badge })}
@@ -3756,7 +3756,7 @@ const MiniMessageRow: React.FC<{
                   type="button"
                   className="msg-ai-action-btn"
                   onClick={onSpeak}
-                  title={
+                  data-custom-title={
                     ttsState === 'playing'
                       ? t('chat.ttsPause')
                       : ttsState === 'paused'
@@ -3773,7 +3773,7 @@ const MiniMessageRow: React.FC<{
                     type="button"
                     className="msg-ai-action-btn"
                     onClick={onReplayTts}
-                    title={t('chat.ttsReplayTip')}
+                    data-custom-title={t('chat.ttsReplayTip')}
                   >
                     ⟳
                   </button>
@@ -3803,7 +3803,7 @@ const MiniMessageRow: React.FC<{
                 type="button"
                 className="msg-ai-action-btn"
                 disabled={aiActionBusy}
-                title={t('msg.aiContinue')}
+                data-custom-title={t('msg.aiContinue')}
                 onClick={(e) => { e.stopPropagation(); void onAiAction?.('continue'); }}
               >
                 ✍
@@ -3812,7 +3812,7 @@ const MiniMessageRow: React.FC<{
                 type="button"
                 className="msg-ai-action-btn"
                 disabled={aiActionBusy}
-                title={t('msg.aiRewrite')}
+                data-custom-title={t('msg.aiRewrite')}
                 onClick={(e) => { e.stopPropagation(); void onAiAction?.('rewrite'); }}
               >
                 ⟲
@@ -3821,7 +3821,7 @@ const MiniMessageRow: React.FC<{
                 type="button"
                 className="msg-ai-action-btn"
                 disabled={aiActionBusy}
-                title={t('msg.aiReplyForUser')}
+                data-custom-title={t('msg.aiReplyForUser')}
                 onClick={(e) => { e.stopPropagation(); void onAiAction?.('replyForUser'); }}
               >
                 💬
@@ -3838,7 +3838,7 @@ const MiniMessageRow: React.FC<{
               type="button"
               className="msg-resend-btn"
               disabled={aiActionBusy}
-              title={t('chat.resendInterruptedTip')}
+              data-custom-title={t('chat.resendInterruptedTip')}
               onClick={() => onResendInterrupted(msg)}
             >
               {t('chat.resendInterrupted')}

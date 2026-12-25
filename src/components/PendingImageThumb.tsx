@@ -30,7 +30,7 @@ export default function PendingImageThumb({ path, onRemove }: Props) {
   return (
     <div className="img-thumb">
       {url ? <img src={url} alt="" /> : <div className="img-thumb-loading">…</div>}
-      <button type="button" className="img-thumb-x" title={t('chat.removeImage')} onClick={onRemove}>
+      <button type="button" className="img-thumb-x" data-custom-title={t('chat.removeImage')} onClick={onRemove}>
         ✕
       </button>
     </div>

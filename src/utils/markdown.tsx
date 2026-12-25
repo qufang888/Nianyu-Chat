@@ -232,7 +232,7 @@ function withCitations(text: string, keyRef: { k: number }, citations?: Record<n
           className="cite-badge"
           role="button"
           tabIndex={0}
-          title={url}
+          data-custom-title={url}
           onClick={(e) => { e.stopPropagation(); onCite!(url); }}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onCite!(url); } }}
         >[{n}]</span>

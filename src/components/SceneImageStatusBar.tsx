@@ -208,7 +208,7 @@ export const SceneImageStatusBar: React.FC<SceneImageStatusBarProps> = ({
       role="status"
       aria-live="polite"
       // title 里带上角色名，便于悬浮时看清是谁在生图（小窗紧凑模式省略副文案，此处仍保留）
-      title={roleName || undefined}
+      data-custom-title={roleName || undefined}
       aria-label={t('sceneImage.generating')}
     >
       <span className="scene-image-dot" aria-hidden="true" />

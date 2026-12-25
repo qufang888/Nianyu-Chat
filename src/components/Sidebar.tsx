@@ -30,7 +30,7 @@ export const Sidebar: React.FC<{ view: View; onChange: (v: View) => void; extra?
           key={it.key}
           className={`nav-item ${view === it.key ? 'active' : ''}`}
           role="button"
-          title={t(it.labelKey)}
+          data-custom-title={t(it.labelKey)}
           onClick={() => onChange(it.key)}
         >
           {it.icon}

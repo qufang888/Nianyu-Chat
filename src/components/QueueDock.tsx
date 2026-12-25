@@ -343,7 +343,7 @@ export default function QueueDock() {
         id="queue-dock-handle"
         className={`queue-dock-handle${dragging ? ' dragging' : ''}`}
         style={{ top: clampY(dockY) }}
-        title={t('queue.dockTip')}
+        data-custom-title={t('queue.dockTip')}
         aria-label={t('queue.title')}
         aria-expanded={expanded}
         aria-haspopup="dialog"
@@ -385,7 +385,7 @@ export default function QueueDock() {
           <button
             type="button"
             className="queue-dock-close"
-            title={t('common.close')}
+            data-custom-title={t('common.close')}
             aria-label={t('common.close')}
             onClick={() => setExpanded(false)}
           >
@@ -446,7 +446,7 @@ export default function QueueDock() {
                   type="button"
                   className="queue-dock-btn"
                   disabled={it.locked || idx === 0 || !!activeLane.items[idx - 1]?.locked}
-                  title={t('queue.moveUp')}
+                  data-custom-title={t('queue.moveUp')}
                   aria-label={t('queue.moveUp')}
                   onClick={() => moveItem(activeLane, idx, -1)}
                 >
@@ -458,7 +458,7 @@ export default function QueueDock() {
                   disabled={
                     it.locked || idx === activeLane.items.length - 1 || !!activeLane.items[idx + 1]?.locked
                   }
-                  title={t('queue.moveDown')}
+                  data-custom-title={t('queue.moveDown')}
                   aria-label={t('queue.moveDown')}
                   onClick={() => moveItem(activeLane, idx, 1)}
                 >

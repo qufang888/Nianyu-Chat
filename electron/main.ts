@@ -2,7 +2,6 @@ import {
   app,
   BrowserWindow,
   ipcMain,
-  dialog,
   protocol,
   Menu,
   Tray,
@@ -122,6 +121,8 @@ import {
 } from './dialogBridge';
 import { parseCharacterCard, parseCharacterCardText } from '../src/utils/characterCard';
 import { diagnoseError, diagnoseProviderError } from '../src/utils/errorDiagnosis';
+// v3.0.56：致命错误自绘窗口（彻底取代原生 dialog.showErrorBox）
+import { showFatalErrorWindow } from './fatalErrorWindow';
 // v2.3.88：复用渲染端 i18n 字典给朋友圈配图/配视频的提醒卡片取文案。
 // 此前该卡片文案在主进程另建了一套 zh/en 两语言表，其余 8 种语言会回退成中文；
 // 改用同一份字典后 10 语言齐全，且与站内 Toast 逐字一致、不会漂移。
@@ -9434,22 +9435,16 @@ process.on('uncaughtException', (error) => {
   const diag = diagnoseError(msg);
   console.error('[nianyu] uncaughtException:', msg);
   const isZh = lang === 'zh';
-  // ⚠️ 【有意保留原生框 · 全项目唯一一处 `dialog.showErrorBox`】（v2.3.97 审计结论）
-  //
-  // 为什么这一处**不**自绘：它紧跟在 `app.quit()` 之前触发，也就是说**渲染进程此刻已经
-  // 不可靠**（正是渲染进程崩溃/无响应才走到 uncaughtException）。自绘弹窗要靠渲染层
-  // 存活才能显示，此时大概率根本画不出来 —— 用户只会看到「应用一闪而过」，
-  // 比白底黑字的系统框**更糟**（系统框由浏览器进程绘制，不依赖渲染进程，一定能弹出来）。
-  // 因此这里保留原生框是**有意识的取舍**，而非遗漏。
-  //
-  // 对照组（说明「其余错误都已走自绘路径」）：`unhandledRejection`（见下方）
-  // 不退出应用，走 `app:error` → 渲染层 `ErrorBubble` 全自绘；
-  // 其余所有可交互弹窗（确认框 2 处、文件选择器 9 处）本次全部自绘。
-  // 验证脚本 scripts/verify-no-native-dialog.mjs 的断言 1 正是把这一处标为白名单。
-  dialog.showErrorBox(
-    isZh ? '念语 - 发生错误' : 'Nianyu - Error',
-    `${isZh ? '错误信息' : 'Error'}: ${msg}\n\n${isZh ? '可能原因' : 'Cause'}: ${diag.cause[lang]}\n\n${isZh ? '解决方法' : 'Solution'}: ${diag.solution[lang]}\n\n${isZh ? '应用将自动退出。请根据解决方法排查后重启。' : 'The app will exit. Please follow the solution and restart.'}`
-  );
+  // v3.0.56：全项目唯一原生框已彻底移除 —— 用独立 frameless BrowserWindow 加载内嵌主题 HTML，
+  // 不依赖主渲染进程存活、不调用任何 electron.dialog.show*。
+  showFatalErrorWindow({
+    title: isZh ? '念语 - 发生错误' : 'Nianyu - Error',
+    error: msg,
+    cause: diag.cause[lang],
+    solution: diag.solution[lang],
+    footer: isZh ? '应用将自动退出。请根据解决方法排查后重启。' : 'The app will exit. Please follow the solution and restart.',
+    theme: dm.getSettings()?.theme,
+  });
   app.quit();
 });
 

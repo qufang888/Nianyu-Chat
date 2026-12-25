@@ -5,7 +5,8 @@ import { useToast } from './Toast';
 import { AvatarImg } from './ChatList';
 import ImageGrid from './ImageGrid';
 import SelectMenu from './SelectMenu';
-// v2.3.97：包裹 `<input type="file">` 的自绘引导弹窗
+import ThemeDateTimeInput from './ThemeDateTimeInput';
+// v3.0.56：包裹自绘文件选择器的引导弹窗（无 OS 原生文件框）
 import ImagePickGuide from './ImagePickGuide';
 import type { MomentMediaStatusEvent, Role, SelfRole } from '../types';
 
@@ -40,15 +41,6 @@ function countdownText(scheduledAt: string | undefined | null, t: (k: string, p?
   return t('moments.inMinutes', { m });
 }
 
-function readFileAsDataURL(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(r.result as string);
-    r.onerror = () => reject(r.error);
-    r.readAsDataURL(file);
-  });
-}
-
 const ComposeModal: React.FC<{
   roles: Role[];
   selfRoles: SelfRole[];
@@ -64,16 +56,16 @@ const ComposeModal: React.FC<{
   const [scheduledAt, setScheduledAt] = useState('');
   const [images, setImages] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
-  // v2.3.97：选图先走自绘引导弹窗，最后一步才唤起系统文件框
+  // v3.0.56：选图走自绘引导弹窗 + 主进程自绘文件选择器，彻底无 OS 文件框
   const [imageGuideOpen, setImageGuideOpen] = useState(false);
-  const imageInputRef = React.useRef<HTMLInputElement | null>(null);
 
-  const pickImages = async (files: FileList | null) => {
-    if (!files) return;
-    for (const f of Array.from(files)) {
+  const pickImagesSelfDrawn = async () => {
+    const picked = await api.pickFilesSelfDrawn?.({ accept: 'image/*', multiple: true, withDataUrl: true });
+    if (!picked) return;
+    for (const item of picked) {
       try {
-        const dataUrl = await readFileAsDataURL(f);
-        const saved = await api.saveImage(dataUrl);
+        if (!item.dataUrl) continue;
+        const saved = await api.saveImage(item.dataUrl);
         if (saved) setImages((prev) => [...prev, saved]);
       } catch {
         /* 单张失败忽略，继续 */
@@ -141,29 +133,15 @@ const ComposeModal: React.FC<{
           </div>
           <div className="compose-row">
             <label>{t('moments.schedule')}</label>
-            <input type="datetime-local" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} />
+            <ThemeDateTimeInput type="datetime-local" value={scheduledAt} onChange={(v) => setScheduledAt(v)} />
             <span className="compose-hint">{t('moments.scheduleHint')}</span>
           </div>
           <div className="compose-row">
             <label>{t('moments.images')}</label>
-            {/* v2.3.97：按钮改为先弹自绘引导弹窗（ImagePickGuide），
-                由弹窗里的「点击选择文件」再触发下面这个隐藏 input 的 .click()。
-                系统文件框因此只在最后一步闪现，且用户先在软件弹窗里确认了意图。 */}
+            {/* v3.0.56：按钮先弹自绘引导弹窗，随后调用主进程自绘文件选择器（无 OS 原生框） */}
             <button type="button" className="btn-ghost" onClick={() => setImageGuideOpen(true)}>
               {t('imagepick.browse')}
             </button>
-            <input
-              ref={imageInputRef}
-              type="file"
-              accept="image/*"
-              multiple
-              style={{ display: 'none' }}
-              onChange={(e) => {
-                pickImages(e.target.files);
-                // 允许重复选择同一文件：清空 value，否则第二次选同一张不会触发 change
-                e.target.value = '';
-              }}
-            />
             {images.length > 0 && (
               <div className="compose-imgs">
                 {images.map((p, i) => (
@@ -185,7 +163,10 @@ const ComposeModal: React.FC<{
       <ImagePickGuide
         open={imageGuideOpen}
         multiple
-        onTriggerInput={() => imageInputRef.current?.click()}
+        onTriggerInput={() => {
+          setImageGuideOpen(false);
+          void pickImagesSelfDrawn();
+        }}
         onClose={() => setImageGuideOpen(false)}
       />
     </div>
@@ -340,7 +321,7 @@ export const MomentsView: React.FC = () => {
           <button
             className="btn-primary"
             disabled={triggering || !filterRole}
-            title={filterRole ? t('moments.triggerHint') : t('moments.triggerNeedRole')}
+            data-custom-title={filterRole ? t('moments.triggerHint') : t('moments.triggerNeedRole')}
             onClick={async () => {
               if (!filterRole || triggering) return;
               setTriggering(true);
@@ -379,7 +360,7 @@ export const MomentsView: React.FC = () => {
           className="moments-filter"
           value={filterSelf}
           onChange={setFilterSelf}
-          title={t('moments.selfRoleFilter')}
+          data-custom-title={t('moments.selfRoleFilter')}
           options={[
             { value: '', label: t('moments.allSelfRoles') },
             ...selfRoles.map((r) => ({ value: r.id, label: r.name })),
@@ -396,7 +377,7 @@ export const MomentsView: React.FC = () => {
               setDailyMomentLimit(v);
               api.saveSettings({ dailyMomentLimit: v });
             }}
-            title={t('moments.globalDailyLimitHint')}
+            data-custom-title={t('moments.globalDailyLimitHint')}
             options={[
               ...(![1, 3, 5, 10, 20, 0].includes(dailyMomentLimit)
                 ? [{ value: String(dailyMomentLimit), label: String(dailyMomentLimit) }]
@@ -460,7 +441,7 @@ export const MomentsView: React.FC = () => {
                   </div>
                   <button
                     className="moment-del"
-                    title={t('common.delete')}
+                    data-custom-title={t('common.delete')}
                     onClick={() => handleDelete(m.id)}
                   >
                     🗑
@@ -477,14 +458,14 @@ export const MomentsView: React.FC = () => {
                 <div className="moment-actions">
                   <button
                     className={`moment-act ${m.liked ? 'on' : ''}`}
-                    title={t('moments.like')}
+                    data-custom-title={t('moments.like')}
                     onClick={() => handleToggle(m.id, 'liked')}
                   >
                     {m.liked ? '❤️' : '🤍'} {m.liked ? t('moments.liked') : t('moments.like')}
                   </button>
                   <button
                     className={`moment-act ${m.favorited ? 'on' : ''}`}
-                    title={t('moments.favorite')}
+                    data-custom-title={t('moments.favorite')}
                     onClick={() => handleToggle(m.id, 'favorited')}
                   >
                     {m.favorited ? '⭐' : '☆'} {m.favorited ? t('moments.favorited') : t('moments.favorite')}

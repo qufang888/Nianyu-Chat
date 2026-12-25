@@ -605,6 +605,54 @@ export function registerDialogIpc(): void {
     });
   });
 
+  // v3.0.56：彻底移除 <input type="file"> 后，光标图片 / 朋友圈配图 / 图片引导统一走本自绘文件选择器。
+  // accept 解析为扩展名过滤，支持多选；withDataUrl=true 时由主进程用 fs 安全读取并转 dataURL
+  // （单文件上限 8MB，路径经 hasTraversalSegment + statSync 校验，绝不返回目录或越界路径）。
+  ipcMain.handle('dialog:pickFilesSelfDrawn', async (e, p?: {
+    accept?: string;
+    multiple?: boolean;
+    withDataUrl?: boolean;
+    title?: string;
+  }) => {
+    const accept = String(p?.accept || '');
+    const exts: string[] = [];
+    const isImageOnly = /image\/\*/.test(accept);
+    if (isImageOnly) exts.push('png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp');
+    else for (const part of accept.split(',')) {
+      const m = /\.([a-zA-Z0-9]+)/.exec(part.trim());
+      if (m) exts.push(m[1].toLowerCase());
+    }
+    const picked = await requestFilePick(e.sender, {
+      kind: 'open',
+      multiple: p?.multiple !== false,
+      title: p?.title || '选择文件',
+      filters: exts.length ? [{ name: '文件', extensions: [...new Set(exts)] }] : [],
+    });
+    if (!picked || picked.length === 0) return null;
+    const results: { path: string; name: string; dataUrl?: string }[] = [];
+    for (const raw of picked) {
+      try {
+        if (typeof raw !== 'string' || !raw || raw.includes('\0') || hasTraversalSegment(raw)) continue;
+        const abs = path.resolve(raw);
+        const st = fs.statSync(abs);
+        if (!st.isFile() || st.size > 8 * 1024 * 1024) continue;
+        const item: { path: string; name: string; dataUrl?: string } = { path: abs, name: path.basename(abs) };
+        if (p?.withDataUrl) {
+          const mimeByExt: Record<string, string> = {
+            '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+            '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp',
+          };
+          const mime = mimeByExt[path.extname(abs).toLowerCase()] || 'application/octet-stream';
+          item.dataUrl = `data:${mime};base64,${fs.readFileSync(abs).toString('base64')}`;
+        }
+        results.push(item);
+      } catch {
+        // 单个文件读取失败（权限/已被删除）跳过，不影响其余已选文件
+      }
+    }
+    return results.length ? results : null;
+  });
+
   ipcMain.handle('file:pickText', async (e, filters) => {
     const picked = await requestFilePick(e.sender, {
       kind: 'open',

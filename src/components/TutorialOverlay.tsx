@@ -303,7 +303,7 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({ show, onClose,
           <span className="tutorial-step">
             {t('tutorial.step', { cur: step + 1, total: 2 })}
           </span>
-          <span className="tutorial-close" title={t('tutorial.close')} onClick={() => finish(false)}>
+          <span className="tutorial-close" data-custom-title={t('tutorial.close')} onClick={() => finish(false)}>
             ×
           </span>
         </div>
@@ -333,7 +333,7 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({ show, onClose,
           <button
             className="btn-primary"
             disabled={!canAdvance}
-            title={!canAdvance ? t('tutorial.step1Hint') : undefined}
+            data-custom-title={!canAdvance ? t('tutorial.step1Hint') : undefined}
             onClick={() => (isFirst ? setStep(1) : finish(true))}
           >
             {isFirst ? t('tutorial.next') : t('tutorial.finish')}

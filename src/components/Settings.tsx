@@ -67,6 +67,9 @@ import {
 } from '../utils/animControl';
 // v2.3.102 需求 4：统一的跳转高亮闪动（1s×5，5000ms 后自动移除类，含去抖）。
 import { flashElement } from '../utils/flash';
+// v3.0.56：全界面自绘控件（日期时间 + 颜色）
+import ThemeDateTimeInput from './ThemeDateTimeInput';
+import ThemeColorPicker from './ThemeColorPicker';
 import { ModelEditor } from './ModelEditor';
 import { MediaApiConfigEditor, resolveMediaConfigs } from './MediaApiConfigEditor';
 import { FontSettings } from './FontSettings';
@@ -215,7 +218,7 @@ function AdvancedSection({
         className="advanced-toggle"
         aria-expanded={open}
         aria-controls={`adv-${sectionId}-body`}
-        title={t('settings.advancedTip')}
+        data-custom-title={t('settings.advancedTip')}
         onClick={() => onToggle(sectionId)}
       >
         <span className="advanced-caret" aria-hidden="true">▶</span>
@@ -2119,13 +2122,13 @@ export const Settings: React.FC<{
                         setHistoryDetail(false);
                         setShowSuggest(true);
                       }}
-                      title={t('settings.searchHistoryHint')}
+                      data-custom-title={t('settings.searchHistoryHint')}
                     >
                       <span className="history-term">{term}</span>
                       <button
                         type="button"
                         className="history-remove-btn"
-                        title={t('settings.searchHistoryRemove')}
+                        data-custom-title={t('settings.searchHistoryRemove')}
                         onMouseDown={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
@@ -2584,19 +2587,17 @@ export const Settings: React.FC<{
           <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <span style={{ fontSize: 13 }}>{t('settings.inputBgColor')}</span>
-              <input
-                type="color"
+              <ThemeColorPicker
                 value={draft.inputBgColor || '#f2f3f5'}
-                onChange={(e) => patch({ inputBgColor: e.target.value })}
+                onChange={(v) => patch({ inputBgColor: v })}
                 style={{ width: 42, height: 28, border: 'none', background: 'transparent', cursor: 'pointer' }}
               />
             </label>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <span style={{ fontSize: 13 }}>{t('settings.inputTextColor')}</span>
-              <input
-                type="color"
+              <ThemeColorPicker
                 value={draft.inputTextColor || '#1f2329'}
-                onChange={(e) => patch({ inputTextColor: e.target.value })}
+                onChange={(v) => patch({ inputTextColor: v })}
                 style={{ width: 42, height: 28, border: 'none', background: 'transparent', cursor: 'pointer' }}
               />
             </label>
@@ -2674,7 +2675,7 @@ export const Settings: React.FC<{
                     <CustomSelect
                       value={selValue}
                       disabled={groupOff}
-                      title={t('animCtl.groupSpeedTitle')}
+                      data-custom-title={t('animCtl.groupSpeedTitle')}
                       aria-label={`${t(g.labelKey)} - ${t('animCtl.groupSpeedTitle')}`}
                       onChange={(value) => {
                         if (value === 'follow') setGroupSpeed(g.id, { reset: true });
@@ -2881,11 +2882,10 @@ export const Settings: React.FC<{
             <div id="sec-aura-accent-wrap" style={{ marginTop: 12, paddingTop: 8 }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
                 <span style={{ fontSize: 13 }}>{t('settings.auraAccent')}</span>
-                <input
+                <ThemeColorPicker
                   id="sec-aura-accent"
-                  type="color"
                   value={draft.auraAccent || '#45e0c8'}
-                  onChange={(e) => patch({ auraAccent: e.target.value })}
+                  onChange={(v) => patch({ auraAccent: v })}
                   style={{ width: 42, height: 28, border: 'none', background: 'transparent', cursor: 'pointer' }}
                 />
                 <Hint text={t('settings.auraAccentDesc')} />
@@ -3532,22 +3532,22 @@ export const Settings: React.FC<{
                     api.saveSettings({ proactiveDnd: dnd });
                   }}
                 />
-                <input
+                <ThemeDateTimeInput
                   type="time"
                   value={draft.proactiveDnd?.start || '01:00'}
-                  onChange={(e) => {
-                    const dnd = { enabled: draft.proactiveDnd?.enabled !== false, start: e.target.value, end: draft.proactiveDnd?.end || '08:00' };
+                  onChange={(v) => {
+                    const dnd = { enabled: draft.proactiveDnd?.enabled !== false, start: v, end: draft.proactiveDnd?.end || '08:00' };
                     patch({ proactiveDnd: dnd });
                     api.saveSettings({ proactiveDnd: dnd });
                   }}
                   style={{ width: 110 }}
                 />
                 <span style={{ fontSize: 12 }}>—</span>
-                <input
+                <ThemeDateTimeInput
                   type="time"
                   value={draft.proactiveDnd?.end || '08:00'}
-                  onChange={(e) => {
-                    const dnd = { enabled: draft.proactiveDnd?.enabled !== false, start: draft.proactiveDnd?.start || '01:00', end: e.target.value };
+                  onChange={(v) => {
+                    const dnd = { enabled: draft.proactiveDnd?.enabled !== false, start: draft.proactiveDnd?.start || '01:00', end: v };
                     patch({ proactiveDnd: dnd });
                     api.saveSettings({ proactiveDnd: dnd });
                   }}
@@ -3984,7 +3984,7 @@ export const Settings: React.FC<{
               const trigger: NormalTrigger = cfg.normal?.trigger || 'delay';
               return (
                 <div key={role.id} className="diary-comment-config">
-                  <label className="diary-check" title={role.name}>
+                  <label className="diary-check" data-custom-title={role.name}>
                     <input
                       type="checkbox"
                       aria-label={t('diary.enablePerRole')}
@@ -4025,11 +4025,11 @@ export const Settings: React.FC<{
                             <div className="diary-reply-compose">
                               <label className="diary-field">
                                 <span>{t('diary.windowStart')}</span>
-                                <input type="time" value={cfg.normal?.window?.start || '08:00'} onChange={(e) => setNormal({ trigger, window: { start: e.target.value, end: cfg.normal?.window?.end || '22:00' } })} />
+                                <ThemeDateTimeInput type="time" value={cfg.normal?.window?.start || '08:00'} onChange={(v) => setNormal({ trigger, window: { start: v, end: cfg.normal?.window?.end || '22:00' } })} />
                               </label>
                               <label className="diary-field">
                                 <span>{t('diary.windowEnd')}</span>
-                                <input type="time" value={cfg.normal?.window?.end || '22:00'} onChange={(e) => setNormal({ trigger, window: { start: cfg.normal?.window?.start || '08:00', end: e.target.value } })} />
+                                <ThemeDateTimeInput type="time" value={cfg.normal?.window?.end || '22:00'} onChange={(v) => setNormal({ trigger, window: { start: cfg.normal?.window?.start || '08:00', end: v } })} />
                               </label>
                             </div>
                           )}
@@ -4042,7 +4042,7 @@ export const Settings: React.FC<{
                           {trigger === 'fixed' && (
                             <label className="diary-field">
                               <span>{t('diary.fixedTime')}</span>
-                              <input type="time" value={cfg.normal?.fixedTime || '09:00'} onChange={(e) => setNormal({ trigger, fixedTime: e.target.value })} />
+                              <ThemeDateTimeInput type="time" value={cfg.normal?.fixedTime || '09:00'} onChange={(v) => setNormal({ trigger, fixedTime: v })} />
                             </label>
                           )}
                         </div>
@@ -4263,7 +4263,7 @@ export const Settings: React.FC<{
           <ComboBox
             style={{ width: 260 }}
             placeholder={t('settings.visionModelNone')}
-            title={t('settings.visionModel')}
+            data-custom-title={t('settings.visionModel')}
             value={visionQuery || (draft?.models || []).find((m) => m.id === draft?.visionModelId)?.name || ''}
             options={(draft?.models || []).filter((m) => m.enabled).map((m) => m.name)}
             onChange={(v) => {
@@ -4585,10 +4585,9 @@ export const Settings: React.FC<{
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <input
-                  type="color"
+                <ThemeColorPicker
                   value={g.color}
-                  onChange={(e) => recolorGroup(g.id, e.target.value)}
+                  onChange={(v) => recolorGroup(g.id, v)}
                   style={{ width: 24, height: 24, padding: 0, border: 'none', background: 'none', cursor: 'pointer' }}
                 />
                 <input
@@ -4612,7 +4611,7 @@ export const Settings: React.FC<{
                   <span
                     key={c}
                     onClick={() => recolorGroup(g.id, c)}
-                    title={c}
+                    data-custom-title={c}
                     style={{
                       width: 16,
                       height: 16,
@@ -4738,7 +4737,7 @@ export const Settings: React.FC<{
                       width: 9, height: 9, borderRadius: '50%', flex: '0 0 auto',
                       background: !sv.enabled ? 'var(--color-text-secondary)' : sv.status === 'connected' ? 'var(--color-success)' : 'var(--color-danger)',
                     }}
-                    title={sv.error || sv.status}
+                    data-custom-title={sv.error || sv.status}
                   />
                   <strong style={{ fontSize: 13 }}>{sv.key}</strong>
                   <span data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -4754,7 +4753,7 @@ export const Settings: React.FC<{
                       await api.mcpToggle(sv.key, e.target.checked);
                       void refreshMcpStatus();
                     }}
-                    title={t('settings.mcpToggleTitle')}
+                    data-custom-title={t('settings.mcpToggleTitle')}
                   />
                   <button data-theme-text
                     className="btn-ghost"
@@ -5677,7 +5676,7 @@ export const Settings: React.FC<{
                     <button
                       type="button"
                       className="btn-ghost"
-                      title={`${t('settings.soundPreview')} · ${label}`}
+                      data-custom-title={`${t('settings.soundPreview')} · ${label}`}
                       aria-label={`${t('settings.soundPreview')} · ${label}`}
                       onClick={() => void previewThemeSound(th).then(notifySilentPreview)}
                     >
@@ -5716,7 +5715,7 @@ export const Settings: React.FC<{
                   <button
                     type="button"
                     className="btn-ghost"
-                    title={`${t('settings.soundPreview')} · ${cfg.name}`}
+                    data-custom-title={`${t('settings.soundPreview')} · ${cfg.name}`}
                     aria-label={`${t('settings.soundPreview')} · ${cfg.name}`}
                     onClick={() => void previewThemeSound(cfg.id).then(notifySilentPreview)}
                   >
@@ -6170,13 +6169,13 @@ export const Settings: React.FC<{
               {t('settings.exportBtn')}
             </button>
           )}
-          <button data-theme-text className="btn-ghost" onClick={restore} disabled={busy} style={{ color: 'var(--color-danger-ink, #e06c75)' }} title={t('settings.backupFormatGuide')}>
+          <button data-theme-text className="btn-ghost" onClick={restore} disabled={busy} style={{ color: 'var(--color-danger-ink, #e06c75)' }} data-custom-title={t('settings.backupFormatGuide')}>
             {t('settings.backupImportV2Btn')}
           </button>
-          <button className="btn-ghost" onClick={restore} disabled={busy} title={t('settings.legacyConvertDesc')}>
+          <button className="btn-ghost" onClick={restore} disabled={busy} data-custom-title={t('settings.legacyConvertDesc')}>
             {t('settings.backupImportZipBtn')}
           </button>
-          <button className="btn-ghost" onClick={() => void convertLegacy()} disabled={busy} title={t('settings.legacyConvertDesc')}>
+          <button className="btn-ghost" onClick={() => void convertLegacy()} disabled={busy} data-custom-title={t('settings.legacyConvertDesc')}>
             {t('settings.legacyConvertBtn')}
           </button>
           {convertedPath && (

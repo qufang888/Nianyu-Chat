@@ -593,6 +593,7 @@ export default function App() {
   if (view === 'settings') return t('nav.settings');
   if (view === 'moments') return t('nav.moments');
   if (view === 'diary') return t('nav.diary');
+  if (view === 'library') return t('library.title');
   return t('app.name');
   })();
 
@@ -649,7 +650,7 @@ export default function App() {
             view === 'chats' && sidebarCollapsed ? (
               <button
                 className="sidebar-restore"
-                title={t('chats.expandSidebar')}
+                data-custom-title={t('chats.expandSidebar')}
                 onClick={() => setSidebarCollapsed(false)}
               >
                 ›
@@ -731,7 +732,6 @@ export default function App() {
       {view === 'library' && (
         <Library
           key={`lib-${importTick}`}
-          onClose={() => setView('chats')}
           initialTab={libraryTab}
         />
       )}

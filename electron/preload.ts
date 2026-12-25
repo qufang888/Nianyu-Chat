@@ -387,6 +387,9 @@ export interface NianyuAPI {
   setMenuLang: (lang: string) => Promise<void>;
 
   pickImage: () => Promise<string[] | null>;
+  // v3.0.56：全自绘文件选择器（彻底替代 <input type="file">）
+  pickFilesSelfDrawn: (p?: { accept?: string; multiple?: boolean; withDataUrl?: boolean; title?: string }) =>
+    Promise<{ path: string; name: string; dataUrl?: string }[] | null>;
   getImage: (path: string) => Promise<string | null>;
   saveImage: (dataUrl: string) => Promise<string | null>;
   // 拖拽文件取本机路径（Electron 32 起 File.path 已移除，用 webUtils.getPathForFile）
@@ -1138,6 +1141,7 @@ const api: NianyuAPI = {
   setMenuLang: (lang) => ipcRenderer.invoke('app:setMenuLang', lang),
 
   pickImage: () => ipcRenderer.invoke('dialog:pickImage'),
+  pickFilesSelfDrawn: (p) => ipcRenderer.invoke('dialog:pickFilesSelfDrawn', p),
   getImage: (path) => ipcRenderer.invoke('image:get', path),
   saveImage: (dataUrl) => ipcRenderer.invoke('image:save', dataUrl),
   getPathForFile: (file) => {

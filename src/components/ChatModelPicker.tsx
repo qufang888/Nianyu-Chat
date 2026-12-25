@@ -137,7 +137,7 @@ export const ChatModelPicker: React.FC<{ chatType: string; chatId: string }> = (
       <label
         className="chat-model-picker-row"
         style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', fontSize: 13, cursor: 'pointer' }}
-        title={t('chat.followRoleModelHint')}
+        data-custom-title={t('chat.followRoleModelHint')}
       >
         <input type="checkbox" checked={follow} disabled={!loaded} onChange={(e) => save(e.target.checked)} />
         🧩 {t('chat.followRoleModel')}
@@ -192,7 +192,7 @@ export const ChatModelPicker: React.FC<{ chatType: string; chatId: string }> = (
                         className="ctx-menu-item chat-model-picker-item"
                         style={{ fontSize: 12, padding: '5px 8px', cursor: 'pointer' }}
                         onClick={() => jumpTo(m.id)}
-                        title={`${m.name} · ${providerLabel(m.provider)} · ${m.model}`}
+                        data-custom-title={`${m.name} · ${providerLabel(m.provider)} · ${m.model}`}
                       >
                         {/* v2.3.112 F4：只渲染模型名 ——「· 模型ID」是与选项名称无关的
                             多余符号；完整信息保留在 title 悬停提示里 */}
@@ -226,7 +226,7 @@ export const ChatModelPicker: React.FC<{ chatType: string; chatId: string }> = (
                       cursor: 'pointer', borderRadius: 6, fontWeight: m.id === modelId ? 600 : 400,
                     }}
                     onClick={() => { save(false, m.id); setOpen(false); }}
-                    title={`${m.name} · ${providerLabel(m.provider)} · ${m.model}`}
+                    data-custom-title={`${m.name} · ${providerLabel(m.provider)} · ${m.model}`}
                   >
                     <span style={{ flexShrink: 0, width: 14 }}>{m.id === modelId ? '✓' : ''}</span>
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>

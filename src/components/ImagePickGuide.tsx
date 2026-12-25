@@ -4,19 +4,11 @@ import { useI18n } from '../i18n/I18nContext';
 import { useRetract, RETRACT_MS } from '../hooks/useRetract';
 
 /**
- * 「选择本地图片」引导弹窗（v2.3.97）—— 包裹 `<input type="file">` 之前的最后一步。
+ * 「选择本地图片」引导弹窗（v2.3.97 引入，v3.0.56 改为承接自绘文件选择器）。
  *
- * 为什么需要它：`<input type="file">` 一旦 `.click()`，弹出的就是**操作系统原生文件框**
- * （在深色主题下是刺眼的白底黑字系统对话框，与软件风格割裂）。
- * 本组件的做法是：先弹一个**主题内**的引导弹窗（带入场动画，承接用户的点击动线），
- * 用户在弹窗里点「点击选择文件」才触发隐藏 input 的 `.click()`。
- * 于是系统文件框只在**最后一步**闪现一次，用户已经先在软件自己的弹窗里完成了
- * 「我要去挑文件」这个动作，割裂感显著降低。
- *
- * 弹窗同时提供「把图片拖到这里」的提示 —— 但**刻意不做拖放实现**：
- * 拖到隐藏 input 上浏览器不会给可靠的路径（Electron 32 起 File.path 已移除，
- * 需webUtils.getPathForFile，而那要求拿到真实 File 对象）。
- * 因此这里只给出与项目既有拖拽导入一致的操作提示文案。
+ * v3.0.56 已彻底移除 `<input type="file">`：本引导弹窗的「点击选择文件」按钮现在
+ * 触发 `api.pickFilesSelfDrawn`（主进程自绘 FilePickerModal，主题内完成浏览与选择），
+ * 全程不再弹出操作系统原生文件框。保留引导弹窗以延续用户既有操作动线。
  */
 export interface ImagePickGuideProps {
   open: boolean;

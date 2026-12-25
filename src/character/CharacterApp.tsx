@@ -1008,7 +1008,7 @@ export const CharacterApp: React.FC = () => {
         onPointerCancel={endPointer}
         onWheel={onCharacterWheel}
         onContextMenu={onContextMenu}
-        title={state.character.name}
+        data-custom-title={state.character.name}
       >
         <div className="dc-stage">
           <ModelView
@@ -1061,7 +1061,7 @@ export const CharacterApp: React.FC = () => {
         </div>
         <div className="dc-name">{state.character.name}</div>
         {modelError && (
-          <div className="dc-err" title={modelError}>
+          <div className="dc-err" data-custom-title={modelError}>
             {modelError === 'missing-cubism4'
               ? t('characters.errCubism4')
               : modelError === 'missing-cubism2'
@@ -1070,7 +1070,7 @@ export const CharacterApp: React.FC = () => {
           </div>
         )}
         {scriptError === 'script-too-large' && (
-          <div className="dc-err" title={t('characters.scriptTooLarge')}>{t('characters.scriptTooLarge')}</div>
+          <div className="dc-err" data-custom-title={t('characters.scriptTooLarge')}>{t('characters.scriptTooLarge')}</div>
         )}
       </div>
 

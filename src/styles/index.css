@@ -200,6 +200,33 @@ input[type='range']::-moz-range-thumb {
   height: 100%;
   width: 100%;
 }
+/* v3.0.56：资源库独立完整页面（取代原居中弹窗）。占据 .app-shell 中左侧导航栏之外的
+   全部主内容区域；点击页面空白区域无 onClick 跳转，仅左侧导航栏切换界面。 */
+.library-page {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-panel);
+  color: var(--color-text);
+  overflow: hidden;
+}
+.library-page-head {
+  padding: 14px 18px;
+  font-size: calc(16px * var(--font-scale));
+  font-weight: 600;
+  border-bottom: 1px solid var(--color-border);
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.library-page-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 18px;
+}
 /* 最大化时窗口贴边，移除圆角 */
 [data-maximized='true'] .app-root {
   border-radius: 0;
@@ -8289,3 +8316,112 @@ body.ny-drop-chat .backup-drop-overlay { display: flex; }
 .role-ab-row input[type='range'] { max-width: 120px; }
 .role-ab-row input[type='number'] { width: 72px; }
 .role-ab-row select { max-width: 240px; }
+
+/* ===== v3.0.56 全界面自绘控件（零硬编码色值，14 套主题通用） ===== */
+/* 隐藏 number 原生 spinner，避免 OS 箭头破坏主题统一 */
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+input[type='number'] { -moz-appearance: textfield; }
+
+/* 日期 / 时间 / 日期时间选择器 */
+.dt-input-trigger {
+  display: inline-flex; align-items: center; justify-content: space-between; gap: 8px;
+  min-width: 140px; padding: 5px 9px; font: inherit; font-size: 13px;
+  color: var(--color-text); background: var(--color-input-bg);
+  border: 1px solid var(--color-border); border-radius: var(--radius-sm);
+  cursor: pointer; transition: border-color var(--transition), background var(--transition);
+}
+.dt-input-trigger:hover:not(:disabled) { background: var(--color-hover); }
+.dt-input-trigger:disabled { opacity: 0.55; cursor: not-allowed; }
+.dt-input-icon { opacity: 0.75; }
+.dt-picker-panel {
+  position: fixed; z-index: 2147483646; width: 268px; padding: 10px;
+  color: var(--color-text); background: var(--color-panel);
+  border: 1px solid var(--color-border); border-radius: var(--radius);
+  box-shadow: 0 8px 24px var(--color-flash-bg);
+  transition: background var(--transition), border-color var(--transition);
+}
+.dt-picker-panel.leaving { animation: popupLinearOut calc(0.15s * var(--anim-speed, 1)) linear forwards; pointer-events: none; }
+.dt-cal-head { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.dt-cal-week, .dt-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.dt-cal-week span { font-size: 11px; color: var(--color-text-secondary); padding: 3px 0; }
+.dt-cal-day {
+  border: 1px solid transparent; background: transparent; color: var(--color-text);
+  border-radius: var(--radius-sm); padding: 4px 0; font-size: 12px; cursor: pointer;
+  transition: background var(--transition), color var(--transition);
+}
+.dt-cal-day:hover { background: var(--color-hover); }
+.dt-cal-day.today { border-color: var(--color-primary); }
+.dt-cal-day.selected { background: var(--color-primary); color: var(--color-primary-text); font-weight: 600; }
+.dt-cal-foot { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--color-border); }
+.dt-mini-btn, .dt-nav-btn {
+  border: 1px solid var(--color-border); background: var(--color-panel-alt); color: var(--color-text);
+  border-radius: var(--radius-sm); padding: 2px 8px; font-size: 12px; cursor: pointer;
+  transition: background var(--transition);
+}
+.dt-mini-btn:hover, .dt-nav-btn:hover { background: var(--color-hover); }
+.dt-time { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--color-border); }
+.dt-time-label { font-size: 12px; color: var(--color-text-secondary); margin-bottom: 4px; }
+.dt-time-row { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.dt-time-num {
+  width: 44px; text-align: center; padding: 3px 4px; font-size: 14px; font-weight: 600;
+  color: var(--color-text); background: var(--color-input-bg);
+  border: 1px solid var(--color-border); border-radius: var(--radius-sm);
+}
+.dt-time-sep { color: var(--color-text-secondary); font-weight: 600; }
+.dt-time-slider { width: 100%; margin-top: 8px; accent-color: var(--color-primary); }
+
+/* 自绘颜色选择器 */
+.color-picker-trigger {
+  display: inline-flex; align-items: center; gap: 8px; padding: 4px 8px; font: inherit; font-size: 12px;
+  color: var(--color-text); background: var(--color-input-bg);
+  border: 1px solid var(--color-border); border-radius: var(--radius-sm); cursor: pointer;
+  transition: background var(--transition), border-color var(--transition);
+}
+.color-picker-trigger:hover:not(:disabled) { background: var(--color-hover); }
+.color-picker-swatch { width: 18px; height: 18px; border-radius: var(--radius-sm); border: 1px solid var(--color-border); display: inline-block; }
+.color-picker-value { font-family: monospace; }
+.color-picker-panel {
+  position: fixed; z-index: 2147483646; width: 268px; padding: 10px;
+  color: var(--color-text); background: var(--color-panel);
+  border: 1px solid var(--color-border); border-radius: var(--radius);
+  box-shadow: 0 8px 24px var(--color-flash-bg);
+}
+.color-picker-panel.leaving { animation: popupLinearOut calc(0.15s * var(--anim-speed, 1)) linear forwards; pointer-events: none; }
+.color-picker-sv { position: relative; height: 140px; border-radius: var(--radius-sm); cursor: crosshair; overflow: hidden; }
+.color-picker-sv-thumb { position: absolute; width: 12px; height: 12px; border-radius: 50%; transform: translate(-50%, -50%); border: 2px solid var(--color-text); pointer-events: none; }
+.color-picker-hue {
+  position: relative; height: 12px; margin-top: 8px; border-radius: var(--radius-sm); cursor: pointer;
+  background-image: linear-gradient(to right, var(--color-danger), var(--color-warn), var(--color-success), var(--color-primary), var(--color-info), var(--color-danger));
+}
+.color-picker-hue-thumb { position: absolute; top: -3px; width: 10px; height: 18px; border-radius: var(--radius-sm); transform: translateX(-50%); border: 2px solid var(--color-text); background: var(--color-panel); pointer-events: none; }
+.color-picker-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.color-picker-preview { width: 28px; height: 26px; border-radius: var(--radius-sm); border: 1px solid var(--color-border); }
+.color-picker-hex { flex: 1; padding: 4px 8px; font: inherit; font-size: 12px; font-family: monospace; color: var(--color-text); background: var(--color-input-bg); border: 1px solid var(--color-border); border-radius: var(--radius-sm); }
+.color-picker-swatches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; margin-top: 8px; }
+.color-picker-swatch-btn { height: 22px; border-radius: var(--radius-sm); border: 1px solid var(--color-border); cursor: pointer; }
+.color-picker-swatch-btn.selected { outline: 2px solid var(--color-primary); }
+
+/* 自绘视频播放器控制条 */
+.theme-video-wrap { position: relative; display: inline-block; max-width: 100%; background: var(--color-panel-alt); border-radius: var(--radius-sm); overflow: hidden; }
+.theme-video-el { display: block; max-width: 100%; max-height: 70vh; cursor: pointer; }
+.theme-video-controls {
+  display: flex; align-items: center; gap: 8px; padding: 6px 10px;
+  color: var(--color-text); background: var(--color-panel); border-top: 1px solid var(--color-border);
+  opacity: 0; transition: opacity var(--transition), background var(--transition);
+}
+.theme-video-controls.visible { opacity: 1; }
+.theme-video-btn { border: none; background: transparent; color: var(--color-text); cursor: pointer; font-size: 14px; padding: 2px 6px; border-radius: var(--radius-sm); transition: background var(--transition); }
+.theme-video-btn:hover { background: var(--color-hover); }
+.theme-video-time { font-size: 11px; color: var(--color-text-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.theme-video-seek { flex: 1; min-width: 60px; accent-color: var(--color-primary); }
+
+/* 全局自绘悬浮提示 */
+.theme-tooltip {
+  position: fixed; z-index: 2147483647; max-width: 260px; padding: 6px 10px;
+  font-size: 12px; line-height: 1.5; color: var(--color-text); background: var(--color-panel);
+  border: 1px solid var(--color-border); border-radius: var(--radius-sm);
+  box-shadow: 0 4px 16px var(--color-flash-bg); pointer-events: none;
+  animation: popupLinearIn calc(0.12s * var(--anim-speed, 1)) linear;
+}
+.theme-tooltip.leaving { animation: popupLinearOut calc(0.15s * var(--anim-speed, 1)) linear forwards; }

@@ -42,7 +42,7 @@ const CustomSelect: React.FC<CustomSelectProps> = ({
       disabled={disabled}
       className={className}
       style={style}
-      title={title}
+      data-custom-title={title}
       placeholder={placeholder}
     />
   );

@@ -396,7 +396,7 @@ export const CharacterStage: React.FC<{ character: DesktopCharacter; onClose: ()
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
             onWheel={onWheel}
-            title={t('characters.dragRotate')}
+            data-custom-title={t('characters.dragRotate')}
           >
             {/* v3.0.3：新增内层容器 —— 放大后的模型要能撑出滚动区（overflow:auto）。
                 外层 .stage-viewport 负责裁剪与滚动，内层负责居中。 */}

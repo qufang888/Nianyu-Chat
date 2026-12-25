@@ -2383,6 +2383,16 @@ export const translations: Record<Lang, Dict> = {
     'settings.restoreDropHint': '松开以还原念语备份，随后将输入创建时的口令',
     'settings.passShow': '显示',
     'settings.passHide': '隐藏',
+    // ===== v3.0.56 ThemeDateTimeInput 自绘日期/时间选择器 =====
+    'datetimepicker.today': '今天',
+    'datetimepicker.clear': '清空',
+    'datetimepicker.time': '时间',
+    'datetimepicker.hour': '时',
+    'datetimepicker.minute': '分',
+    'datetimepicker.timeSelect': '时间选择',
+    'datetimepicker.now': '现在',
+    'datetimepicker.done': '完成',
+    'datetimepicker.yearMonth': '{y} 年 {m} 月',
   },
 
   en: {
@@ -4726,6 +4736,16 @@ export const translations: Record<Lang, Dict> = {
     'settings.restoreDropHint': 'Release to restore a Nianyu backup, then enter its passphrase',
     'settings.passShow': 'Show',
     'settings.passHide': 'Hide',
+    // ===== v3.0.56 ThemeDateTimeInput 自绘日期/时间选择器 =====
+    'datetimepicker.today': 'Today',
+    'datetimepicker.clear': 'Clear',
+    'datetimepicker.time': 'Time',
+    'datetimepicker.hour': 'Hour',
+    'datetimepicker.minute': 'Minute',
+    'datetimepicker.timeSelect': 'Time selection',
+    'datetimepicker.now': 'Now',
+    'datetimepicker.done': 'Done',
+    'datetimepicker.yearMonth': '{y}-{m}',
   },
   // ===== v2.3.38 新增语言（LLM 批量翻译，缺键运行时回退 zh/en） =====
   fr: frDict as Dict,

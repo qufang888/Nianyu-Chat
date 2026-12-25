@@ -256,7 +256,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
             {onTogglePin && (
               <button
                 className="ctb-btn"
-                title={pinned ? t('mini.unpin') : t('mini.pin')}
+                data-custom-title={pinned ? t('mini.unpin') : t('mini.pin')}
                 style={pinned ? { color: 'var(--color-primary-ink)' } : undefined}
                 onClick={onTogglePin}
               >
@@ -264,13 +264,13 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
               </button>
             )}
             {onOpenMain && (
-              <button className="ctb-btn" title={t('mini.openMain')} onClick={onOpenMain}>
+              <button className="ctb-btn" data-custom-title={t('mini.openMain')} onClick={onOpenMain}>
                 🗖
               </button>
             )}
             <button
               className="ctb-btn ctb-close"
-              title={t('mini.hide')}
+              data-custom-title={t('mini.hide')}
               onClick={() => api.miniHide()}
             >
               <IconClose />
@@ -280,17 +280,17 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
           <>
             <button
               className="ctb-btn"
-              title={t('titlebar.minimize')}
+              data-custom-title={t('titlebar.minimize')}
               onClick={() => api.windowControl('minimize')}
             >
               <IconMin />
             </button>
-            <button className="ctb-btn" title={t('titlebar.maximize')} onClick={toggleMax}>
+            <button className="ctb-btn" data-custom-title={t('titlebar.maximize')} onClick={toggleMax}>
               {isMax ? <IconRestore /> : <IconMax />}
             </button>
             <button
               className="ctb-btn ctb-close"
-              title={t('titlebar.close')}
+              data-custom-title={t('titlebar.close')}
               onClick={handleMainClose}
             >
               <IconClose />

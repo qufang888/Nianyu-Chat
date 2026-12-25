@@ -197,7 +197,7 @@ export const ModelCompare: React.FC = () => {
             value={judgeModelId}
             onChange={setJudgeModelId}
             style={{ padding: '6px 8px', borderRadius: 8, minWidth: 130 }}
-            title={t('compare.judgeModelTip')}
+            data-custom-title={t('compare.judgeModelTip')}
             options={[
               { value: '', label: t('compare.judgeDefault') },
               ...models.map((m) => ({ value: m.id, label: m.name })),
@@ -207,7 +207,7 @@ export const ModelCompare: React.FC = () => {
         <button className="btn-primary" disabled={running} onClick={run}>
           {running ? t('compare.running') : t('compare.start')}
         </button>
-        <button className="btn-ghost" onClick={exportJson} title={t('compare.exportJson')}>
+        <button className="btn-ghost" onClick={exportJson} data-custom-title={t('compare.exportJson')}>
           {t('compare.exportJson')}
         </button>
       </div>
@@ -270,7 +270,7 @@ export const ModelCompare: React.FC = () => {
                 {showTimer && (
                   <span
                     style={{ fontSize: 11, whiteSpace: 'nowrap', color: done ? 'var(--color-success)' : 'var(--color-text-secondary)' }}
-                    title={t('compare.elapsedTip')}
+                    data-custom-title={t('compare.elapsedTip')}
                   >
                     ⏱ {(elapsedMs / 1000).toFixed(1)}s
                   </span>

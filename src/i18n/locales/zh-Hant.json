@@ -2240,5 +2240,14 @@
   "model.preset.applied": "已套用預設：{name}",
   "ball.tooltip": "左鍵開啟念語 · 右鍵選單",
   "model.preset.entryHint": "一鍵套用溫度 / Top-P / Top-K 組合；入口在各模型的「編輯」彈窗頂部（高級設定摺疊區上方）",
-  "model.preset.entryDesc": "內建 4 組預設：沉浸 0.90/0.95/50、溫柔 0.75/0.90/40、創作 1.00/0.95/60、嚴謹 0.50/0.85/30（順序：溫度/Top-P/Top-K）；手動改動任一取樣參數即回落「自訂」，可隨時點預設回切"
+  "model.preset.entryDesc": "內建 4 組預設：沉浸 0.90/0.95/50、溫柔 0.75/0.90/40、創作 1.00/0.95/60、嚴謹 0.50/0.85/30（順序：溫度/Top-P/Top-K）；手動改動任一取樣參數即回落「自訂」，可隨時點預設回切",
+  "datetimepicker.today": "今天",
+  "datetimepicker.clear": "清空",
+  "datetimepicker.time": "時間",
+  "datetimepicker.hour": "時",
+  "datetimepicker.minute": "分",
+  "datetimepicker.timeSelect": "時間選擇",
+  "datetimepicker.now": "現在",
+  "datetimepicker.done": "完成",
+  "datetimepicker.yearMonth": "{y}-{m}"
 }

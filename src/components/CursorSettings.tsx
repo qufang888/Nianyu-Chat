@@ -14,6 +14,7 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../ipc';
+import { dataUrlToFile } from '../utils/dataUrlFile';
 import { useTheme } from '../theme/ThemeContext';
 import { useI18n } from '../i18n/I18nContext';
 import { DEFAULT_SETTINGS } from '../types';
@@ -248,7 +249,6 @@ const CursorSettings: React.FC = () => {
     [settings?.customCursor]
   );
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadError, setUploadError] = useState<UploadError | null>(null);
   /** 拖动过程中生效的热点（不落盘） */
   const [dragHotspot, setDragHotspot] = useState<{ x: number; y: number } | null>(null);
@@ -271,6 +271,20 @@ const CursorSettings: React.FC = () => {
     [cursor, reloadSettings]
   );
 
+  // v3.0.56：彻底移除 <input type="file">，改走主进程自绘文件选择器
+  const pickCursorImage = useCallback(async () => {
+    setUploadError(null);
+    const picked = await api.pickFilesSelfDrawn?.({ accept: 'image/*', multiple: false, withDataUrl: true });
+    const first = picked?.[0];
+    if (!first?.dataUrl) return;
+    const result = await processCursorImageFile(dataUrlToFile(first.dataUrl, first.name));
+    if (!result.ok) {
+      setUploadError(result.reason);
+      return;
+    }
+    await save({ image: result.dataUrl, hotspotX: 0.5, hotspotY: 0.5 });
+  }, [save]);
+
   /** 拖动中：只派发窗口内事件让光标引擎即时更新（不写盘） */
   const previewHotspot = useCallback((x: number, y: number) => {
     setDragHotspot({ x, y });
@@ -289,23 +303,6 @@ const CursorSettings: React.FC = () => {
   );
 
   /** 上传自定义光标图片 */
-  const handleImageChange = useCallback(
-    async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      e.target.value = ''; // 允许重复选同一文件
-      if (!file) return;
-      setUploadError(null);
-      const result = await processCursorImageFile(file);
-      if (!result.ok) {
-        setUploadError(result.reason);
-        return;
-      }
-      // 上传成功 → 热点重置到图像中心（可预期、可拖动微调），立刻生效
-      await save({ image: result.dataUrl, hotspotX: 0.5, hotspotY: 0.5 });
-    },
-    [save]
-  );
-
   const errorText = uploadError
     ? uploadError === 'too-large'
       ? t('settings.cursorImageTooLarge')
@@ -334,14 +331,7 @@ const CursorSettings: React.FC = () => {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <span style={{ fontSize: 13, fontWeight: 600 }}>{t('settings.cursorImage')}</span>
-              <input
-                type="file"
-                accept="image/*"
-                ref={fileInputRef}
-                style={{ display: 'none' }}
-                onChange={handleImageChange}
-              />
-              <button type="button" className="btn-ghost" onClick={() => fileInputRef.current?.click()}>
+              <button type="button" className="btn-ghost" onClick={() => void pickCursorImage()}>
                 {cursor.image ? t('settings.cursorImageChange') : t('settings.cursorImageUpload')}
               </button>
               {cursor.image && (

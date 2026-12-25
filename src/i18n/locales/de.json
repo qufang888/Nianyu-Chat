@@ -2240,5 +2240,14 @@
   "model.preset.applied": "Preset angewendet: {name}",
   "ball.tooltip": "Linksklick öffnet Nianyu · Rechtsklick für Menü",
   "model.preset.entryHint": "Kombination aus Temperatur / Top-P / Top-K mit einem Klick anwenden; zu finden oben im Bearbeiten-Dialog jedes Modells (über dem Bereich „Erweiterte Einstellungen“)",
-  "model.preset.entryDesc": "4 integrierte Presets: Eintauchen 0,90/0,95/50, Sanft 0,75/0,90/40, Kreativ 1,00/0,95/60, Streng 0,50/0,85/30 (Reihenfolge: Temperatur/Top-P/Top-K); jede manuelle Änderung eines Sampling-Parameters wechselt zu „Benutzerdefiniert“, Klick auf ein Preset wechselt jederzeit zurück"
+  "model.preset.entryDesc": "4 integrierte Presets: Eintauchen 0,90/0,95/50, Sanft 0,75/0,90/40, Kreativ 1,00/0,95/60, Streng 0,50/0,85/30 (Reihenfolge: Temperatur/Top-P/Top-K); jede manuelle Änderung eines Sampling-Parameters wechselt zu „Benutzerdefiniert“, Klick auf ein Preset wechselt jederzeit zurück",
+  "datetimepicker.today": "Heute",
+  "datetimepicker.clear": "Löschen",
+  "datetimepicker.time": "Zeit",
+  "datetimepicker.hour": "Stunde",
+  "datetimepicker.minute": "Minute",
+  "datetimepicker.timeSelect": "Zeitauswahl",
+  "datetimepicker.now": "Jetzt",
+  "datetimepicker.done": "Fertig",
+  "datetimepicker.yearMonth": "{y}-{m}"
 }

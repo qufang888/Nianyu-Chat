@@ -45,7 +45,7 @@ export const RoleList: React.FC<{ onStartChat: (role: Role) => void }> = ({ onSt
         {/* v2.3.90：新手引导第1 步高亮目标——「新建人物卡」按钮 */}
         <button
           className="btn-add"
-          title={t('contacts.new')}
+          data-custom-title={t('contacts.new')}
           data-tutorial="add-role"
           onClick={() => setEditing(null)}
         >
@@ -97,7 +97,7 @@ export const RoleList: React.FC<{ onStartChat: (role: Role) => void }> = ({ onSt
                       opacity: isTutorRoleId(r.id) ? 0.45 : 1,
                       cursor: isTutorRoleId(r.id) ? 'not-allowed' : 'pointer',
                     }}
-                    title={isTutorRoleId(r.id) ? t('roles.editProtected') : undefined}
+                    data-custom-title={isTutorRoleId(r.id) ? t('roles.editProtected') : undefined}
                     onClick={(e) => {
                       e.stopPropagation();
                       if (isTutorRoleId(r.id)) {
@@ -112,7 +112,7 @@ export const RoleList: React.FC<{ onStartChat: (role: Role) => void }> = ({ onSt
                   <button
                     className="btn-ghost"
                     style={{ padding: '5px 12px', fontSize: 13 }}
-                    title={t('contacts.copyHint')}
+                    data-custom-title={t('contacts.copyHint')}
                     onClick={(e) => {
                       e.stopPropagation();
                       duplicateRole(r);
@@ -129,7 +129,7 @@ export const RoleList: React.FC<{ onStartChat: (role: Role) => void }> = ({ onSt
                       opacity: isProtectedRoleId(r.id) ? 0.45 : 1,
                       cursor: isProtectedRoleId(r.id) ? 'not-allowed' : 'pointer',
                     }}
-                    title={isProtectedRoleId(r.id) ? t('roles.deleteProtected') : t('contacts.deleteHint')}
+                    data-custom-title={isProtectedRoleId(r.id) ? t('roles.deleteProtected') : t('contacts.deleteHint')}
                     onClick={async (e) => {
                       e.stopPropagation();
                       // T03：内置人物卡（小念等）禁止删除，与后端 roles:delete 保护双保险

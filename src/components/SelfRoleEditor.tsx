@@ -138,7 +138,7 @@ export const SelfRoleEditor: React.FC<{
         <ImageCropper
           src={crop.src}
           outputSize={256}
-          title={t('role.cropAvatar')}
+          data-custom-title={t('role.cropAvatar')}
           hint={t('role.avatarCropHint')}
           onClose={() => setCrop({ open: false, src: '' })}
           onCrop={async (dataUrl) => {

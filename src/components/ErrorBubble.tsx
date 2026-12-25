@@ -122,7 +122,7 @@ const ErrorBubble: React.FC = () => {
             <button
               className="error-bubble-close"
               aria-label={t('errorBubble.copy')}
-              title={t('errorBubble.copy')}
+              data-custom-title={t('errorBubble.copy')}
               onClick={(e) => {
                 e.stopPropagation();
                 void copyError(it);

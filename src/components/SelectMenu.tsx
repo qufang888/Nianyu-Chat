@@ -150,7 +150,7 @@ const SelectMenu: React.FC<SelectMenuProps> = ({
         className={`select-menu-trigger${className ? ' ' + className : ''}`}
         style={style}
         disabled={disabled}
-        title={title}
+        data-custom-title={title}
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => (open ? close() : openMenu())}

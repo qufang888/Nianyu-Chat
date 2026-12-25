@@ -31,61 +31,46 @@ type Tab = 'worldbook' | 'rule' | 'memory' | 'plugin';
 // v2.3.97：导出给 App.tsx —— 拖拽导入「导入并编辑」完成后要深链到对应页签
 export type LibraryTab = Tab;
 
-export const Library: React.FC<{ onClose: () => void; initialTab?: Tab }> = ({ onClose, initialTab }) => {
+export const Library: React.FC<{ initialTab?: Tab }> = ({ initialTab }) => {
   const { t } = useI18n();
   const { toast } = useToast();
   const [tab, setTab] = useState<Tab>(initialTab || 'worldbook');
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
+  // v3.0.56：资源库为独立完整页面（不再使用居中弹窗）。
+  // 点击页面空白区域、按 Esc 均不触发任何跳转；只有点击左侧导航栏的其他功能才切换界面。
   return (
-    <div className="modal-mask" onClick={onClose}>
-      <div
-        className="modal"
-        style={{ width: 760, maxWidth: '94vw' }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="modal-head">
-          <span>📚 {t('library.title')}</span>
-          <span className="modal-close" onClick={onClose}>
-            ×
-          </span>
-        </div>
-        <div className="modal-body">
-          <div className="tabs">
-            <div
-              className={`tab ${tab === 'worldbook' ? 'active' : ''}`}
-              onClick={() => setTab('worldbook')}
-            >
-              {t('library.worldbook')}
-            </div>
-            <div className={`tab ${tab === 'rule' ? 'active' : ''}`} onClick={() => setTab('rule')}>
-              {t('library.rule')}
-            </div>
-            <div
-              className={`tab ${tab === 'memory' ? 'active' : ''}`}
-              onClick={() => setTab('memory')}
-            >
-              {t('library.memory')}
-            </div>
-            <div
-              className={`tab ${tab === 'plugin' ? 'active' : ''}`}
-              onClick={() => setTab('plugin')}
-            >
-              {t('library.plugin')}
-            </div>
+    <div className="library-page">
+      <div className="library-page-head">
+        <span>📚 {t('library.title')}</span>
+      </div>
+      <div className="library-page-body">
+        <div className="tabs">
+          <div
+            className={`tab ${tab === 'worldbook' ? 'active' : ''}`}
+            onClick={() => setTab('worldbook')}
+          >
+            {t('library.worldbook')}
           </div>
-          {tab === 'worldbook' && <WorldBookTab />}
-          {tab === 'rule' && <RuleTab />}
-          {tab === 'memory' && <MemoryTab />}
-          {tab === 'plugin' && <PluginTab />}
+          <div className={`tab ${tab === 'rule' ? 'active' : ''}`} onClick={() => setTab('rule')}>
+            {t('library.rule')}
+          </div>
+          <div
+            className={`tab ${tab === 'memory' ? 'active' : ''}`}
+            onClick={() => setTab('memory')}
+          >
+            {t('library.memory')}
+          </div>
+          <div
+            className={`tab ${tab === 'plugin' ? 'active' : ''}`}
+            onClick={() => setTab('plugin')}
+          >
+            {t('library.plugin')}
+          </div>
         </div>
+        {tab === 'worldbook' && <WorldBookTab />}
+        {tab === 'rule' && <RuleTab />}
+        {tab === 'memory' && <MemoryTab />}
+        {tab === 'plugin' && <PluginTab />}
       </div>
       <ToastView toast={toast} />
     </div>
@@ -278,7 +263,7 @@ const WorldBookTab: React.FC = () => {
                     opacity: wb.id === TUTOR_WORLD_BOOK_ID ? 0.45 : 1,
                     cursor: wb.id === TUTOR_WORLD_BOOK_ID ? 'not-allowed' : 'pointer',
                   }}
-                  title={wb.id === TUTOR_WORLD_BOOK_ID ? t('worldbook.protected') : undefined}
+                  data-custom-title={wb.id === TUTOR_WORLD_BOOK_ID ? t('worldbook.protected') : undefined}
                   onClick={() => {
                     if (wb.id === TUTOR_WORLD_BOOK_ID) {
                       showToast(t('worldbook.protected'), { error: true });
@@ -330,13 +315,13 @@ const WorldBookTab: React.FC = () => {
                         cursor: tutorLocked ? 'not-allowed' : 'pointer',
                         opacity: tutorLocked ? 0.45 : undefined,
                       }}
-                      title={tutorLocked ? t('worldbook.protected') : undefined}
+                      data-custom-title={tutorLocked ? t('worldbook.protected') : undefined}
                     >
                       <input
                         type="checkbox"
                         checked={checked}
                         disabled={tutorLocked}
-                        title={tutorLocked ? t('worldbook.protected') : undefined}
+                        data-custom-title={tutorLocked ? t('worldbook.protected') : undefined}
                         onChange={() => toggleChatApply(pickerWb.id, c.chat_type, c.chat_id)}
                       />
                       <span style={{ fontSize: 13 }}>

@@ -185,7 +185,7 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
               {t('onboarding.subtitle')}
             </div>
           </div>
-          <span className="modal-close" onClick={closeWizard} title={t('onboarding.needModel')}>
+          <span className="modal-close" onClick={closeWizard} data-custom-title={t('onboarding.needModel')}>
             ×
           </span>
         </div>
@@ -421,17 +421,17 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
           }}
         >
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-            <button className="btn-ghost" onClick={restoreFromBackup} title={t('settings.backupFormatGuide')}>
+            <button className="btn-ghost" onClick={restoreFromBackup} data-custom-title={t('settings.backupFormatGuide')}>
               📦 {t('settings.backupImportV2Btn')}
             </button>
-            <button className="btn-ghost" onClick={convertLegacy} title={t('settings.legacyConvertDesc')}>
+            <button className="btn-ghost" onClick={convertLegacy} data-custom-title={t('settings.legacyConvertDesc')}>
               🔁 {t('settings.legacyConvertBtn')}
             </button>
             {convertedPath && (
               <button
                 className="btn-ghost"
                 onClick={() => backupBus.requestRestore({ path: convertedPath, source: 'settings' })}
-                title={t('settings.backupFormatGuide')}
+                data-custom-title={t('settings.backupFormatGuide')}
               >
                 ✅ {t('settings.backupConvertImport')}
               </button>

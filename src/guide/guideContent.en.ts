@@ -181,7 +181,7 @@ export const guideContent: GuideContent = {
       title: 'World book',
       kw: ['world book', 'worldbook', 'lore', 'background', 'lorebook', 'setting'],
       body: [
-        { type: 'p', text: "“Library → World book” manages world-setting lore, injected into conversations by keyword or permanently." },
+        { type: 'p', text: "“Library → World book” manages world-setting lore, injected into conversations by keyword or permanently. (v3.0.56: the Library is now a standalone full page, no longer a centered popup; clicking blank space or pressing Esc does not navigate away — only the left sidebar changes view.)" },
         {
           type: 'ul',
           items: [
@@ -525,6 +525,7 @@ export const guideContent: GuideContent = {
         { type: 'p', text: "**⚠️ The streaming typewriter animation is always on at every level (cannot be turned off)**: the character-by-character reveal of streaming / pseudo-streaming AI replies is **deliberately not a group** and **is never disabled by any of the three levels** — without it, text would flash in whole blocks, completely hiding the “outputting now” feel." },
         { type: 'p', text: "**Theme transition (v3.0.55: “Soft”, 0.5s)**: switching between the 14 themes uses native CSS `@property` continuous color interpolation with a uniform 0.5s linear transition — about 30 frames at 60Hz and a maximum per-frame channel step of ≤5/255, so even large-span switches such as Warm Sand (sand) show no visible color banding. All pure-color tokens, including titlebar text and icons, are registered and interpolated together. Duration still scales with the global animation speed and remains under the three-way master control (All off, or Custom with the Theme group disabled, snaps instantly to the final color). Element-level hover/button feedback keeps its own original duration." },
         { type: 'p', text: "**Panel & nested-menu linear animations (v3.0.53–v3.0.55)**: the main-window selected nav highlight, settings nav highlight, and settings search box now change in sync with the theme background; Advanced Settings expand/collapse, the Infrequent Chats folder expand/collapse, and the chat sidebar collapse/restore all use 0.28s linear animations registered in the Panel group under the three-way master control. Nested popups inside the “More” menu (World Book and chat model picker) retract first, then the parent menu retracts, with linear animations and no instantaneous disappearance." },
+        { type: 'p', text: "**v3.0.56: Native controls redrawn + unified linear animations**: File picker (FilePickerModal, replaces native OS file dialog), tooltips (ThemeTooltip, replaces native `title=` attribute, migrated to `data-custom-title`), date/time picker (ThemeDateTimeInput, replaces native date/time input), and color picker (ThemeColorPicker) are all redrawn as custom controls adapted to 14 themes. **All popups now use unified `popupLinearIn/Out` linear animations**, with uniform speed `calc(0.16s * var(--anim-speed, 1))`, governed by the three-way master animation control (All on / All off / Custom) and animation groups; open/retract/expand/collapse all have linear transitions — nothing appears or vanishes instantly." },
         { type: 'p', text: "**The 15 individually switchable animation groups (visible only at the Custom level)**:" },
         {
           type: 'ul',

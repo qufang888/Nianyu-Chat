@@ -588,7 +588,7 @@ export const StatsView: React.FC = () => {
                 className="usage-source-chip"
                 data-usage-cumulative="modelRank"
                 style={USAGE_CHIP_STYLE}
-                title={t('usage.modelRankCumulative')}
+                data-custom-title={t('usage.modelRankCumulative')}
               >
                 <span style={USAGE_CHIP_LABEL_STYLE}>{t('usage.modelRankCumulative')}</span>
               </span>
@@ -618,7 +618,7 @@ export const StatsView: React.FC = () => {
                     className="usage-source-chip"
                     data-usage-source={source}
                     style={USAGE_CHIP_STYLE}
-                    title={usageSourceLabel(source, t)}
+                    data-custom-title={usageSourceLabel(source, t)}
                   >
                     <span style={USAGE_CHIP_LABEL_STYLE}>{usageSourceLabel(source, t)}</span>
                     <b>{agg.tokens}</b>
@@ -630,7 +630,7 @@ export const StatsView: React.FC = () => {
                 className="usage-source-chip"
                 data-usage-bucket="unattributed"
                 style={USAGE_CHIP_STYLE}
-                title={usageBucketLabel('unattributed', t)}
+                data-custom-title={usageBucketLabel('unattributed', t)}
               >
                 <span style={USAGE_CHIP_LABEL_STYLE}>{usageBucketLabel('unattributed', t)}</span>
                 <b>{summary?.unattributed?.tokens ?? 0}</b>
@@ -640,7 +640,7 @@ export const StatsView: React.FC = () => {
                 className="usage-source-chip"
                 data-usage-bucket="archived"
                 style={USAGE_CHIP_STYLE}
-                title={usageBucketLabel('archived', t)}
+                data-custom-title={usageBucketLabel('archived', t)}
               >
                 <span style={USAGE_CHIP_LABEL_STYLE}>{usageBucketLabel('archived', t)}</span>
                 <b>{summary?.archived?.tokens ?? 0}</b>
@@ -804,7 +804,7 @@ const PieChart: React.FC<{
         className="stats-pie-box"
         role="button"
         tabIndex={0}
-        title={t('stats.tokenRankEnter')}
+        data-custom-title={t('stats.tokenRankEnter')}
         onClick={onEnterDetail}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
@@ -1178,7 +1178,7 @@ const FavoriteSection: React.FC<{
             未设置人物时也显示：用户可以直接进编辑界面再挑人，不必先点加号。 */}
         <button
           className="stats-fav-edit-btn"
-          title={t('stats.favEdit')}
+          data-custom-title={t('stats.favEdit')}
           aria-label={t('stats.favEdit')}
           onClick={onOpenEditor}
         >
@@ -1189,7 +1189,7 @@ const FavoriteSection: React.FC<{
         <div className="stats-fav-body">
           <button
             className="stats-fav-plus"
-            title={t('stats.favSet')}
+            data-custom-title={t('stats.favSet')}
             aria-label={t('stats.favSet')}
             onClick={onOpenPicker}
           >
@@ -1545,7 +1545,7 @@ const RolePicker: React.FC<{
       <div className="stats-role-pick" onClick={(e) => e.stopPropagation()}>
         <div className="stats-role-pick-head">
           <span>{t('stats.favPickTitle')}</span>
-          <button className="stats-role-pick-close" onClick={onClose} title={t('common.close')}>
+          <button className="stats-role-pick-close" onClick={onClose} data-custom-title={t('common.close')}>
             ✕
           </button>
         </div>

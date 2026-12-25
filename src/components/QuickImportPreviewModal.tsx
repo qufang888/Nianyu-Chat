@@ -204,7 +204,7 @@ export const QuickImportPreviewModal: React.FC<{
                 >
                   <div className="qip-item-head">
                     {it.kind === 'role' && !it.error && <AvatarThumb item={it} />}
-                    <span className="qip-name" title={it.fileName}>
+                    <span className="qip-name" data-custom-title={it.fileName}>
                       {it.fileName}
                     </span>
                     <span className="qip-size">{formatSize(it.size)}</span>
@@ -333,7 +333,7 @@ export const QuickImportPreviewModal: React.FC<{
             <button
               className="btn-primary"
               disabled
-              title={t('quickimport.preview.noEditable')}
+              data-custom-title={t('quickimport.preview.noEditable')}
               aria-label={`${t('quickimport.preview.importAndEdit')} — ${t('quickimport.preview.noEditable')}`}
             >
               {t('quickimport.preview.importAndEdit')}

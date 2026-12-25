@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../ipc';
 import { useI18n } from '../i18n/I18nContext';
+import ThemeVideoPlayer from './ThemeVideoPlayer';
 
 interface ImageGridProps {
   paths: string[];
@@ -53,12 +54,9 @@ const ImageCell: React.FC<{ path: string; onImage: (src: string) => void; single
   if (!src) return <span className="img-loading">{loadingText}</span>;
   if (isVideo) {
     return (
-      <video
+      <ThemeVideoPlayer
         className={`img-cell ${single ? 'img-cell-single' : ''}`}
         src={src}
-        controls
-        playsInline
-        preload="metadata"
       />
     );
   }

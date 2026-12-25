@@ -341,7 +341,7 @@ export const RoleEditor: React.FC<{
                 <SelectMenu
                   value={selectedModel}
                   onChange={(v) => set('model_config_id', v)}
-                  title={currentModel ? modelCapText(currentModel) : undefined}
+                  data-custom-title={currentModel ? modelCapText(currentModel) : undefined}
                   options={enabledModels.map((m) => ({
                     value: m.id,
                     label: `${m.name}（${m.model}）`,
@@ -386,7 +386,7 @@ export const RoleEditor: React.FC<{
                 value={isTutorRoleId(role.id) ? TUTOR_WORLD_BOOK_ID : role.worldBookId || ''}
                 onChange={(v) => set('worldBookId', v)}
                 disabled={isTutorRoleId(role.id)}
-                title={isTutorRoleId(role.id) ? t('roles.editProtected') : undefined}
+                data-custom-title={isTutorRoleId(role.id) ? t('roles.editProtected') : undefined}
                 options={[
                   { value: '', label: t('worldbook.inherit') },
                   { value: 'none', label: t('worldbook.none') },
@@ -501,7 +501,7 @@ export const RoleEditor: React.FC<{
         <ImageCropper
           src={crop.src}
           outputSize={256}
-          title={t('role.cropAvatar')}
+          data-custom-title={t('role.cropAvatar')}
           hint={t('role.avatarCropHint')}
           onClose={() => setCrop({ open: false, src: '', path: '' })}
           onCrop={async (dataUrl) => {
