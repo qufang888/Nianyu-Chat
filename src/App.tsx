@@ -659,7 +659,10 @@ export default function App() {
         />
       {view === 'chats' && (
         <>
-          {!sidebarCollapsed && (
+          {/* v3.0.55：侧边栏收起/弹出线性动画。始终挂载，仅由 .sidebar-pane 宽度
+              0fr↔var(--list-width) 的 linear 过渡收放，避免条件卸载导致瞬跳；
+              受全局动画三档总控（animControl.ts panel 组）控制。 */}
+          <div className={`sidebar-pane${sidebarCollapsed ? ' collapsed' : ''}`}>
             <ChatList
               selectedId={selected?.id || null}
               onSelect={(it) => onSelectChat(it)}
@@ -667,7 +670,7 @@ export default function App() {
               onDelete={(it) => onDeleteChat(it)}
               onToggleCollapse={() => setSidebarCollapsed(true)}
             />
-          )}
+          </div>
           {selected ? (
             <ChatWindow
               key={`${selected.type}:${selected.id}`}

@@ -229,9 +229,6 @@ export interface NianyuAPI {
   addQuickMemory: (p: { roleId: string; content: string }) => Promise<any>;
 
   onSettingsChanged: (cb: (e: any, data: any) => void) => () => void;
-  // v3.0.54：主题过渡体验实验（临时内存态，不落盘；主窗/小窗同步）
-  setThemeExperimentDuration: (seconds: number | null) => Promise<{ ok: boolean }>;
-  onThemeExperimentDuration: (cb: (data: { seconds: number | null }) => void) => () => void;
   offSettingsChanged: (cb: (e: any, data: any) => void) => void;
   onSearchStatus: (cb: (e: any, data: any) => void) => () => void;
   offSearchStatus: (cb: (e: any, data: any) => void) => void;

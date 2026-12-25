@@ -111,6 +111,8 @@ export const ANIM_GROUPS: AnimGroupDef[] = [
       // 始终挂载、仅视觉隐藏，与 .advanced-body 同理，必须登记否则自定义档关不掉。
       '.inactive-folder-body',
       '.inactive-folder-caret',
+      // v3.0.55：主窗聊天侧边栏收起/弹出线性动画（width 0fr↔var(--list-width)）
+      '.sidebar-pane',
     ],
   },
   {
