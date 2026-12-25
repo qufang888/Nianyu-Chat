@@ -142,6 +142,41 @@ function joinUrl(base: string, suffix: string): string {
   return `${b}${s}`;
 }
 
+/**
+ * v3.0.53：把底层 fetch 异常的 cause（如 ECONNREFUSED / ENOTFOUND / UND_ERR_*）与目标
+ * Base URL 拼进用户可读的错误诊断。仅暴露 cfg.baseUrl，绝不包含 apiKey 或自定义请求头。
+ */
+export function describeAIException(e: any, cfg: ModelConfig): { message: string; detail?: string } {
+  const rawMessage = e?.message || String(e);
+  let causeCode = '';
+  let causeMessage = '';
+  let cur = e?.cause;
+  for (let depth = 0; cur && depth < 3; depth += 1) {
+    if (!causeCode && typeof cur.code === 'string' && cur.code) causeCode = cur.code;
+    if (!causeMessage && typeof cur.message === 'string' && cur.message) causeMessage = cur.message;
+    cur = cur.cause;
+  }
+  // 若 cause.message 已包含错误码（Node 的 connect ECONNREFUSED ...），只保留错误码避免重复
+  const causeParts = [causeCode, causeMessage && (!causeCode || !causeMessage.includes(causeCode)) ? causeMessage : ''].filter(Boolean);
+  const endpoint = cfg?.baseUrl ? joinUrl(cfg.baseUrl, '/chat/completions') : '';
+  const hints: string[] = [];
+  if (causeParts.length > 0) {
+    hints.push(`（${causeParts.join('，')}${endpoint ? `，目标 ${endpoint}` : ''}）`);
+  }
+  if (cfg?.provider === 'local' && causeCode === 'ECONNREFUSED') {
+    hints.push('本地模型服务未启动，请启动本地服务或在聊天级模型设置中切换模型');
+  }
+  const message = `请求异常：${rawMessage}${hints.length ? ` ${hints.join(' ')}` : ''}`;
+  const stack = typeof e?.stack === 'string' ? e.stack : undefined;
+  // 保留原 stack 首行格式，仅在末尾追加 cause 摘要，避免破坏既有 detail 断言
+  const detail = stack
+    ? (causeParts.length
+      ? `${stack}\ncause: ${causeParts.join('，')}${endpoint ? `, target: ${endpoint}` : ''}`
+      : stack)
+    : undefined;
+  return { message, detail };
+}
+
 /** 单次真实 HTTP 请求的原始 usage 采集事件（多轮工具调用每轮独立一条，绝不 += 合并）。 */
 export interface UsageEvent {
   requestId: string;
@@ -446,12 +481,12 @@ export async function queryAI(
         stream_interrupted: committed.stream_interrupted,
       };
     }
-    const message = `请求异常：${e?.message || String(e)}`;
+    const { message, detail } = describeAIException(e, cfg);
     return {
       content: '',
       promptTokens: 0,
       completionTokens: 0,
-      error: { code: 'exception', message, detail: e?.stack },
+      error: { code: 'exception', message, detail },
       usageEvents,
       requestIds: committed.requestIds,
       usage_available: false,
@@ -933,9 +968,21 @@ export async function streamAI(
       usage_available: committed.usage_available,
       stream_interrupted: committed.stream_interrupted,
     };
-  } catch (e) {
+  } catch (e: any) {
     // 中断/异常仍落一条账目（已有 usage 用真实值，否则 estimated/missing + stream_interrupted）
     commit(rawFull);
+    // v3.0.53：与 queryAI 保持一致的 cause + Base URL 诊断，供上层 catch 输出给用户
+    if (!(e instanceof ModelApiError)) {
+      const { message, detail } = describeAIException(e, cfg);
+      if (e && typeof e === 'object') {
+        e.message = message;
+        if (detail) e.stack = detail;
+        throw e;
+      }
+      const decorated = new Error(message);
+      decorated.stack = detail;
+      throw decorated;
+    }
     throw e;
   }
 }

@@ -228,8 +228,8 @@ input[type='range']::-moz-range-thumb {
   border-radius: 12px;
   color: var(--color-nav-icon);
   font-size: calc(22px * var(--font-scale));
-  transition: all var(--transition);
   cursor: pointer; /* 修复：悬停时显示手型而非文本光标 */
+  transition: all var(--transition);
   user-select: none;
   -webkit-user-select: none;
 }
@@ -242,12 +242,14 @@ input[type='range']::-moz-range-thumb {
 }
 .sidebar .nav-item.active {
   color: var(--color-nav-active);
-  background: var(--color-hover);
-  transition: background var(--transition), color var(--transition);
+  background: var(--color-nav-active-bg);
+  /* 主题色由 :root 的 @property 变量插值逐帧过渡，元素级 transition 会形成
+     双缓动追赶（底色已变完、选中态高亮才刚开始变），故选中态显式关闭元素级过渡。
+     未选中项保留基类 transition，hover 淡入淡出不受影响。 */
+  transition: none;
 }
 [data-theme='frost'] .sidebar .nav-item.active {
   color: #ffffff;
-  background: var(--color-nav-active);
 }
 [data-theme='frost'] .sidebar .nav-item.active:hover {
   background: #5a9bd8;
@@ -3125,11 +3127,9 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   color: var(--color-text);
   overflow: hidden;
   border-radius: var(--radius-sm);
-  /* v3.0.52：Windows 下 Electron 透明无边框窗口的 OS 级窗口区域始终为方形，
-     roundedCorners: true 仅对 macOS 生效。CSS clip-path 将渲染裁剪到圆角矩形，
-     透明窗口在裁剪外区域显示桌面，消除「方外圆内」的直角伪影。 */
-  -webkit-clip-path: inset(0 round var(--radius-sm));
-  clip-path: inset(0 round var(--radius-sm));
+  /* v3.0.53：小窗在 Windows 上改为不透明窗口 + DWM 原生圆角（electron/main.ts
+     createMiniWindow），不再用 CSS clip-path 假裁——clip-path 只裁渲染层、不裁 OS
+     窗口区域，正是「外方内圆」的根因。此处仅保留 border-radius 与 OS 圆角协同。 */
   /* v2.3.109 需求 2a：同 .app-root，为 aura 背景流动的 ::before 叠层提供定位上下文 */
   position: relative;
   /* 毛玻璃主题下小窗也需背景模糊，防止多层文字重叠 */
@@ -4525,7 +4525,8 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   background: var(--color-primary, #4a9eff);
   color: var(--color-primary-text, #fff);
   font-weight: 600;
-  transition: background var(--transition);
+  /* 同 .sidebar .nav-item.active：避免与 :root 的 @property 主题色插值叠加成双缓动 */
+  transition: none;
 }
 .settings-layout > .panel {
   width: auto;
@@ -4571,7 +4572,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   border: 1px solid var(--color-border, rgba(128, 128, 128, 0.25));
   border-radius: 10px;
   outline: none;
-  transition: border-color var(--transition), box-shadow var(--transition), background var(--transition);
+  transition: box-shadow var(--transition);
 }
 .settings-search-input:focus {
   border-color: var(--color-primary, #3a8fd0);

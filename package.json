@@ -1,6 +1,6 @@
 {
   "name": "nianyu-client",
-  "version": "3.0.52",
+  "version": "3.0.53",
   "description": "念语 - AI 数字人聊天客户端 (Electron + React + TypeScript)",
   "main": "dist-electron/electron/main.js",
   "author": "前方",
@@ -53,6 +53,8 @@
     "verify:provider-error-diagnosis-3028": "node scripts/verify-provider-error-diagnosis-3028.mjs",
     "verify:imagegen-v3027": "node scripts/verify-imagegen-v3027.mjs",
     "verify:video-params-v3027": "node scripts/verify-video-params-v3027.mjs",
+    "verify:v3053-theme-sync": "node scripts/verify-v3053-theme-sync.mjs",
+    "verify:v3053-fetch-diagnosis": "node scripts/verify-v3053-fetch-diagnosis.mjs",
     "verify:video-bubble-v3027": "node scripts/verify-video-bubble-dismiss-v3027.mjs",
     "verify:diary-layout-v3027": "node scripts/verify-diary-layout-v3027.mjs",
     "verify:diary-summary-v3027": "node scripts/verify-diary-summary-v3027.mjs",

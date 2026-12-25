@@ -907,6 +907,30 @@ function computeMiniSnap(
   return { x, y };
 }
 
+// v3.0.53：小窗 OS 级背景色表（与 src/theme/variables.css 各主题 --color-chat-bg 一一对应）。
+// 硬编码位置：electron/main.ts miniWindowBgFromTheme；用途：非透明小窗在 Windows 11 上
+// 由 DWM 按 roundedCorners 真裁窗口区域，backgroundColor 决定圆弧外/未绘制区的底色。
+// 主题新增或改色时必须同步此表；aura 的 color-mix 取底色 #0a1c2c 兜底（Electron 不支持 color-mix）。
+const MINI_WINDOW_BG_BY_THEME: Record<string, string> = {
+  wechat: '#f5f5f5',
+  dark: '#0f0f0f',
+  vibrant: '#fff8fc',
+  azure: '#151923',
+  galaxy: '#191724',
+  pine: '#141c1b',
+  ember: '#1a1817',
+  frost: '#ffffff',
+  rose: '#20191c',
+  cyber: '#0f1412',
+  graphite: '#17181a',
+  indigo: '#101620',
+  sand: '#fffcf7',
+  aura: '#0a1c2c',
+};
+function miniWindowBgFromTheme(theme?: string): string {
+  return MINI_WINDOW_BG_BY_THEME[theme || ''] || '#f5f5f5';
+}
+
 function createMiniWindow(): void {
   const s = dm.getSettings();
   miniWindow = new BrowserWindow({
@@ -915,16 +939,16 @@ function createMiniWindow(): void {
     minWidth: 280,
     minHeight: 380,
     icon: getAppIcon(),
-    // 与主窗一致的无边框 + 透明 + 圆角 + 阴影
+    // v3.0.53：Windows 上 transparent:true 会让 roundedCorners 彻底失效（DWM 仅对非透明
+    // 窗口应用原生圆角，实测 S1/S2 逐像素相同），CSS clip-path 只裁渲染层、不裁 OS 窗口区域，
+    // 造成「外方内圆」。改为不透明窗口 + 主题色 backgroundColor + roundedCorners + hasShadow，
+    // 由 DWM 在操作系统层面真正裁掉四角；主题切换时由 settings:save 同步 setBackgroundColor。
     frame: false,
     titleBarStyle: 'hidden',
-    transparent: true, // 启用窗口透明（与主窗一致，否则全透明背景会渲染成纯黑窗）
-    backgroundColor: '#00000000',
+    transparent: false,
+    backgroundColor: miniWindowBgFromTheme(s.theme),
     roundedCorners: true,
-    // v3.0.52：Windows 下 transparent 无边框窗口的 OS 级阴影随窗口区域（方形）走，
-    // 与 CSS clip-path 裁剪出的圆角内容不匹配，形成「方阴影套圆内容」伪影。
-    // macOS 上 roundedCorners 生效且阴影贴合圆角，保留；Windows 上关闭。
-    hasShadow: process.platform !== 'win32',
+    hasShadow: true,
     alwaysOnTop: s.miniWindow?.alwaysOnTop !== false,
     skipTaskbar: true,
     show: false,
@@ -7331,6 +7355,10 @@ function registerIPC(): void {
   ipcMain.handle('settings:get', () => dm.getSettings());
   ipcMain.handle('settings:save', (_e, patch) => {
     const next = dm.saveSettings(patch);
+    // v3.0.53：小窗不透明原生圆角窗口的 OS 级底色随主题即时同步
+    if (patch && patch.theme !== undefined && miniWindow && !miniWindow.isDestroyed()) {
+      try { miniWindow.setBackgroundColor(miniWindowBgFromTheme(next.theme)); } catch { /* 忽略窗口销毁竞态 */ }
+    }
     // v3.0.22 触发②：身份列表/当前身份变更后，旧归属日记自动归入新当前身份。
     // 迁移失败不得吞掉已成功的设置保存结果，记日志后继续广播。
     if (patch && (patch.selfRoles !== undefined || patch.currentSelfRoleId !== undefined)) {

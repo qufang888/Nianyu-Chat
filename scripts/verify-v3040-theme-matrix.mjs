@@ -42,12 +42,16 @@ const THEMES = [
   'frost', 'rose', 'cyber', 'graphite', 'indigo', 'sand', 'aura',
 ];
 const OPAQUE_THEMES = THEMES.filter((t) => t !== 'aura');
-// v3.0.40 后唯一有意修复：vibrant 侧栏 --color-nav-bg 非法渐变 → 合法粉色 #ff8fb1
+// v3.0.40 后有意修复：vibrant 侧栏 --color-nav-bg 非法渐变 → 合法粉色 #ff8fb1
 const REPAIR_THEME = 'vibrant';
 const REPAIR_TOKEN = '--color-nav-bg';
 const REPAIR_SOLID = '#ff8fb1';
 const REPAIR_SIDEBAR_RGB = 'rgb(255, 143, 177)';
 const REPAIR_FALLBACK_RGB = 'rgb(46, 46, 46)'; // @property initial-value #2e2e2e
+// v3.0.53 有意修复：frost --color-hover 由 #eef1f6（与设置页底色 #f1f3f7 几乎同色、hover 不可见）→ #dce7f4
+const REPAIR2_THEME = 'frost';
+const REPAIR2_TOKEN = '--color-hover';
+const REPAIR2_SOLID = '#dce7f4';
 const OTHER_THEMES = THEMES.filter((t) => t !== REPAIR_THEME);
 const PORT = 9411;
 if (!existsSync(EDGE)) { console.error('找不到 Edge：' + EDGE); process.exit(2); }
@@ -417,10 +421,15 @@ try {
     const b = baseStatic[theme];
     const c = await settle(curHandle, theme);
     const isRepair = theme === REPAIR_THEME;
+    const isRepair2 = theme === REPAIR2_THEME;
     const tokenDiff = [];
     for (const [t, v] of Object.entries(b.tokens)) {
-      // 有意修复白名单：仅 vibrant 的 --color-nav-bg 一处允许与 HEAD 基线不同
+      // 有意修复白名单：vibrant --color-nav-bg（v3.0.40）+ frost --color-hover（v3.0.53）
       if (isRepair && t === REPAIR_TOKEN) {
+        ALL_DIFFS.push(`token:${theme}.${t}`);
+        continue;
+      }
+      if (isRepair2 && t === REPAIR2_TOKEN) {
         ALL_DIFFS.push(`token:${theme}.${t}`);
         continue;
       }
@@ -447,9 +456,10 @@ try {
   }
   ok('14/14 主题色 token 逐字符串全等（排除 vibrant 侧栏一处有意修复）', tokenExact === 14, `exact=${tokenExact}/14`);
   ok('14/14 元素有效终态逐字符串全等（排除 vibrant 侧栏一处有意修复）', colorExact === 14, `exact=${colorExact}/14`);
-  ok('相对 HEAD 基线仅存在 vibrant 的 --color-nav-bg 与 .sidebar 背景 2 处有意差异',
-    ALL_DIFFS.length === 2 && ALL_DIFFS.includes(`token:${REPAIR_THEME}.${REPAIR_TOKEN}`) &&
-    ALL_DIFFS.includes(`background:${REPAIR_THEME}.sidebar`), ALL_DIFFS.join(' | '));
+  ok('相对 HEAD 基线仅存在 vibrant 侧栏与 frost --color-hover 3 处有意差异',
+    ALL_DIFFS.length === 3 && ALL_DIFFS.includes(`token:${REPAIR_THEME}.${REPAIR_TOKEN}`) &&
+    ALL_DIFFS.includes(`background:${REPAIR_THEME}.sidebar`) &&
+    ALL_DIFFS.includes(`token:${REPAIR2_THEME}.${REPAIR2_TOKEN}`), ALL_DIFFS.join(' | '));
 
   // A1：毛玻璃开关打开（data-glass='on'）下 14 主题终态全等（含 aura 88% alpha 精确对齐）
   let glassExact = 0;
@@ -559,8 +569,9 @@ try {
   const protectedIdx = [233, 342, 1485, 2388, 3071, 3478].map((n) => headIndex.split('\n')[n - 1]);
   ok('index.css 6 处元素级文字色过渡逐字不动', protectedIdx.every((l) => curIndex.split('\n').includes(l)),
     protectedIdx.filter((l) => !curIndex.split('\n').includes(l)).join(' | '));
-  ok('protected 19 项 + 3 blur 保持原有 36 条 transition 且仅追加 28 条',
-    (cTrans.match(/var\(--transition\)/g) || []).length === (hTrans.match(/var\(--transition\)/g) || []).length + 28,
+  // v3.0.53 追加 --color-nav-active-bg 一条主窗选中态背景插值（消除 frost 切换瞬跳）
+  ok('protected 19 项 + 3 blur 保持原有 36 条 transition 且仅追加 29 条',
+    (cTrans.match(/var\(--transition\)/g) || []).length === (hTrans.match(/var\(--transition\)/g) || []).length + 29,
     `head=${(hTrans.match(/var\(--transition\)/g) || []).length} cur=${(cTrans.match(/var\(--transition\)/g) || []).length}`);
   // 27 个新增 @property 注册存在性（3 纯色 + 20 停靠点 + 4 毛玻璃 aura 停靠点，拦截漏注册/瞬跳回归）
   const NEW_PROPS = ['--titlebar-border','--titlebar-btn-hover','--titlebar-close-hover-bg',

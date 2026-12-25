@@ -90,6 +90,10 @@
 @property --color-nav-bg { syntax: '<color>'; inherits: true; initial-value: #2e2e2e; }
 @property --color-input-bg { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
 @property --color-hover { syntax: '<color>'; inherits: true; initial-value: #ececec; }
+/* v3.0.53：主窗选中态导航背景专用令牌。此前 frost 把 .sidebar .nav-item.active 的
+   background 从 var(--color-hover) 换成 var(--color-nav-active)，换了变量导致 @property
+   插值无法衔接、主题切换瞬间跳色；统一为同一令牌后各主题终态不变且逐帧顺滑过渡。 */
+@property --color-nav-active-bg { syntax: '<color>'; inherits: true; initial-value: #ececec; }
 @property --color-border { syntax: '<color>'; inherits: true; initial-value: #e3e3e3; }
 @property --color-select-bg { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
 @property --color-bubble-ai { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
@@ -158,7 +162,7 @@
     --color-select-text var(--transition), --color-bubble-ai-text var(--transition), --color-bubble-user-text var(--transition),
     --color-input-fg var(--transition), --color-success var(--transition), --color-warn var(--transition), --color-info var(--transition),
     --color-danger var(--transition), --color-danger-ink var(--transition), --color-danger-text var(--transition), --color-panel var(--transition), --color-panel-alt var(--transition),
-    --color-chat-bg var(--transition), --color-nav-bg var(--transition), --color-input-bg var(--transition), --color-hover var(--transition),
+    --color-chat-bg var(--transition), --color-nav-bg var(--transition), --color-input-bg var(--transition), --color-hover var(--transition), --color-nav-active-bg var(--transition),
     --color-border var(--transition), --color-select-bg var(--transition), --color-bubble-ai var(--transition), --color-flash-bg var(--transition),
     --color-flash-ring var(--transition), --color-search-surface var(--transition), --color-search-hl-bg var(--transition), --color-search-active-bg var(--transition),
     --blur calc(0.4s * var(--anim-speed, 1)) ease,
@@ -213,6 +217,8 @@
   --color-select-bg: #ffffff;
   --color-select-text: #1a1a1a;
   --color-hover: #ececec;
+  /* v3.0.53：绝大多数主题的主窗选中态背景 = --color-hover；frost 单独覆盖为 --color-nav-active */
+  --color-nav-active-bg: var(--color-hover);
   --shadow-panel: 0 1px 3px rgba(0, 0, 0, 0.06);
   /* 语义化辅助色（可被具体主题覆盖） */
   --color-text-muted: #8a8a8a;
@@ -625,7 +631,10 @@
   --color-bubble-ai: #ffffff;
   --color-bubble-ai-text: #1e293b;
   --color-input-bg: #ffffff;
-  --color-hover: #eef1f6;
+  /* v3.0.53：原 #eef1f6 与 --color-panel-alt #f1f3f7 几乎同色，设置页等导航 hover 不可见 */
+  --color-hover: #dce7f4;
+  /* v3.0.53：选中态沿用同一变量身份，切主题时由 :root 逐帧插值，不再瞬跳 */
+  --color-nav-active-bg: #2478d0;
   --shadow-panel: 0 1px 3px rgba(0, 0, 0, 0.08);
   --color-system-msg: #64748b;
   --color-select-bg: #ffffff;
