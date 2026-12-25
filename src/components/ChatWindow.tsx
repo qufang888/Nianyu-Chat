@@ -172,15 +172,6 @@ export const ChatWindow: React.FC<{
   // v3.0.30：聊天时间分组阈值来自 settings，改动后立即重算（历史/实时/分页一致）
   const chatTimeThreshold = chatTimeThresholdMs(appSettings?.chatTimeGroupMinutes);
 
-  // 页面重新加载后显示「已刷新」提示（由 refreshUI 写入 sessionStorage 标记）
-  useEffect(() => {
-    if (sessionStorage.getItem('nianyu:refreshed') === '1') {
-      sessionStorage.removeItem('nianyu:refreshed');
-      showToast(t('chat.refreshUIDone'));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   const [messages, setMessages] = useState<ChatMessage[]>([]);
 
   const [input, setInput] = useState('');
@@ -682,7 +673,7 @@ export const ChatWindow: React.FC<{
 
   // 刷新 UI 计数器：自增可强制重建输入框并重新聚焦，作为「输入框无法输入」的应急恢复手段
 
-  const [refreshNonce] = useState(0);
+  const [refreshNonce, setRefreshNonce] = useState(0);
 
   const [streamingMsgs, setStreamingMsgs] = useState<Record<string, ChatMessage>>({});
 
@@ -4369,11 +4360,31 @@ export const ChatWindow: React.FC<{
 
 
 
-  // 刷新 UI：真正重新加载页面，修复「输入框无法输入文字」等偶发卡死。
-  // 使用 sessionStorage 标记刷新完成，重新加载后在首帧显示 toast，让用户可见「已刷新」。
+  // 刷新 UI：局部重建输入框并重新聚焦，用于修复「输入框无法输入文字」等偶发卡死。
+  // v3.0.57：绝不使用 window.location.reload() —— 会丢失当前聊天/未发送草稿/待传图片/
+  // 进行中的流式回复与 IPC 请求，且 selected=null 时本组件不挂载导致 toast 无人消费。
   const refreshUI = () => {
-    sessionStorage.setItem('nianyu:refreshed', '1');
-    window.location.reload();
+    setInput('');
+    setPendingImages([]);
+    setStreamingMsgs({});
+    setFailed(null);
+    setRoleMissing(false);
+    setMembersMissing(0);
+    setConvertPrompt(false);
+    setRefreshNonce((n) => n + 1);
+    // 先提示「界面已刷新」，避免 load() 内部同步调用抛异常时阻断 toast 与后续 focus
+    showToast(t('chat.refreshUIDone'));
+    try {
+      load();
+    } catch {
+      // load() 为异步启动函数，正常不会同步抛出；此处兜底防止阻断
+    }
+    // 用 requestAnimationFrame + 额外一帧延迟，确保重建后的 textarea 已挂载再聚焦
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        inputRef.current?.focus();
+      });
+    });
   };
 
 
@@ -4975,7 +4986,11 @@ export const ChatWindow: React.FC<{
 
   return (
 
-    <div className="main-pane">
+    // v3.0.57：refreshNonce 奇偶切换 animation-name 以重放整块淡入（纯视觉、不改布局）
+    <div
+      className={`main-pane${refreshNonce > 0 ? ' chat-refresh-flash' : ''}`}
+      data-refresh-anim={refreshNonce % 2 === 1 ? 'a' : 'b'}
+    >
 
       {/* 软件更新提示条（v2.3.45）：发现新版本 / 下载中 / 已下载；可忽略该版本（不再提醒）。
 
@@ -5725,7 +5740,7 @@ export const ChatWindow: React.FC<{
 
                       onChange={(v) => { changeChatWorldBook(v); closeNestedPopupsSequentially(() => setMoreOpen(false), document.querySelector('.more-dropdown')); }}
 
-                      data-custom-title={t('worldbook.select')}
+                      title={t('worldbook.select')}
 
                       style={{ width: '100%', fontSize: 13 }}
 
@@ -5861,7 +5876,7 @@ export const ChatWindow: React.FC<{
 
               onChange={(v) => changeSelfRole(v)}
 
-              data-custom-title={t('chat.selfRoleLabel')}
+              title={t('chat.selfRoleLabel')}
 
               style={{ fontSize: 12, padding: '2px 6px', maxWidth: 140, width: 'auto', flexShrink: 0 }}
 
@@ -7394,7 +7409,7 @@ export const ChatWindow: React.FC<{
 
           outputSize={600}
 
-          data-custom-title={t('chat.cropBgTitle')}
+          title={t('chat.cropBgTitle')}
 
           hint={t('chat.cropBgHint')}
 

@@ -743,7 +743,7 @@ export const DiaryView: React.FC<{
                 { value: 'current', label: identityLabel },
                 ...selfRoles.map((r) => ({ value: r.id, label: r.name })),
               ]}
-              data-custom-title={t('diary.identityPickerLabel')}
+              title={t('diary.identityPickerLabel')}
             />
             </label>
           )}

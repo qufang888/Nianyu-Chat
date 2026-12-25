@@ -553,7 +553,7 @@ export const CharacterCollection: React.FC<CharacterCollectionProps> = ({ stageR
                       { value: 'hour', label: t('characters.speakRateUnitHour') },
                       { value: 'day', label: t('characters.speakRateUnitDay') },
                     ]}
-                    data-custom-title={t('characters.speakRateUnitLabel')}
+                    title={t('characters.speakRateUnitLabel')}
                   />
                       {/* v3.0.4 需求 1：数字输入框与滑块双向同步。
                           输入值单位 = 当前展示单位；写入时经 rateToPerMinute 换算回

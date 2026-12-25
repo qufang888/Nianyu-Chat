@@ -83,7 +83,7 @@ const ConfirmHost: React.FC = () => {
     <ConfirmDialog
       open={visible}
       message={active.message}
-      data-custom-title={active.title || t('confirm.title')}
+      title={active.title || t('confirm.title')}
       danger={active.danger}
       confirmLabel={t('confirm.ok')}
       cancelLabel={t('confirm.cancel')}

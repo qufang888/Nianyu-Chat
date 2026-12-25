@@ -318,7 +318,11 @@ ok(/<CursorSettings\s*\/>/.test(settingsUi), 'sec-cursor 区块内容替换为�
 ok(!/CursorHotspotPreview/.test(settingsUi), '旧的 CursorHotspotPreview 组件已删除');
 
 const cursorUi = read('src/components/CursorSettings.tsx');
-ok(/type="file"[\s\S]{0,200}?accept="image\/\*"/.test(cursorUi), '提供隐藏的 file input（accept=image/*）');
+// v3.0.56 起彻底移除原生 <input type="file">，改走主进程自绘文件选择器（accept=image/*）
+const cursorUiNoComments = cursorUi.replace(/^\s*\/\/.*$/gm, '');
+ok(!/<input[^>]*type="file"/.test(cursorUiNoComments) &&
+   /pickFilesSelfDrawn\?\.\(\{\s*accept: 'image\/\*'/.test(cursorUi),
+  '上传走主进程自绘文件选择器（accept=image/*，无原生 file input）');
 ok(/processCursorImageFile/.test(cursorUi), '上传走统一的图片处理管线（含体积/类型校验）');
 ok(/hotspotX: 0\.5, hotspotY: 0\.5/.test(cursorUi), '上传成功后热点重置到图像中心');
 ok(/HOTSPOT_PREVIEW_EVENT/.test(cursorUi) &&
@@ -590,6 +594,231 @@ section('10. 运行时冒烟（用最小 DOM 桩**真的执行**一遍引擎）'
     g.ResizeObserver = saved.ro;
     g.CustomEvent = saved.ce;
     g.getComputedStyle = saved.gcs;
+  }
+}
+
+// ============================================================================
+section('11. v3.0.57 原生滑块/滚动条拖动屏幕坐标兜底（mousemove 被抑制时）');
+// ============================================================================
+const mainSrc = read('electron/main.ts');
+const ipcSrc = read('src/ipc.ts');
+ok(mainSrc.includes("ipcMain.handle('cursor:screen-point', () => screen.getCursorScreenPoint())"),
+  '主进程新增轻量只读 IPC cursor:screen-point（返回真实屏幕光标 DIP）');
+ok(preload.includes("cursorScreenPoint: () => ipcRenderer.invoke('cursor:screen-point')"),
+  'preload 透传 cursorScreenPoint，不触碰既有单光标通道');
+ok(ipcSrc.includes('cursorScreenPoint: () => Promise<{ x: number; y: number }>'),
+  'src/ipc.ts 声明 cursorScreenPoint 类型');
+ok(/SCREEN_FALLBACK_POLL_MS = 16/.test(engine) && /calibrateScreenOffset\(e: MouseEvent\)/.test(engine),
+  '引擎按下时记录 {clientX, clientY, screenX, screenY} 校准偏移并以 16ms 轮询');
+ok(/updateGlyphAt\(cx, cy\)/.test(engine) && /const cx = pt\.x - cal\.offsetX/.test(engine) &&
+   /const cy = pt\.y - cal\.offsetY/.test(engine),
+  '兜底坐标 = 屏幕坐标 - 校准偏移，复用 updateGlyphAt 同步写字形（无 lerp）');
+ok(/if \(cx === this\.lastScreenGlyphX && cy === this\.lastScreenGlyphY\) return;/.test(engine),
+  '仅当轮询坐标与上次有变化时才写 glyph');
+ok(/private onMouseUp = \(\): void => \{\s*this\.stopScreenFallback\(\)/.test(engine) &&
+   /private onBlur = \(\): void => \{[\s\S]{0,80}?this\.stopScreenFallback\(\)/.test(engine) &&
+   /private onVisibilityChange = \(\): void => \{\s*this\.stopScreenFallback\(\)/.test(engine) &&
+   /this\.stopScreenFallback\(\);[\s\S]{0,600}?this\.clearFx\(\)/.test(engine),
+  'onMouseUp / blur / visibilitychange / unmount 均立即停轮询');
+ok(/SCREEN_FALLBACK_RESUME_GRACE_MS = 100/.test(engine) &&
+   /if \(this\.screenFallbackEngaged\) \{[\s\S]{0,160}?SCREEN_FALLBACK_RESUME_GRACE_MS/.test(engine),
+  'DOM mousemove 恢复即停用兜底并给 100ms 宽限（避免抖动）');
+ok(/main:cursor-window/.test(preload) && /mini:cursor-window/.test(preload) &&
+   /ball:cursor-window/.test(preload) && /panel:cursor-window/.test(preload),
+  '既有单光标仲裁通道全部保持原样');
+
+{
+  const mkClassList = () => {
+    const s = new Set();
+    return {
+      add: (...c) => c.forEach((x) => s.add(x)),
+      remove: (...c) => c.forEach((x) => s.delete(x)),
+      contains: (c) => s.has(c),
+    };
+  };
+  const mkStyle = () => new Proxy({ _p: {}, setProperty(k, v) { this._p[k] = v; } }, {
+    set(t, p, v) { t._p[p] = v; return true; },
+    get(t, p) { return p in t ? t[p] : t._p[p]; },
+  });
+  const mkEl = (tag) => ({
+    tagName: tag.toUpperCase(), style: mkStyle(), classList: mkClassList(), children: [],
+    naturalWidth: 0, naturalHeight: 0, complete: false,
+    appendChild(c) { this.children.push(c); return c; },
+    setAttribute() {}, getAttribute() { return null; }, hasAttribute() { return false; },
+    closest() { return null; },
+    getBoundingClientRect() { return { left: 0, top: 0, width: 120, height: 120, right: 120, bottom: 120 }; },
+    getContext() { return { setTransform() {}, clearRect() {}, beginPath() {}, arc() {}, fill() {}, save() {}, restore() {} }; },
+  });
+  class FakeImage {
+    constructor() {
+      this.style = mkStyle();
+      this.naturalWidth = 512;
+      this.naturalHeight = 512;
+      this.complete = true;
+      this.onload = null;
+      this.onerror = null;
+    }
+    set src(v) { this._src = v; }
+    get src() { return this._src; }
+  }
+
+  const bodyEl = mkEl('body');
+  const docListeners = new Map();
+  const winListeners = new Map();
+  const intervals = new Map();
+  let nextIntervalId = 1;
+  let fakeNow = 10000;
+  let screenPoint = { x: 1000, y: 760 };
+  let pointCalls = 0;
+  const g = globalThis;
+  const saved = {
+    document: g.document, window: g.window, Image: g.Image,
+    raf: g.requestAnimationFrame, caf: g.cancelAnimationFrame,
+    ro: g.ResizeObserver, ce: g.CustomEvent, gcs: g.getComputedStyle, perf: g.performance,
+    si: g.setInterval, ci: g.clearInterval,
+  };
+  g.performance = { now: () => fakeNow };
+  g.requestAnimationFrame = () => 0;
+  g.cancelAnimationFrame = () => {};
+  g.ResizeObserver = class { observe() {} disconnect() {} };
+  g.CustomEvent = class { constructor(t, o) { this.type = t; this.detail = o && o.detail; } };
+  g.getComputedStyle = () => ({ cursor: 'default' });
+  g.Image = FakeImage;
+  g.document = {
+    body: bodyEl, hidden: false,
+    createElement: (tag) => (tag === 'img' ? new FakeImage() : mkEl(tag)),
+    addEventListener: (t, f) => docListeners.set(t, f),
+    removeEventListener: (t) => docListeners.delete(t),
+    querySelector: () => null,
+    elementFromPoint: () => null,
+    dispatchEvent: () => true,
+  };
+  g.window = {
+    devicePixelRatio: 1, innerWidth: 1440, innerHeight: 900,
+    matchMedia: () => ({ addEventListener() {}, removeEventListener() {} }),
+    addEventListener: (t, f) => winListeners.set(t, f),
+    removeEventListener: (t) => winListeners.delete(t),
+    setTimeout: (f, t) => setTimeout(f, t),
+    clearTimeout: (id) => clearTimeout(id),
+    setInterval: (f) => { const id = nextIntervalId++; intervals.set(id, f); return id; },
+    clearInterval: (id) => intervals.delete(id),
+    requestAnimationFrame: g.requestAnimationFrame,
+    cancelAnimationFrame: g.cancelAnimationFrame,
+    api: { cursorScreenPoint: async () => { pointCalls++; return { ...screenPoint }; } },
+    dispatchEvent: () => true,
+  };
+  g.setInterval = g.window.setInterval;
+  g.clearInterval = g.window.clearInterval;
+
+  try {
+    const guardApi = loadTs('src/cursor/nativeCursorGuard.ts', { './types': typesApi });
+    const engineApi = loadTs('src/cursor/cursorEngine.ts', {
+      './types': typesApi, './cursorImage': imageApi, './nativeCursorGuard': guardApi,
+    });
+    const baseCfg = {
+      enabled: true, animEnabled: true, animSpeed: 1, lerpSpeed: 0.25,
+      trailEnabled: true, trailMaxLength: 24, particlesEnabled: true, maxParticles: 64,
+      hoverScale: 1.25, idleHideMs: 5000, cursorSize: 28,
+      hotspotX: 0.06836, hotspotY: 0, image: '',
+    };
+    const glyphHost = mkEl('div');
+    const fxCanvas = mkEl('canvas');
+    const engine = new engineApi.CursorEngine({ config: baseCfg, builtinImageUrl: 'builtin-cursor.png' });
+    const tr = () => glyphHost.style._p.transform || '';
+    const tick = () => { for (const fn of [...intervals.values()]) fn(); };
+    const settled = () => new Promise((r) => setTimeout(r, 0));
+
+    engine.mount({ glyphHost, fxCanvas });
+    const move = docListeners.get('mousemove');
+    const down = docListeners.get('mousedown');
+    const up = docListeners.get('mouseup');
+    const baseIntervals = intervals.size; // 1s 守卫定时器
+
+    move({ clientX: 400, clientY: 300, screenX: 500, screenY: 400 });
+    ok(tr().includes('398.085'), '兜底测试前置：DOM mousemove 正常同步写字形');
+
+    // 按下滑块：client(520,360) / screen(1000,760) → 校准偏移 (480,400)
+    down({ clientX: 520, clientY: 360, screenX: 1000, screenY: 760 });
+    ok(intervals.size === baseIntervals + 1, 'mousedown 启动 16ms 屏幕坐标兜底轮询');
+
+    // DOM mousemove 被抑制：screen(1060,790) → client(580,390)
+    fakeNow += 40;
+    screenPoint = { x: 1060, y: 790 };
+    tick();
+    await settled();
+    ok(pointCalls >= 1 && tr().includes('578.085') && tr().includes('390px'),
+      `mousemove 冻结时按校准偏移精确跟随：${tr()}（screen 1060,790 - offset 480,400 = 580,390）`);
+    ok(glyphHost.children.length === 1 && bodyEl.classList.contains('cursor-hidden'),
+      '兜底仅更新既有字形层（单一光标层，无第二枚光标）');
+
+    // 坐标未变化 → 不写 glyph
+    const before = tr();
+    fakeNow += 16;
+    screenPoint = { x: 1060, y: 790 };
+    tick();
+    await settled();
+    ok(tr() === before, '轮询坐标无变化时不重复写 glyph');
+
+    // 继续拖动 → 新坐标精确跟随
+    fakeNow += 16;
+    screenPoint = { x: 1100, y: 800 };
+    tick();
+    await settled();
+    ok(tr().includes('618.085') && tr().includes('400px'),
+      `后续屏幕坐标继续精确跟随：${tr()}（screen 1100,800 - offset 480,400 = 620,400）`);
+
+    // DOM mousemove 恢复 → 100ms 宽限内兜底让路
+    move({ clientX: 618.08592, clientY: 400, screenX: 1098.08592, screenY: 800 });
+    const domTr = tr();
+    fakeNow += 16;
+    screenPoint = { x: 1200, y: 900 };
+    tick();
+    await settled();
+    ok(tr() === domTr, 'DOM mousemove 恢复后兜底让路（100ms 宽限，不抢占抖动）');
+
+    // 停止条件 1：mouseup
+    up();
+    ok(intervals.size === baseIntervals, 'mouseup 立即停止兜底轮询');
+
+    // 停止条件 2：blur
+    down({ clientX: 520, clientY: 360, screenX: 1000, screenY: 760 });
+    winListeners.get('blur')();
+    ok(intervals.size === baseIntervals, 'blur 立即停止兜底轮询');
+
+    // 停止条件 3：visibilitychange
+    down({ clientX: 520, clientY: 360, screenX: 1000, screenY: 760 });
+    docListeners.get('visibilitychange')();
+    ok(intervals.size === baseIntervals, 'visibilitychange 立即停止兜底轮询');
+
+    // 停止条件 4：isGated()（先正常启动兜底，再门控生效）
+    down({ clientX: 520, clientY: 360, screenX: 1000, screenY: 760 });
+    ok(intervals.size === baseIntervals + 1, '门控前兜底已启动');
+    bodyEl.classList.add('cursor-gate-off');
+    fakeNow += 40;
+    const gatedTr = tr();
+    screenPoint = { x: 1400, y: 1000 };
+    tick();
+    await settled();
+    ok(intervals.size === baseIntervals && tr() === gatedTr,
+      '门控生效时立即停轮询且不再写字形（守住单光标铁律）');
+
+    bodyEl.classList.remove('cursor-gate-off');
+    engine.unmount();
+    ok(intervals.size === 0, '卸载后清理全部定时器');
+  } catch (e) {
+    ok(false, '兜底行为测试抛异常：' + e.message);
+  } finally {
+    g.document = saved.document;
+    g.window = saved.window;
+    g.Image = saved.Image;
+    g.requestAnimationFrame = saved.raf;
+    g.cancelAnimationFrame = saved.caf;
+    g.ResizeObserver = saved.ro;
+    g.CustomEvent = saved.ce;
+    g.getComputedStyle = saved.gcs;
+    g.performance = saved.perf;
+    g.setInterval = saved.si;
+    g.clearInterval = saved.ci;
   }
 }
 

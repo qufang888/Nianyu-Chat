@@ -478,6 +478,8 @@ export interface NianyuAPI {
 
   windowControl: (action: 'minimize' | 'maximize' | 'unmaximize' | 'close') => void;
   windowDragTo: (x: number, y: number) => void;
+  /** v3.0.57：真实屏幕光标 DIP 坐标（原生滑块/滚动条拖动兜底，仅按下期间轮询） */
+  cursorScreenPoint: () => Promise<{ x: number; y: number }>;
   beginMaxDragRestore: (req: { screenX: number; screenY: number; ratioX: number; ratioY: number }) => Promise<{
     restored: boolean;
     normalBounds?: { x: number; y: number; width: number; height: number };

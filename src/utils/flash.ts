@@ -23,7 +23,7 @@ export const FLASH_MS = 5000;
 export const FLASH_CLASSES = ['setting-flash', 'model-flash', 'bubble-flash'] as const;
 
 interface ActiveFlash {
-  el: HTMLElement;
+  els: HTMLElement[];
   timer: number;
 }
 
@@ -42,7 +42,7 @@ function stopDetachObserver(): void {
 function startDetachObserver(): void {
   if (detachObserver || typeof MutationObserver === 'undefined') return;
   detachObserver = new MutationObserver(() => {
-    if (active && !document.contains(active.el)) clearFlash();
+    if (active && active.els.some((e) => !document.contains(e))) clearFlash();
   });
   detachObserver.observe(document.documentElement, { childList: true, subtree: true });
 }
@@ -61,10 +61,10 @@ function stripClasses(el: HTMLElement): void {
  */
 export function clearFlash(): void {
   if (!active) return;
-  const { el, timer } = active;
+  const { els, timer } = active;
   active = null;
   window.clearTimeout(timer);
-  stripClasses(el);
+  for (const el of els) stripClasses(el);
   stopDetachObserver();
 }
 
@@ -77,21 +77,28 @@ export function clearFlash(): void {
  * 重排（reflow）技巧：先 remove 再读一次 `offsetWidth`，强制浏览器提交一次样式重排，
  * 这样紧接着 add 同一个类时动画会被重新触发（否则 CSS 认为「类没变」，动画不会重播）。
  *
- * @param el  目标元素（必须已挂载到 DOM；分离节点无法播放动画）
+ * v3.0.57：支持传入同属一个功能块的多个元素（如 `.section-title` 标题 + 紧随的整块控件容器），
+ * 同步加闪动类，使「窗口整体缩放」等分区跳转时标题与全部相关控件一起闪，且不改变 DOM 布局。
+ *
+ * @param el  目标元素或同一功能块的元素数组（必须已挂载到 DOM；分离节点无法播放动画）
  * @param cls 闪动类名，默认 `setting-flash`；模型卡用 `model-flash`，聊天气泡用 `bubble-flash`
  */
-export function flashElement(el: HTMLElement, cls: string = 'setting-flash'): void {
+export function flashElement(el: HTMLElement | HTMLElement[], cls: string = 'setting-flash'): void {
+  const els = (Array.isArray(el) ? el : [el]).filter(Boolean);
+  if (els.length === 0) return;
   // ① 先把上一个目标（即使已经脱离 DOM）彻底清干净
   clearFlash();
   // ② 新目标自身也做一次完整清理，防止调用方复用元素时残留别的闪动类
-  stripClasses(el);
-  void el.offsetWidth;
-  el.classList.add(cls);
-  el.setAttribute('data-flash-active', '');
+  for (const item of els) {
+    stripClasses(item);
+    void item.offsetWidth;
+    item.classList.add(cls);
+    item.setAttribute('data-flash-active', '');
+  }
 
   const timer = window.setTimeout(() => {
-    if (active?.el === el) clearFlash();
+    if (active && active.els[0] === els[0]) clearFlash();
   }, FLASH_MS);
-  active = { el, timer };
+  active = { els, timer };
   startDetachObserver();
 }

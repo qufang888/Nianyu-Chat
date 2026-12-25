@@ -9260,6 +9260,11 @@ function registerIPC(): void {
     }
   );
 
+  // v3.0.57：原生滑块/滚动条拖动期间 Chromium 不向 DOM 派发 mousemove，
+  // 动态光标引擎仅在「按住且 DOM mousemove 停止」时轮询本通道，按校准偏移换算 client 坐标。
+  // 只读系统光标 DIP 坐标，不触碰任何单光标仲裁通道。
+  ipcMain.handle('cursor:screen-point', () => screen.getCursorScreenPoint());
+
   // ============================================================================
   // 【拖拽链路铁律 · v3.0.55 永久固化，禁止回退】
   // 1. 渲染层 CustomTitleBar.tsx 必须保持 mousemove → api.windowDragTo 1:1 直发，
@@ -9274,22 +9279,71 @@ function registerIPC(): void {
   // 「主线程繁忙时 IPC 队列积压」隐患，v3.0.54 负载波动下复现；v3.0.55 在**主进程**
   // 补 latest-wins 合帧，零额外帧延迟且彻底消除队列积压。
   // ============================================================================
+  // v3.0.57：稳态节流（首帧立即写位 = 零输入延迟；连续拖动稳定 ~60Hz；末尾补写保证最终坐标必达）。
+  // 高回报率鼠标下不再每轮事件循环都调用 SetWindowPos，消除「一卡一卡」；渲染层 1:1 直发不变。
+  const DRAG_STEADY_INTERVAL_MS = 16;
+  const DRAG_SESSION_IDLE_MS = 200;
+  let lastDragWriteAt = 0;
+  let lastDragWin: BrowserWindow | null = null;
+  let lastDragX = Number.NaN;
+  let lastDragY = Number.NaN;
+  let dragTrailTimer: NodeJS.Timeout | null = null;
+  /** 小窗一次拖动内的工作区缓存（拖动开始 / 窗口换屏才重算 getDisplayMatching） */
+  let miniDragDisplay: Electron.Display | null = null;
+
   let pendingDrag: { win: BrowserWindow; x: number; y: number } | null = null;
   let dragFlushScheduled = false;
   const flushDragTo = (): void => {
     dragFlushScheduled = false;
     const p = pendingDrag;
+    if (!p || p.win.isDestroyed()) {
+      pendingDrag = null;
+      return;
+    }
+    const now = Date.now();
+    const freshSession = p.win !== lastDragWin || now - lastDragWriteAt > DRAG_SESSION_IDLE_MS;
+    if (freshSession) {
+      miniDragDisplay = null;
+      if (dragTrailTimer) {
+        clearTimeout(dragTrailTimer);
+        dragTrailTimer = null;
+      }
+    }
+    const elapsed = now - lastDragWriteAt;
+    // 首帧立即写位；连续拖动时稳态节流到 ~60Hz，末尾补写确保最终坐标必达。
+    if (!freshSession && p.win === lastDragWin && elapsed < DRAG_STEADY_INTERVAL_MS) {
+      if (!dragTrailTimer) {
+        dragTrailTimer = setTimeout(() => {
+          dragTrailTimer = null;
+          if (pendingDrag) flushDragTo();
+        }, DRAG_STEADY_INTERVAL_MS - elapsed);
+      }
+      return;
+    }
+    // latest-wins：只消费当前最后到达的坐标
     pendingDrag = null;
-    if (!p || p.win.isDestroyed()) return;
+    const rx = Math.round(p.x);
+    const ry = Math.round(p.y);
+    // 重复坐标跳过（避免冗余 SetWindowPos）
+    if (p.win === lastDragWin && rx === lastDragX && ry === lastDragY) return;
+    lastDragWriteAt = now;
+    lastDragWin = p.win;
+    lastDragX = rx;
+    lastDragY = ry;
     // v3.0.36：小窗拖动期在**这里**统一做边缘吸附 + 每帧只写一次位置
     // （moved 处理器在拖动期内让路，见 MINI_DRAG_SNAP_IDLE_MS）
     if (p.win === miniWindow) {
       miniDragAt = Date.now();
       const b = p.win.getBounds();
-      const nx = Math.round(p.x);
-      const ny = Math.round(p.y);
-      const wa = screen.getDisplayMatching({ x: nx, y: ny, width: b.width, height: b.height }).workArea;
-      const snapped = computeMiniSnap({ x: nx, y: ny, width: b.width, height: b.height }, wa);
+      const probe = { x: rx, y: ry, width: b.width, height: b.height };
+      // v3.0.57：一次拖动内缓存工作区；仅拖动开始或窗口换屏时才调用 getDisplayMatching
+      if (!miniDragDisplay ||
+          probe.x < miniDragDisplay.bounds.x || probe.y < miniDragDisplay.bounds.y ||
+          probe.x > miniDragDisplay.bounds.x + miniDragDisplay.bounds.width ||
+          probe.y > miniDragDisplay.bounds.y + miniDragDisplay.bounds.height) {
+        miniDragDisplay = screen.getDisplayMatching(probe);
+      }
+      const snapped = computeMiniSnap(probe, miniDragDisplay.workArea);
       miniSnapping = true;
       try {
         safeSetPosition(p.win, snapped.x, snapped.y);
@@ -9298,7 +9352,7 @@ function registerIPC(): void {
       }
       return;
     }
-    safeSetPosition(p.win, Math.round(p.x), Math.round(p.y));
+    safeSetPosition(p.win, rx, ry);
   };
   // v3.0.15+ 数值护栏：类型 + 有限数双重校验在 Math.round 之前完成，
   // 非法载荷整帧跳过（窗口不动一帧远好过 NaN 触发 gin 异常 / 闪到左上角）。
@@ -9424,6 +9478,9 @@ function getAppLangFromSettings(): 'zh' | 'en' {
   }
 }
 
+// v3.0.57：致命错误自绘窗在途期间阻止 before-quit 早退，确保用户看到错误码后才退出
+let fatalErrorWindowOpen = false;
+
 process.on('uncaughtException', (error) => {
   const lang = getAppLangFromSettings();
   const msg = error?.message || String(error);
@@ -9434,18 +9491,37 @@ process.on('uncaughtException', (error) => {
   }
   const diag = diagnoseError(msg);
   console.error('[nianyu] uncaughtException:', msg);
+  // 已经在展示致命错误窗 → 忽略后续异常，避免重复弹窗与重复退出
+  if (fatalErrorWindowOpen) return;
+  fatalErrorWindowOpen = true;
+  quitting = true;
   const isZh = lang === 'zh';
   // v3.0.56：全项目唯一原生框已彻底移除 —— 用独立 frameless BrowserWindow 加载内嵌主题 HTML，
   // 不依赖主渲染进程存活、不调用任何 electron.dialog.show*。
-  showFatalErrorWindow({
-    title: isZh ? '念语 - 发生错误' : 'Nianyu - Error',
-    error: msg,
-    cause: diag.cause[lang],
-    solution: diag.solution[lang],
-    footer: isZh ? '应用将自动退出。请根据解决方法排查后重启。' : 'The app will exit. Please follow the solution and restart.',
-    theme: dm.getSettings()?.theme,
-  });
-  app.quit();
+  // v3.0.57：退出时机交给错误窗 closed 事件；before-quit 在 fatalErrorWindowOpen 期间阻止早退。
+  let theme: string | undefined;
+  try {
+    theme = dm.getSettings()?.theme;
+  } catch {
+    theme = undefined;
+  }
+  try {
+    showFatalErrorWindow({
+      title: isZh ? '念语 - 发生错误' : 'Nianyu - Error',
+      error: msg,
+      cause: diag.cause[lang],
+      solution: diag.solution[lang],
+      footer: isZh ? '应用将自动退出。请根据解决方法排查后重启。' : 'The app will exit. Please follow the solution and restart.',
+      theme,
+    }, () => {
+      fatalErrorWindowOpen = false;
+      app.quit();
+    });
+  } catch (e2) {
+    console.error('[nianyu] fatal error window failed:', e2);
+    fatalErrorWindowOpen = false;
+    app.exit(1);
+  }
 });
 
 process.on('unhandledRejection', (reason) => {
@@ -9730,7 +9806,12 @@ app.whenReady().then(() => {
   });
 });
 
-app.on('before-quit', () => {
+app.on('before-quit', (e) => {
+  // v3.0.57：致命错误自绘窗尚未加载/关闭时阻止早退，等 closed 回调再正常退出
+  if (fatalErrorWindowOpen) {
+    e.preventDefault();
+    return;
+  }
   quitting = true;
   autoChatDrivers.clear();
   // v2.3.94 需求 11：退出前把内存里尚未落盘的陪伴时长（≤30s 合并窗口内的增量）强制写盘，

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useRetract } from '../hooks/useRetract';
 
@@ -6,28 +6,60 @@ import { useRetract } from '../hooks/useRetract';
  * ThemeTooltip — v3.0.56 全局自绘悬浮提示宿主（TitleTooltipHost）。
  *
  * 取代 228 处 `title=` 系统原生 tooltip：源码中统一迁移到 `data-custom-title`，
- * 本组件用事件委托捕获 `mouseover` / `focusin` / `mousemove`，延迟显示主题内
- * portal 提示，跟随指针/锚点并做视口边界防溢出，ESC / 移出 / 滚动即隐藏。
- * 动态挂载的 DOM 由 MutationObserver 兜底：若出现 `title` 则即时迁为
- * `data-custom-title` 并移除原生属性，确保运行时 `[title]` 恒为 0。
+ * 本组件用事件委托捕获 `mouseover` / `focusin`，延迟显示主题内 portal 提示，
+ * 按**真实渲染尺寸**居中于锚点元素下方（不足则翻转到上方）并做视口边界钳制，
+ * ESC / 移出 / 滚动即隐藏。动态挂载的 DOM 由 MutationObserver 兜底迁移。
  * `.theme-tooltip` 已登记在 animControl.ts `ctxmenu` 分组，受三档总控。
+ *
+ * v3.0.57 修复：此前写死 tipW=260 / tipH=80 做居中，而 `.theme-tooltip` 是内容宽度
+ * 自适应的（「最小化」「关闭」实际仅 ~50px），导致气泡向左偏移约 100px。现在改为
+ * useLayoutEffect 读取真实 offsetWidth/offsetHeight 后同帧定位，首帧不闪跳。
  */
 const SHOW_DELAY_MS = 320;
+const TOOLTIP_GAP = 8;
+const TOOLTIP_EDGE = 8;
+
+export interface AnchorRect {
+  left: number;
+  top: number;
+  bottom: number;
+  width: number;
+  height: number;
+}
 
 interface TipState {
   text: string;
-  x: number;
-  y: number;
+  anchor: AnchorRect;
+}
+
+/**
+ * 按 tooltip 的真实渲染宽高计算锚点居中位置（纯函数，供行为闸门实测）。
+ * 下方空间不足则翻转到锚点上方；最后用真实宽高做视口边界钳制。
+ */
+export function computeTooltipPosition(
+  anchor: AnchorRect,
+  tipW: number,
+  tipH: number,
+  viewW: number,
+  viewH: number
+): { x: number; y: number } {
+  let x = anchor.left + anchor.width / 2 - tipW / 2;
+  let y = anchor.bottom + TOOLTIP_GAP;
+  if (y + tipH > viewH - TOOLTIP_EDGE) {
+    y = anchor.top - tipH - TOOLTIP_GAP;
+  }
+  x = Math.max(TOOLTIP_EDGE, Math.min(x, viewW - tipW - TOOLTIP_EDGE));
+  y = Math.max(TOOLTIP_EDGE, Math.min(y, viewH - tipH - TOOLTIP_EDGE));
+  return { x, y };
 }
 
 const TitleTooltipHost: React.FC = () => {
   const [tip, setTip] = useState<TipState | null>(null);
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const ui = useRetract(tip ? true : null);
   const timerRef = useRef<number | null>(null);
   const activeRef = useRef<HTMLElement | null>(null);
-  const pointerRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const tipRef = useRef<TipState | null>(null);
-  tipRef.current = tip;
+  const tipElRef = useRef<HTMLDivElement>(null);
 
   const clearTimer = () => {
     if (timerRef.current !== null) {
@@ -39,7 +71,15 @@ const TitleTooltipHost: React.FC = () => {
     clearTimer();
     activeRef.current = null;
     setTip(null);
+    setPos(null);
   };
+
+  // 真实渲染尺寸 -> 同帧定位（useLayoutEffect 在浏览器绘制前提交，首帧不闪跳）
+  useLayoutEffect(() => {
+    if (!tip || !tipElRef.current) return;
+    const el = tipElRef.current;
+    setPos(computeTooltipPosition(tip.anchor, el.offsetWidth, el.offsetHeight, window.innerWidth, window.innerHeight));
+  }, [tip]);
 
   useEffect(() => {
     // 把任何动态插入的 title 属性就地迁移，杜绝原生 tooltip
@@ -59,17 +99,11 @@ const TitleTooltipHost: React.FC = () => {
       activeRef.current = el;
       timerRef.current = window.setTimeout(() => {
         const r = el.getBoundingClientRect();
-        // 以锚点元素边界定位：居中显示在元素下方，避免跟随鼠标指针导致的位置大偏移
-        const tipW = 260, tipH = 80;
-        let x = r.left + r.width / 2 - tipW / 2;
-        let y = r.bottom + 8;
-        // 视口边界防溢出：若下方空间不足，改显示在元素上方
-        if (y + tipH > window.innerHeight - 8) {
-          y = r.top - tipH - 8;
-        }
-        x = Math.max(8, Math.min(x, window.innerWidth - tipW - 8));
-        y = Math.max(8, Math.min(y, window.innerHeight - tipH - 8));
-        setTip({ text, x, y });
+        setPos(null);
+        setTip({
+          text,
+          anchor: { left: r.left, top: r.top, bottom: r.bottom, width: r.width, height: r.height },
+        });
       }, SHOW_DELAY_MS);
     };
 
@@ -83,10 +117,6 @@ const TitleTooltipHost: React.FC = () => {
       }
       if (el === activeRef.current) return;
       schedule(el);
-    };
-    const onMove = (e: MouseEvent) => {
-      // 保持 tooltip 固定在锚点元素位置，不再随鼠标指针移动，避免位置大偏移
-      pointerRef.current = { x: e.clientX, y: e.clientY };
     };
     const onOut = (e: MouseEvent) => {
       const el = (e.target as HTMLElement | null)?.closest?.('[data-custom-title]');
@@ -129,7 +159,6 @@ const TitleTooltipHost: React.FC = () => {
     });
 
     document.addEventListener('mouseover', onOver, true);
-    document.addEventListener('mousemove', onMove, true);
     document.addEventListener('mouseout', onOut, true);
     document.addEventListener('focusin', onFocusIn, true);
     document.addEventListener('focusout', onFocusOut, true);
@@ -140,7 +169,6 @@ const TitleTooltipHost: React.FC = () => {
       clearTimer();
       obs.disconnect();
       document.removeEventListener('mouseover', onOver, true);
-      document.removeEventListener('mousemove', onMove, true);
       document.removeEventListener('mouseout', onOut, true);
       document.removeEventListener('focusin', onFocusIn, true);
       document.removeEventListener('focusout', onFocusOut, true);
@@ -151,14 +179,16 @@ const TitleTooltipHost: React.FC = () => {
   }, []);
 
   if (!ui.shown || !tip) return null;
-  // 边界防溢出：提示框预估 260×80，贴近右下时翻转
-  const x = Math.max(8, Math.min(tip.x, window.innerWidth - 268));
-  const y = Math.max(8, Math.min(tip.y, window.innerHeight - 88));
   return createPortal(
     <div
+      ref={tipElRef}
       className={`theme-tooltip${ui.leaving ? ' leaving' : ''}`}
       role="tooltip"
-      style={{ position: 'fixed', left: x, top: y }}
+      style={{
+        left: pos ? pos.x : 0,
+        top: pos ? pos.y : 0,
+        visibility: pos ? 'visible' : 'hidden',
+      }}
     >{tip.text}</div>,
     document.body
   );

@@ -2479,7 +2479,7 @@ export const MiniChat: React.FC = () => {
           <SelectMenu
             value={selfRoleId}
             onChange={(v) => changeSelfRole(v)}
-            data-custom-title={t('chat.selfRoleLabel')}
+            title={t('chat.selfRoleLabel')}
             style={{ fontSize: 12, marginTop: 6, width: '100%' }}
             options={[
               {
@@ -2501,7 +2501,7 @@ export const MiniChat: React.FC = () => {
             <SelectMenu
               value={chatWorldBookId}
               onChange={(v) => changeChatWorldBook(v)}
-              data-custom-title={t('worldbook.select')}
+              title={t('worldbook.select')}
               style={{ fontSize: 12, flex: 1, minWidth: 0 }}
               options={[
                 { value: '', label: `📖 ${t('worldbook.inherit')}` },

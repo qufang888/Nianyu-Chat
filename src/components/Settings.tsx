@@ -195,6 +195,49 @@ const ADVANCED_ANCHORS: Record<string, string> = {
  *      直接传布尔会被 React 把 `false` 整个属性删掉，导致展开态样式永远匹配 `data-open='false'` 的语义错乱。
  *   3. DOM 结构固定为 `.advanced-section > .advanced-toggle + .advanced-body > .advanced-body-inner > 内容`。
  */
+
+/**
+ * v3.0.57：把设置跳转锚点解析为「一整块功能设置」元素集合，供 flashElement(blocks) 同步闪动。
+ * 分类边界（.settings-category / .advanced-body / .advanced-section / [data-setting-section] / 页面根）
+ * 绝不可越过；分区标题锚点（如 sec-uizoom）返回标题 + 其后所有兄弟直到下一个分区标题/边界，
+ * 从而让「窗口整体缩放」标题与其下方全部缩放控件一起闪，而非只闪一行标题。
+ */
+const FLASH_BOUNDARY_SELECTOR =
+  '.settings-category, .advanced-body, .advanced-section, [data-setting-section], .settings-page, #settings-root';
+const FLASH_SECTION_HEAD_SELECTOR = '.section-title, [data-setting-section]';
+const FLASH_TITLE_HINT_SELECTOR =
+  '[data-setting-label], .section-title, .zoom-group, .setting-label, .field-title';
+
+export function findSettingFlashBlocks(el: HTMLElement): HTMLElement[] {
+  if (!el || typeof el.closest !== 'function') return [];
+  // ① 分区标题锚点：标题 + 其后所有兄弟，直到下一个分区标题或分类边界
+  if (el.matches(FLASH_SECTION_HEAD_SELECTOR)) {
+    const blocks: HTMLElement[] = [el];
+    let sib = el.nextElementSibling as HTMLElement | null;
+    while (sib) {
+      if (sib.matches(FLASH_SECTION_HEAD_SELECTOR) || sib.matches(FLASH_BOUNDARY_SELECTOR)) break;
+      blocks.push(sib);
+      sib = sib.nextElementSibling as HTMLElement | null;
+    }
+    return blocks;
+  }
+  // ② 显式块标记或 .field 容器（标题 + 说明 + 控件）
+  const explicit = el.closest('[data-setting-block], .field') as HTMLElement | null;
+  if (explicit && !explicit.matches(FLASH_BOUNDARY_SELECTOR)) return [explicit];
+  // ③ 单控件锚点：向上找包含标题/说明的最小完整块，遇边界停止
+  let cur: HTMLElement | null = el;
+  let best: HTMLElement | null = null;
+  while (cur && cur.parentElement && !cur.matches(FLASH_BOUNDARY_SELECTOR)) {
+    const parent: HTMLElement | null = cur.parentElement;
+    if (parent.matches(FLASH_BOUNDARY_SELECTOR)) break;
+    if (cur !== el && cur.querySelectorAll(FLASH_TITLE_HINT_SELECTOR).length > 1) break;
+    best = cur;
+    if (cur !== el && cur.querySelectorAll(FLASH_TITLE_HINT_SELECTOR).length >= 1) break;
+    cur = parent;
+  }
+  return [best || el];
+}
+
 function AdvancedSection({
   sectionId,
   open,
@@ -1256,10 +1299,9 @@ export const Settings: React.FC<{
       const reveal = () => {
         // v2.3.112 F6：跳转落点改为页面最上方（目标在可滚动内容末尾时浏览器会翻到最底部）
         el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        // 闪动目标优先取整块设置项容器（.field 包含标题+说明+控件），
-        // 使跳转落点整块高亮闪动而非只有标题；找不到容器时回退到 el 本身。
-        const flashTarget = el.closest('.field') as HTMLElement | null ?? el;
-        flashElement(flashTarget);
+        // v3.0.57：整块功能设置一起闪（分区标题锚点含标题 + 其后全部相关控件），
+        // 而非只闪标题行；解析遇到 .settings-category / .advanced-body 等边界即停。
+        flashElement(findSettingFlashBlocks(el));
       };
       if (collapsed && sectionId) {
         setAdvOpen(sectionId, true);
@@ -1313,9 +1355,8 @@ export const Settings: React.FC<{
       const el = document.getElementById('self-role-manage');
       if (!el) return;
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      // 同上：闪动整块设置项容器，找不到容器时回退到 el 本身
-      const flashTarget = el.closest('.field') as HTMLElement | null ?? el;
-      flashElement(flashTarget);
+      // 同上：闪动整块功能设置项（标题 + 说明 + 控件）
+      flashElement(findSettingFlashBlocks(el));
     }, 0);
     return () => window.clearTimeout(timer);
   }, [focusSelfRoleTick, modelsOnly]);
@@ -2679,7 +2720,7 @@ export const Settings: React.FC<{
                     <CustomSelect
                       value={selValue}
                       disabled={groupOff}
-                      data-custom-title={t('animCtl.groupSpeedTitle')}
+                      title={t('animCtl.groupSpeedTitle')}
                       aria-label={`${t(g.labelKey)} - ${t('animCtl.groupSpeedTitle')}`}
                       onChange={(value) => {
                         if (value === 'follow') setGroupSpeed(g.id, { reset: true });
@@ -4267,7 +4308,7 @@ export const Settings: React.FC<{
           <ComboBox
             style={{ width: 260 }}
             placeholder={t('settings.visionModelNone')}
-            data-custom-title={t('settings.visionModel')}
+            title={t('settings.visionModel')}
             value={visionQuery || (draft?.models || []).find((m) => m.id === draft?.visionModelId)?.name || ''}
             options={(draft?.models || []).filter((m) => m.enabled).map((m) => m.name)}
             onChange={(v) => {

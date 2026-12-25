@@ -197,7 +197,7 @@ export const ModelCompare: React.FC = () => {
             value={judgeModelId}
             onChange={setJudgeModelId}
             style={{ padding: '6px 8px', borderRadius: 8, minWidth: 130 }}
-            data-custom-title={t('compare.judgeModelTip')}
+            title={t('compare.judgeModelTip')}
             options={[
               { value: '', label: t('compare.judgeDefault') },
               ...models.map((m) => ({ value: m.id, label: m.name })),
