@@ -153,7 +153,7 @@ const TitleTooltipHost: React.FC = () => {
     <div
       className={`theme-tooltip${ui.leaving ? ' leaving' : ''}`}
       role="tooltip"
-      style={{ left: x, top: y }}
+      style={{ position: 'fixed', left: x, top: y }}
     >{tip.text}</div>,
     document.body
   );
