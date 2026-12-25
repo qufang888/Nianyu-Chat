@@ -207,6 +207,9 @@ export interface NianyuAPI {
   onNeedSpeaker: (cb: (data: { chatId: string; members: { id: string; name: string; avatar?: string }[] }) => void) => () => void;
 
   onSettingsChanged: (cb: (e: any, data: any) => void) => () => void;
+  // v3.0.54：主题过渡体验实验（临时内存态，不落盘）
+  setThemeExperimentDuration: (seconds: number | null) => Promise<{ ok: boolean }>;
+  onThemeExperimentDuration: (cb: (data: { seconds: number | null }) => void) => () => void;
   offSettingsChanged: (cb: (e: any, data: any) => void) => void;
 
   onSearchStatus: (cb: (e: any, data: any) => void) => () => void;
@@ -890,6 +893,13 @@ const api: NianyuAPI = {
     const listener = (e: any, data: any) => cb(e, data);
     ipcRenderer.on('settings:changed', listener);
     return () => ipcRenderer.removeListener('settings:changed', listener);
+  },
+  // v3.0.54：主题过渡体验实验（仅内存广播，不持久化）
+  setThemeExperimentDuration: (seconds) => ipcRenderer.invoke('theme:experiment-duration', seconds),
+  onThemeExperimentDuration: (cb) => {
+    const listener = (_e: any, data: { seconds: number | null }) => cb(data);
+    ipcRenderer.on('theme:experiment-duration', listener);
+    return () => ipcRenderer.removeListener('theme:experiment-duration', listener);
   },
   offSettingsChanged: () => {},
 

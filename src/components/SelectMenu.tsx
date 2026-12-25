@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 // v2.3.90：面板缩入（关闭）动画
 import { useRetract } from '../hooks/useRetract';
+// v3.0.54：父面板串行收回时，先让本二级面板进入线性缩入
+import { onNestedPopupClose } from '../utils/popupCloseChain';
 
 export interface SelectOption {
   value: string;
@@ -71,6 +73,9 @@ const SelectMenu: React.FC<SelectMenuProps> = ({
   }, [disabled, options, value, reposition]);
 
   const close = useCallback(() => { setOpen(false); setTip(null); }, []);
+
+  // 父面板（如「其他操作」.more-dropdown）关闭时先播本面板缩入，收完后再收父面板
+  useEffect(() => onNestedPopupClose(close), [close]);
 
   const choose = useCallback((opt: SelectOption) => {
     if (opt.disabled) return;

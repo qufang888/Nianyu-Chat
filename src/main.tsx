@@ -18,6 +18,8 @@ import FontImportToastHost from './components/FontImportToastHost';
 import { fontBus } from './utils/fontBus';
 import { registerGlobalErrorHandlers, showErrorDialog } from './utils/globalErrorHandler';
 import { api } from './ipc';
+// v3.0.54：主题过渡四档体验实验（内存态，主窗/小窗共用本入口同步）
+import { setThemeTransitionExperiment } from './utils/themeTransitionExperiment';
 import { installGlobalSoundListeners } from './utils/sound';
 // v2.3.104：玻璃/液态玻璃主题文字对比度看门狗（可读性功能，非动画，独立开关）。
 import { initAutoContrast, setAutoContrastEnabled } from './utils/autoContrast';
@@ -39,6 +41,8 @@ api.getSettings().then((s) => setAutoContrastEnabled(s?.autoContrast !== false))
 api.onSettingsChanged(() => {
   api.getSettings().then((s) => setAutoContrastEnabled(s?.autoContrast !== false));
 });
+// 主题过渡体验实验：主进程转发到所有窗口，仅覆盖 :root 的 --theme-transition-override，不落盘
+api.onThemeExperimentDuration?.(({ seconds }) => setThemeTransitionExperiment(seconds));
 
 // 监听主进程推送的错误
 api.onAppError?.((data) => {

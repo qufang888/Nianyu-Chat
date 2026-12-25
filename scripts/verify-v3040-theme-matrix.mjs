@@ -11,7 +11,8 @@
  *      精确排除该 1 个 token + 该主题 .sidebar 的背景，其余全部逐字符串全等不放松；
  *   A3. 专门断言：vibrant 侧栏真渲染为粉色（非 #2e2e2e）、图标对比度达 AA、
  *      glass-on 下 72% 粉色系、其余 13 主题侧栏逐一与 HEAD 基线全等；
- *   A2. 文字色保护逐字 diff（19 条 :root 文字/图形色 transition、--transition、
+ *   A2. 文字色保护逐字 diff（19 条 :root 文字/图形色 transition 仅包一层
+ *      --theme-transition-override 兜底、无 override 时逐字等价 HEAD；--transition、
  *      三个 blur 0.4s、index.css 6 处元素级文字色过渡，全部逐字保持 HEAD 原样）；
  *   B0. 文字色基准保持 HEAD 基线等价（t50 / t90 / 逐帧跨元素极差 / 零瞬跳）；
  *   B. 14×14 = 196 组切换逐帧采样：
@@ -559,10 +560,14 @@ try {
   const hTrans = transDecl(headVars), cTrans = transDecl(curVars);
   const protectedLines = PROTECTED_TOKENS.map((t) =>
     hTrans.split('\n').find((l) => l.includes(`${t} var(--transition)`)) || `MISSING:${t}`);
-  ok('文字色 19 条 :root transition 逐字不动',
-    protectedLines.every((l) => !l.startsWith('MISSING:') && cTrans.includes(l)));
-  ok('--transition 定义与三个 blur 0.4s 条目逐字不动',
-    hTrans.split('\n').slice(0, 2).every((l) => cTrans.includes(l)) &&
+  // v3.0.54 正式默认逐字等价 HEAD：仅给 :root token 包一层 --theme-transition-override 兜底，
+  // 未提供 override 时仍解析为 var(--transition)（0.3s ease），四档实验仅内存态改写该变量。
+  ok('文字色 19 条 :root transition 仅包一层 override 兜底，正式默认逐字不动',
+    protectedLines.every((l) => !l.startsWith('MISSING:') &&
+      cTrans.includes(l.replace(/var\(--transition\)/g, 'var(--theme-transition-override, var(--transition))'))));
+  ok('--transition 定义与三个 blur 0.4s 条目逐字不动（无新默认 --theme-transition）',
+    cTrans.startsWith(hTrans.split('\n')[0]) &&
+    !curVars.includes('--theme-transition:') &&
     ['--blur calc(0.4s * var(--anim-speed, 1)) ease',
      '--window-bg-blur calc(0.4s * var(--anim-speed, 1)) ease',
      '--titlebar-blur calc(0.4s * var(--anim-speed, 1)) ease'].every((s) => cTrans.includes(s)));
@@ -571,8 +576,8 @@ try {
     protectedIdx.filter((l) => !curIndex.split('\n').includes(l)).join(' | '));
   // v3.0.53 追加 --color-nav-active-bg 一条主窗选中态背景插值（消除 frost 切换瞬跳）
   ok('protected 19 项 + 3 blur 保持原有 36 条 transition 且仅追加 29 条',
-    (cTrans.match(/var\(--transition\)/g) || []).length === (hTrans.match(/var\(--transition\)/g) || []).length + 29,
-    `head=${(hTrans.match(/var\(--transition\)/g) || []).length} cur=${(cTrans.match(/var\(--transition\)/g) || []).length}`);
+    (cTrans.match(/var\(--theme-transition-override, var\(--transition\)\)/g) || []).length === (hTrans.match(/var\(--transition\)/g) || []).length + 29,
+    `head=${(hTrans.match(/var\(--transition\)/g) || []).length} cur=${(cTrans.match(/var\(--theme-transition-override, var\(--transition\)\)/g) || []).length}`);
   // 27 个新增 @property 注册存在性（3 纯色 + 20 停靠点 + 4 毛玻璃 aura 停靠点，拦截漏注册/瞬跳回归）
   const NEW_PROPS = ['--titlebar-border','--titlebar-btn-hover','--titlebar-close-hover-bg',
     ...['s1','s2','s3','s4','angle','p2','p3'].map((k) => '--app-bg-' + k),

@@ -466,7 +466,11 @@ export const ChatList: React.FC<{
               <span className="inactive-folder-count">{inactiveChats.length}</span>
             </div>
             <div className={`inactive-folder-body${folderOpen ? ' open' : ''}`}>
-              {inactiveChats.map((it) => renderChatItem(it, true))}
+              {/* v3.0.54：与 .advanced-body-inner 同构的单层包裹，保证 grid-template-rows:0fr
+                  能将多个 .list-item 一并收敛到 0（否则隐式行按内容撑开，收起态永远可见） */}
+              <div className="inactive-folder-body-inner">
+                {inactiveChats.map((it) => renderChatItem(it, true))}
+              </div>
             </div>
           </>
         )}

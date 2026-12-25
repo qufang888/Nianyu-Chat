@@ -4825,12 +4825,7 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   font-size: 10px;
   line-height: 1;
   display: inline-block;
-  /* 展开/收起时旋转（受三档动画开关 + 高级设置「主题/过渡」分组控制：
-     .inactive-folder-head 已登记进 animControl.ts 的 theme 组） */
-  transition: transform var(--transition);
 }
-.inactive-folder-head.open .inactive-folder-caret { transform: rotate(0deg); }
-.inactive-folder-head:not(.open) .inactive-folder-caret { transform: rotate(-90deg); }
 .inactive-folder-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inactive-folder-count {
   flex-shrink: 0;
@@ -4863,10 +4858,12 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
 /* v2.3.102 需求 3：高级设置折叠区（始终挂载，收起仅视觉隐藏）。
    用 grid-template-rows 0fr→1fr 做线性高度动画（禁 ease）；收起时内层 overflow:hidden + min-height:0。
    必须始终挂载：设置搜索靠 DOM 扫描建索引，一旦 unmount 高级项就会从索引消失（历史顽疾「搜到点不到」）。 */
+/* v3.0.54：var(--anim-speed) 必须带 fallback=1，否则 :root 尚未由 applyAnimControl
+   写入该变量时 calc() 在 computed-value time 失效、整条 transition 退化为 all 0s ease（无动画）。 */
 .advanced-body {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows calc(0.28s * var(--anim-speed)) linear;
+  transition: grid-template-rows calc(0.28s * var(--anim-speed, 1)) linear;
 }
 .advanced-section[data-open='true'] .advanced-body {
   grid-template-rows: 1fr;
@@ -4885,27 +4882,39 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   color: var(--color-text);
 }
 .advanced-caret {
-  transition: transform calc(0.28s * var(--anim-speed)) linear;
+  transition: transform calc(0.28s * var(--anim-speed, 1)) linear;
 }
 .advanced-section[data-open='true'] .advanced-caret {
   transform: rotate(90deg);
 }
 
-/* 不常用聊天文件夹展开/收缩线性动画（始终挂载，仅视觉隐藏，供设置搜索索引扫描） */
+/* 不常用聊天文件夹展开/收缩线性动画（始终挂载，仅视觉隐藏，供设置搜索索引扫描）
+   v3.0.54：ChatList DOM 中 .open 挂在 .inactive-folder-body 自身（与 .inactive-folder-head 是兄弟节点），
+   旧选择器 .inactive-folder-head.open .inactive-folder-body 永不匹配 → 展开态永远 0fr「收都收不回来」。 */
 .inactive-folder-body {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows calc(0.28s * var(--anim-speed)) linear;
+  transition: grid-template-rows calc(0.28s * var(--anim-speed, 1)) linear;
 }
-.inactive-folder-head.open .inactive-folder-body {
+.inactive-folder-body.open {
   grid-template-rows: 1fr;
 }
+/* 与 .advanced-body-inner 同构：0fr→1fr 必须有一个 overflow:hidden + min-height:0 的
+   单网格子项，否则多个 .list-item 会生成隐式 auto 行把收起态撑开（收都收不回来）。 */
+.inactive-folder-body-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+/* 箭头旋转统一到本处一条线性过渡，保留原有最终朝向（展开 90deg / 收起 -90deg） */
 .inactive-folder-caret {
   display: inline-block;
-  transition: transform calc(0.28s * var(--anim-speed)) linear;
+  transition: transform calc(0.28s * var(--anim-speed, 1)) linear;
 }
 .inactive-folder-head.open .inactive-folder-caret {
   transform: rotate(90deg);
+}
+.inactive-folder-head:not(.open) .inactive-folder-caret {
+  transform: rotate(-90deg);
 }
 
 /* v2.3.102 需求 4：跳转 / 模型卡高亮闪动统一为「1s × 5 次 = 5s」。

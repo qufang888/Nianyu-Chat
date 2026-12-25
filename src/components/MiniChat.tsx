@@ -23,6 +23,8 @@ import { renderMarkdown } from '../utils/markdown';
 import { filterSpeechText } from '../utils/speechScope';
 // v2.3.112 F6：消息查找跳转补上统一闪动（与设置/聊天列表/记忆同一入口）
 import { flashElement } from '../utils/flash';
+// v3.0.54：抽屉内嵌的 ChatModelPicker 等二级面板先线性缩入，收完后再收抽屉
+import { closeNestedPopupsSequentially } from '../utils/popupCloseChain';
 // v2.3.90：菜单/抽屉缩入（关闭）动画通用 Hook
 import { useRetract } from '../hooks/useRetract';
 import { useMenuRelocate } from '../hooks/useMenuRelocate';
@@ -173,6 +175,11 @@ export const MiniChat: React.FC = () => {
   const [drawerOpen, setDrawerOpen] = useState(false);
   // v2.3.90：抽屉关闭时先播缩入（向左滑出 + 遮罩淡出）再卸载
   const drawer = useRetract(drawerOpen ? true : null);
+  // v3.0.54：关闭抽屉前先让内部的 ChatModelPicker 等 portal 子面板收完
+  const closeDrawer = () => closeNestedPopupsSequentially(
+    () => setDrawerOpen(false),
+    document.querySelector('.mini-drawer')
+  );
   const [momentsOpen, setMomentsOpen] = useState(false);
   // 消息查找（🔍）与关系值（💞）开关
   const [searchOpen, setSearchOpen] = useState(false);
@@ -3038,12 +3045,12 @@ export const MiniChat: React.FC = () => {
       {drawer.shown && (
         <div
           className={`mini-drawer-mask${drawer.leaving ? ' leaving' : ''}`}
-          onClick={() => setDrawerOpen(false)}
+          onClick={closeDrawer}
         >
           <div className={`mini-drawer${drawer.leaving ? ' leaving' : ''}`} onClick={(e) => e.stopPropagation()}>
             <div className="mini-drawer-head">
               <span>{t('mini.menu')}</span>
-              <span className="mini-drawer-close" onClick={() => setDrawerOpen(false)}>×</span>
+              <span className="mini-drawer-close" onClick={closeDrawer}>×</span>
             </div>
             {!isTutor && (
               <div className="mini-drawer-item" onClick={() => { setDrawerOpen(false); setMomentsOpen(true); }}>
