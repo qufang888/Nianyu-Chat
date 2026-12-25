@@ -752,9 +752,14 @@ export const CharacterApp: React.FC = () => {
     };
   }, [menuOpen, closeMenu]);
 
-  // ===== 视线全屏跟随（主进程轮询全局光标，约 30Hz 推送；窗口整体穿透，窗内 mousemove 收不到屏外光标）=====
+  // ===== 视线全屏跟随（主进程轮询全局光标，60Hz 推送；窗口整体穿透，窗内 mousemove 收不到屏外光标）=====
   // v3.0.11：除数乘 scale —— 光标坐标与 getBoundingClientRect() 同处窗口局部空间，
   // 角色随 --dc-scale 放大后，只有除数同步放大才能让「光标扫过角色全宽」的转角幅度保持恒定。
+  // v3.0.58：采样 30Hz→60Hz 之外，这里再加 rAF 帧界合并——同帧到达的多个样本只提交最后一个
+  // （突发/IPI 抖动时避免一帧多次 setEye 的重复渲染与帧预算浪费），每个显示帧至多一次提交，
+  // 眼神逐帧更新、60fps 顺滑。提交目标先写 ref，rAF 回调统一读取最新值 setState。
+  const eyeTargetRef = useRef({ x: 0, y: 0 });
+  const eyeRafRef = useRef(0);
   useEffect(() => {
     const off = api.onDcCursor(({ x, y }) => {
       const el = charRef.current;
@@ -762,13 +767,23 @@ export const CharacterApp: React.FC = () => {
       const r = el.getBoundingClientRect();
       const cx = r.left + r.width / 2;
       const cy = r.top + r.height / 2;
-      setEye({
+      eyeTargetRef.current = {
         x: Math.max(-1, Math.min(1, (x - cx) / (DC_EYE_DIVISOR * scale))),
         y: Math.max(-1, Math.min(1, (y - cy) / (DC_EYE_DIVISOR * scale))),
+      };
+      if (eyeRafRef.current) return; // 本帧已有待提交，仅刷新目标值
+      eyeRafRef.current = requestAnimationFrame(() => {
+        eyeRafRef.current = 0;
+        setEye(eyeTargetRef.current);
       });
     });
     return off;
   }, [scale]);
+  // v3.0.58：卸载时取消未提交的视线 rAF（防御性清理；React 18 卸载后 setState 本就 no-op）。
+  useEffect(() => () => {
+    if (eyeRafRef.current) cancelAnimationFrame(eyeRafRef.current);
+    eyeRafRef.current = 0;
+  }, []);
 
   // 菜单打开时保持可交互；关闭后若光标不在命中区则恢复穿透
   useEffect(() => {

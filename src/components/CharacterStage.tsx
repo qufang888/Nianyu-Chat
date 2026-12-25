@@ -127,7 +127,7 @@ export const CharacterStage: React.FC<{ character: DesktopCharacter; onClose: ()
   }, [stopMouth]);
 
   // ===== v3.0.8：舞台窗视线跟随（主窗可交互，直接收 window.mousemove，零 IPC 改动）=====
-  // 角色窗走主进程 30Hz dc:cursor；舞台在主窗里，mousemove 现成可用。
+  // 角色窗走主进程 60Hz dc:cursor（v3.0.58 起 30Hz→60Hz）；舞台在主窗里，mousemove 现成可用。
   // 注意：这里只写 state，ThreeModelView 内部全部走 ref，不会重建 WebGL 场景。
   useEffect(() => {
     const onMove = (e: MouseEvent) => {

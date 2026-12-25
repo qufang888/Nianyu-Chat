@@ -1756,35 +1756,17 @@ input[type='range']::-moz-range-thumb {
   flex-direction: column;
   animation: popupLinearIn calc(0.16s * var(--anim-speed, 1)) linear;
 }
-/* v3.0.31 主题渐变同步（F2/F3）：向导/设置内**所有随主题变色的文字、背景、边框**
-   统一走同一条 var(--transition)（0.3s × --anim-speed）单层过渡。
-   不要再让 :root 的已注册颜色变量另行插值（见 theme/variables.css:70 注释），
-   否则会出现「变量 0.4s + 元素 0.3s」双缓动长尾。
-   作用域显式列出而非 `*`：避免覆盖 .btn-primary 自身的 opacity 过渡等局部规则。
-   新补 .modal-head / .modal-close / .ob-modal-foot —— 这三块此前完全没有过渡，
-   是「一部分文字瞬间变色」的来源之一。 */
-.ob-modal,
-.ob-modal .modal-body,
-.ob-modal .modal-head,
-.ob-modal .modal-close,
-.ob-modal-foot,
-.ob-modal .modal-body .section-title,
-.ob-modal .modal-body .section-title *,
-.ob-modal .modal-body .theme-card,
-.ob-modal .modal-body .theme-card *,
-.ob-modal .modal-body .field,
-.ob-modal .modal-body .field *,
-.ob-modal .modal-body input,
-.ob-modal .modal-body textarea,
-.ob-modal .modal-body label,
-.ob-modal .modal-body label *,
-.ob-modal .modal-body .hint-icon {
-  transition: background var(--transition), border-color var(--transition);
-}
-/* 按钮保留原有 opacity 过渡（disabled 态），同时补齐主题色过渡 */
+/* v3.0.58 双缓动清理（同 v3.0.53 对 .sidebar .nav-item.active / .settings-cat-btn 的处理）。
+   本块原为 v3.0.31 所加：当时 :root 注册变量未全量插值，需元素级 0.3s 过渡兜底，
+   否则「一部分文字瞬间变色」。v3.0.53~55 重构后，:root 已对全部注册主题色 token 统一
+   走 --theme-transition（柔和 0.5s linear，见 theme/variables.css），是唯一主题色动画层；
+   元素级再叠 background/border-color 过渡会形成「变量 0.5s + 元素 0.3s」双缓动追赶长尾——
+   初始设置向导切主题因此显得 0.7~1s 慢，与设置页（纯 token 插值 0.5s）速度不一致。
+   现删除元素级主题色过渡（向导内所有变色属性均为已注册 token，由 :root 单层插值），
+   仅保留按钮 disabled 态的 opacity 过渡。 */
 .ob-modal .modal-body button,
 .ob-modal-foot button {
-  transition: background var(--transition), border-color var(--transition), opacity var(--transition);
+  transition: opacity var(--transition);
 }
 .modal-head {
   padding: 16px 20px;

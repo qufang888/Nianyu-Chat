@@ -27,6 +27,14 @@ export interface AnchorRect {
   height: number;
 }
 
+/** v3.0.58：障碍矩形（其它可交互元素的视口坐标），供气泡避让、防止挡住要操作的区域。 */
+export interface ObstacleRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 interface TipState {
   text: string;
   anchor: AnchorRect;
@@ -34,15 +42,52 @@ interface TipState {
 
 /**
  * 按 tooltip 的真实渲染宽高计算锚点居中位置（纯函数，供行为闸门实测）。
- * 下方空间不足则翻转到锚点上方；最后用真实宽高做视口边界钳制。
+ *
+ * v3.0.58 障碍避让：传入 obstacles（其它可交互元素矩形）时，按「正下方（默认）→ 正上方 →
+ * 右侧 → 左侧」依次尝试，选中第一个**完整落在视口内且不遮挡任何障碍**的位置——修复侧边栏导航
+ * 图标气泡盖住下一个图标、列表头按钮气泡盖住搜索框等「挡住要操作区域」问题。所有候选都被占/越界
+ * 时回退到原钳制逻辑，保证气泡始终可见。不传 obstacles（或为空）时行为与 v3.0.57 完全一致。
+ *
+ * v3.0.58.1 侧向滑动：左/右侧候选除居中外，追加「底边对齐」「顶边对齐」两个纵向滑动档
+ * （实测场景：通讯录图标右侧居中位被列表搜索框占据 → 下滑一档落入空白区，不再回退盖住下一个图标）。
  */
 export function computeTooltipPosition(
   anchor: AnchorRect,
   tipW: number,
   tipH: number,
   viewW: number,
-  viewH: number
+  viewH: number,
+  obstacles?: readonly ObstacleRect[]
 ): { x: number; y: number } {
+  if (obstacles && obstacles.length > 0) {
+    const cx = anchor.left + anchor.width / 2;
+    const cy = anchor.top + anchor.height / 2;
+    const rightX = anchor.left + anchor.width + TOOLTIP_GAP;
+    const leftX = anchor.left - tipW - TOOLTIP_GAP;
+    const candidates = [
+      { x: cx - tipW / 2, y: anchor.bottom + TOOLTIP_GAP },
+      { x: cx - tipW / 2, y: anchor.top - tipH - TOOLTIP_GAP },
+      { x: rightX, y: cy - tipH / 2 },
+      { x: rightX, y: anchor.bottom + TOOLTIP_GAP },
+      { x: rightX, y: anchor.top - tipH - TOOLTIP_GAP },
+      { x: leftX, y: cy - tipH / 2 },
+      { x: leftX, y: anchor.bottom + TOOLTIP_GAP },
+      { x: leftX, y: anchor.top - tipH - TOOLTIP_GAP },
+    ];
+    for (let i = 0; i < candidates.length; i++) {
+      const tx = candidates[i].x;
+      const ty = candidates[i].y;
+      if (tx < TOOLTIP_EDGE || ty < TOOLTIP_EDGE ||
+          tx + tipW > viewW - TOOLTIP_EDGE || ty + tipH > viewH - TOOLTIP_EDGE) continue;
+      let covered = false;
+      for (let j = 0; j < obstacles.length; j++) {
+        const o = obstacles[j];
+        if (Math.min(tx + tipW, o.right) - Math.max(tx, o.left) > 2 &&
+            Math.min(ty + tipH, o.bottom) - Math.max(ty, o.top) > 2) { covered = true; break; }
+      }
+      if (!covered) return { x: tx, y: ty };
+    }
+  }
   let x = anchor.left + anchor.width / 2 - tipW / 2;
   let y = anchor.bottom + TOOLTIP_GAP;
   if (y + tipH > viewH - TOOLTIP_EDGE) {
@@ -77,10 +122,30 @@ const TitleTooltipHost: React.FC = () => {
   // 真实渲染尺寸 -> 同帧定位（useLayoutEffect 在浏览器绘制前提交，首帧不闪跳）
   // 依赖必须包含 ui.shown：useRetract 的 shown 在下一帧才置 true，div 此时才挂载；
   // 若只依赖 tip，首轮 ref 为空直接 return，挂载后不再重算，pos 永远为 null（气泡隐藏在 0,0）。
+  // v3.0.58：同时收集其它可交互元素矩形作为障碍，让气泡避让、不挡住要操作的区域。
   useLayoutEffect(() => {
     if (!ui.shown || !tip || !tipElRef.current) return;
     const el = tipElRef.current;
-    setPos(computeTooltipPosition(tip.anchor, el.offsetWidth, el.offsetHeight, window.innerWidth, window.innerHeight));
+    let obstacles: ObstacleRect[] | undefined;
+    try {
+      const anchorEl = activeRef.current;
+      const rects: ObstacleRect[] = [];
+      const nodes = document.querySelectorAll<HTMLElement>(
+        'button, a, input, textarea, select, [role="button"], [role="option"], [data-custom-title]'
+      );
+      nodes.forEach((n) => {
+        if (n === anchorEl) return;
+        if (anchorEl && (anchorEl.contains(n) || n.contains(anchorEl))) return;
+        const r = n.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          rects.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+        }
+      });
+      obstacles = rects;
+    } catch {
+      obstacles = undefined;
+    }
+    setPos(computeTooltipPosition(tip.anchor, el.offsetWidth, el.offsetHeight, window.innerWidth, window.innerHeight, obstacles));
   }, [tip, ui.shown]);
 
   useEffect(() => {

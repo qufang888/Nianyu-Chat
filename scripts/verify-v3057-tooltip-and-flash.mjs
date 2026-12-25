@@ -46,6 +46,7 @@ const fnJs = fnTs
   .replace(/tipH: number,/, 'tipH,')
   .replace(/viewW: number,/, 'viewW,')
   .replace(/viewH: number/, 'viewH')
+  .replace(/obstacles\?: readonly ObstacleRect\[\]/, 'obstacles')
   .replace(/\): \{ x: number; y: number \} \{/, ') {');
 const computeTooltipPosition = new Function(
   `${consts.replace(/const SHOW_DELAY_MS = \d+;/, '')}\n${fnJs}\nreturn computeTooltipPosition;`
@@ -72,6 +73,41 @@ ok('下方不足时翻转到锚点上方（y = top - tipH - 8）', flipped.y ===
 // 上方也不足时钳在视口上边界
 const clamped = computeTooltipPosition({ left: 20, top: 2, bottom: 30, width: 34, height: 28 }, 180, 60, 1200, 800);
 ok('上下均不足时钳在视口内（y >= 8）', clamped.y >= 8 && clamped.x >= 8, JSON.stringify(clamped));
+
+// ── v3.0.58 障碍避让 ──
+// 向后兼容：5 参调用（不传 obstacles）行为与 v3.0.57 完全一致
+const midAnchor = { left: 584, top: 377, bottom: 409, width: 32, height: 32 }; // 中心 x=600
+const fiveArg = computeTooltipPosition(midAnchor, 46, 32, 1200, 800);
+ok('5 参调用（无障碍）与 v3.0.57 一致：正下方居中 x=577,y=417', fiveArg.x === 577 && fiveArg.y === 417, JSON.stringify(fiveArg));
+const emptyObs = computeTooltipPosition(midAnchor, 46, 32, 1200, 800, []);
+ok('空障碍数组不触发避让：仍正下方', emptyObs.x === 577 && emptyObs.y === 417, JSON.stringify(emptyObs));
+// 正下方有可交互元素（下一个导航图标/搜索框场景）→ 应翻转到上方避让
+const obsBelow = { left: 584, top: 417, right: 616, bottom: 449 };
+const avoided = computeTooltipPosition(midAnchor, 46, 32, 1200, 800, [obsBelow]);
+ok('正下方有可操作元素时翻转到上方避让（y=337 而非 417）', avoided.x === 577 && avoided.y === 337, JSON.stringify(avoided));
+// 左缘窄图标：正下方居中气泡会越左界（x=1<8）→ 应移到右侧而非盖住下一个图标
+const edgeIcon = { left: 8, top: 77, bottom: 109, width: 32, height: 32 };
+const edgeObs = { left: 8, top: 117, right: 40, bottom: 149 };
+const toRight = computeTooltipPosition(edgeIcon, 46, 32, 1200, 800, [edgeObs]);
+ok('左缘图标气泡不盖下一个图标且移到右侧（x=48）', toRight.x === 48 && toRight.y === 77, JSON.stringify(toRight));
+// v3.0.58.1 通讯录实测场景：右侧居中被列表搜索框占据 → 下滑一档（底边对齐）落入空白，不回退盖住下一图标
+const addrBook = { left: 10, top: 120, bottom: 164, width: 44, height: 44 };
+const slideObs = [
+  { left: 100, top: 109, right: 331, bottom: 138 }, // 列表搜索框（挡右中候选 {62,126,120,158}）
+  { left: 10, top: 182, right: 54, bottom: 226 },   // 朋友圈图标（挡回退钳制位）
+  { left: 10, top: 58, right: 54, bottom: 102 },    // 聊天图标
+];
+const slid = computeTooltipPosition(addrBook, 58, 32, 1200, 800, slideObs);
+ok('右侧居中被搜索框挡时下滑一档（底边对齐 x=62,y=172）不盖下一图标',
+  slid.x === 62 && slid.y === 172, JSON.stringify(slid));
+// 四个方向全被占 → 回退原钳制逻辑（气泡仍可见，不消失）
+const surrounded = computeTooltipPosition(midAnchor, 46, 32, 1200, 800, [
+  { left: 560, top: 410, right: 640, bottom: 455 }, // 下（遮 {577,417,623,449}）
+  { left: 560, top: 330, right: 640, bottom: 375 }, // 上（遮 {577,337,623,369}）
+  { left: 618, top: 370, right: 690, bottom: 415 }, // 右（遮 {624,377,670,409}）
+  { left: 524, top: 370, right: 590, bottom: 415 }, // 左（遮 {530,377,576,409}）
+]);
+ok('四向全被占时回退钳制逻辑（气泡仍可见 y>=8）', surrounded.y >= 8 && surrounded.x >= 8, JSON.stringify(surrounded));
 
 ok('ThemeTooltip 不再写死 tipW/tipH 估算', !/const tipW\s*=\s*260/.test(tooltipSrc));
 ok('ThemeTooltip 使用 useLayoutEffect 同帧测真实 offsetWidth/offsetHeight',

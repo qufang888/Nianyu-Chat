@@ -62,8 +62,12 @@ const SUBSTEP = 1 / 120;
 const TICK_MS = 16;
 /** 与悬浮球避让的间距 */
 const BALL_GAP = 16;
-/** 眼神跟随采样周期（毫秒，≈30Hz）：主进程轮询全局光标并推给角色窗，实现全屏跟随。 */
-const CURSOR_TICK_MS = 33;
+/** 眼神跟随采样周期（毫秒，≈60Hz）：主进程轮询全局光标并推给角色窗，实现全屏跟随。
+ *  v3.0.58：33ms(30Hz)→16ms(60Hz)，与拖拽 TICK_MS 同节奏。此前 60Hz 屏幕上眼神每 2 帧
+ *  才更新一次（一卡一卡的）；60Hz 采样后每个显示帧都有新目标，配合渲染层 rAF 帧界合并
+ *  （CharacterApp.tsx）实现逐帧顺滑跟随。screen.getCursorScreenPoint() 为廉价同步调用，
+ *  拖拽弹簧已按同一 16ms 节奏使用，无新增性能顾虑。 */
+const CURSOR_TICK_MS = 16;
 /** 多窗口级联偏移：第 n 个启用角色相对右下角默认位额外偏移 n*CASCADE_OFFSET，避免完全重叠。 */
 const CASCADE_OFFSET = 28;
 /** 拖拽看门狗（Bug 3）：dc:drag-start 起算，超过此时长仍 dragging 则强制结束，

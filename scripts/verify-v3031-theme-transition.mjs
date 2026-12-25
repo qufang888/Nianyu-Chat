@@ -33,10 +33,18 @@ ok(':root 保留三个 blur 令牌的 0.4s 过渡', (rootBlock.match(/--blur|win
 ok('--transition 仍为 0.3s × --anim-speed', /--transition:\s*calc\(0\.3s\s*\*\s*var\(--anim-speed/.test(vars));
 
 const css = read('src/styles/index.css');
-const obBlock = css.slice(css.indexOf('.ob-modal,'), css.indexOf('.modal-head {'));
-ok('向导 modal-body 不再叠加元素级 color（A0 根层单点过渡）', !/(^|[\s,])color var\(--transition\)/.test(obBlock));
-ok('.modal-head/.modal-close/.ob-modal-foot 纳入统一过渡', ['modal-head', 'modal-close', 'ob-modal-foot'].every((s) => obBlock.includes(s)));
-ok('按钮保留 opacity 的 var(--transition) 过渡', /opacity var\(--transition\)/.test(obBlock));
+// v3.0.58 双缓动清理（同 v3.0.53 对 sidebar/settings 的处理）：.ob-modal 元素级
+// background/border-color 过渡已删除，主题色一律走 :root --theme-transition 单层插值，
+// 仅保留按钮 opacity。旧 v3.0.31 口径（要求 modal-head/modal-close/ob-modal-foot 纳入
+// 元素级统一过渡）正是引导页切主题 0.7~1s 双缓动长尾的根源，此处同步为新口径。
+// 仍可证伪：任何 .ob-modal 规则重新添加元素级颜色过渡、或按钮 opacity 丢失，都会转红。
+const obRules = css.match(/\.ob-modal[^{}]*\{[^{}]*\}/g) || [];
+const obTransitions = obRules.map((r) => (r.match(/transition:\s*([^;}]+)/) || [])[1] || '').join(';');
+ok('向导 modal-body 不再叠加元素级 color（A0 根层单点过渡）', !/(^|[,;\s])color var\(--transition\)/.test(obTransitions));
+ok('v3.0.58：.ob-modal 无元素级 background/border-color 过渡（主题色交 :root 单层）',
+  obRules.length > 0 && !/(background|border-color)\s+var\(--transition\)/.test(obTransitions),
+  `rules=${obRules.length} transitions=${obTransitions}`);
+ok('按钮保留 opacity 的 var(--transition) 过渡', /opacity var\(--transition\)/.test(obTransitions));
 const color015 = css.split('\n').filter((line) => {
   if (!line.includes('transition:')) return false;
   return line.split('transition:')[1].split(';')[0].split(',').some((decl) =>
