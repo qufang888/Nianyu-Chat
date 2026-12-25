@@ -1257,7 +1257,10 @@ export const Settings: React.FC<{
         // v2.3.112 F6：跳转落点改为页面最上方（目标在可滚动内容末尾时浏览器会翻到最底部）
         el.scrollIntoView({ behavior: 'smooth', block: 'start' });
         // v2.3.102 需求 4：统一走 flashElement（1s×5，5000ms 后自动移除类，含去抖）。
-        flashElement(el);
+        // 闪动目标改为 el 最近的整块设置项容器（[data-setting-label] 宿主元素，包含标题+说明+控件），
+        // 使跳转落点整块高亮闪动而非只有标题；找不到容器时回退到 el 本身。
+        const flashTarget = (el.closest('[data-setting-label]') as HTMLElement | null) ?? el;
+        flashElement(flashTarget);
       };
       if (collapsed && sectionId) {
         setAdvOpen(sectionId, true);
@@ -1311,7 +1314,9 @@ export const Settings: React.FC<{
       const el = document.getElementById('self-role-manage');
       if (!el) return;
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      flashElement(el);
+      // 同上：闪动整块设置项容器，找不到容器时回退到 el 本身
+      const flashTarget = (el.closest('[data-setting-label]') as HTMLElement | null) ?? el;
+      flashElement(flashTarget);
     }, 0);
     return () => window.clearTimeout(timer);
   }, [focusSelfRoleTick, modelsOnly]);
