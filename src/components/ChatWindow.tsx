@@ -4380,9 +4380,19 @@ export const ChatWindow: React.FC<{
 
     setRefreshNonce((n) => n + 1);
 
-    load();
+    // 先提示「界面已刷新」，避免 load() 内部同步调用抛异常时阻断 toast 与后续 focus
 
     showToast(t('chat.refreshUIDone'));
+
+    try {
+
+      load();
+
+    } catch {
+
+      // load() 为异步启动函数，正常不会同步抛出；此处兜底防止阻断
+
+    }
 
     // 用 requestAnimationFrame + 额外一帧延迟，确保重建后的 textarea 已挂载再聚焦
 
