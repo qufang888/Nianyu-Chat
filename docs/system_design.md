@@ -1,293 +1,443 @@
-# 念语 Nianyu v2.3.94 增量批次 —— 系统设计与任务分解
+# 念语 (Nianyu-Chat) 专项维护 v3.0.60 — 系统架构设计与任务分解
 
-> 架构：高见远 / 署名：**前方** ｜ 基线：v2.3.93 `tsc --noEmit` 零错误 ｜ 目标版本：**2.3.94**
-> 原则：① 尽量不打扰用户（细节由我定夺，本文只报结论）；② 已做过的东西不重复做（复用 `forkChatFromNode` / `animControl` / `ComboBox` / `awaitingReply`）；③ 双窗同改；④ i18n 10 处全补。
-
----
-
-## 1. `src/types.ts` 统一增改清单（并行开发契约・唯一命名真源）
-
-> **写权限**：types.ts 由 **WP1 独占**。WP1 落地后如需新字段，一律提给 WP1 owner 一次性追加，禁止其他 WP 自行编辑。
-
-### 1.1 需求 1（从此处开启新对话 + 记忆隔离）
-
-| 类型 | 字段 | 类型 | 默认值 | 用途 |
-|---|---|---|---|---|
-| `AppSettings` | `chatMemoryIsolation` | `Record<string, boolean>` | `{}` | 每聊天记忆隔离覆盖，key=`"single:roleId"` / `"group:groupId"`；有效值 = `v ?? role.memoryIsolation ?? true` |
-| `AppSettings` | `forkedFrom` | `Record<string, { srcKey: string; anchorMsgId: number }>` | `{}` | 记录新会话源自哪个会话/哪条消息（UI 溯源 + 迁移用） |
-
-> 迁移/语义：`db.ts:1269 forkChatFromNode` 泛化为 `forkConversationFromAnchor(chatType, chatId, anchorMsgId, opts?)`；原剧情节点路径作为 `opts.kind='node'` 保留，**不复制记忆过滤规则**。IPC 新增 `chats:forkFromMessage(chatType, chatId, msgId)`。
-
-### 1.2 需求 2（操作栏弹出时机）—— 无新字段
-
-* 新增动画分组 `actionbar`（见 §4.1），`.msg-action-bar` 自 `panel` 组移入。
-* 真值源：`actionBarVisible = streamed && !typing && (pseudoEnabled ? pseudoState.revealing === false : true)`。
-
-### 1.3 需求 3（选取文字复制）—— 无新字段（`TextSelectCopyModal` 组件，见 §4）
-
-### 1.4 需求 4（主动消息等待阈值）
-
-| 类型 | 字段 | 类型 | 默认值 | 用途 |
-|---|---|---|---|---|
-| `AppSettings` | `idleAwaitReplyMax` | `number` | `1` | 达到用户回复前最多允许的未回复主动消息条数；`1..20` 有效，**`0`=无限条（不启用等待）** |
-| `AppSettings` | `idleCooldownUntilReply` | `boolean` | *保留* | 【只读兼容】迁移：`true→idleAwaitReplyMax=1`，`false→0`；新逻辑只读写数值字段 |
-
-> 运行时：`electron/awaitingReply.ts` 的 `proactiveAwaitingReply: Set<string>` → `Map<string, number>`（计数）；广播 `proactive:awaiting(true)` 的时机改为「已达上限」。
-
-### 1.5 需求 5（所有模型调用遵守模型配置）
-
-| 类型 | 字段 | 类型 | 默认值 | 用途 |
-|---|---|---|---|---|
-| `AuxTaskId`（新 union） | — | `'memory'｜'title'｜'translation'｜'moments'｜'imagePrompt'｜'videoPrompt'｜'proactive'｜'affinity'｜'summary'｜'roleComplete'｜'probe'` | — | 辅助任务标识 |
-| `AppSettings` | `auxModels` | `Partial<Record<AuxTaskId, string>>` | `{}` | 任务 → modelId；缺省回填落到「该聊天的 effectiveModel」，仍无则 `defaultModel` |
-
-### 1.6 需求 6（记忆可见性）——新增 1 项
-
-| 类型 | 字段 | 类型 | 默认值 | 用途 |
-|---|---|---|---|---|
-| `AppSettings` | `autoMemRounds` | `number` | `10` | 触发一次自动提炼所需累计用户轮数（1~50 可调，替代硬编码 `AUTO_MEM_ROUNDS`） |
-
-> 双闸门默认值**不变**（不擅自打开），只做可见性改造（方案见 §5-D3）。
-
-### 1.7 需求 7/8/9（TTS/ASR/生图/生视频多配置 + 音色绑定 + 语速音调）
-
-| 类型 | 字段 | 类型 | 默认值 | 用途 |
-|---|---|---|---|---|
-| `TtsApiProfile`（新） | `id,name,baseUrl,apiKey,model,customHeaders?` | `string` | — | 一份 TTS API 配置 |
-| `AsrApiProfile`（新） | `id,name,baseUrl,apiKey,model,asrFormat?,asrLanguage?` | — | — | 一份 ASR API 配置 |
-| `ImageGenProfile`（新） | `id,name,enabled,baseUrl,apiKey,model,size` | — | — | 一份生图配置（含 `enabled`，多份可各自启停） |
-| `VideoGenProfile`（新） | `id,name,enabled,baseUrl,apiKey,model,duration,size` | — | — | 一份生视频配置 |
-| `TtsVoiceItem`（新） | `{ id: string; name?: string; previewUrl?: string; tags?: string[] }` | — | — | 音色列表端点返回结构 |
-| `AppSettings` | `ttsProfiles / ttsActiveProfileId` | `TtsApiProfile[] / string` | `[] / ''` | TTS 多配置 |
-| `AppSettings` | `asrProfiles / asrActiveProfileId` | 同上 | `[] / ''` | ASR 多配置 |
-| `AppSettings` | `imageGenProfiles / imageGenActiveId` | `ImageGenProfile[] / string` | `[] / ''` | 生图多配置 |
-| `AppSettings` | `videoGenProfiles / videoGenActiveId` | `VideoGenProfile[] / string` | `[] / ''` | 生视频多配置 |
-| `RoleTtsConfig` | `profileId?` | `string` | — | 角色绑定哪个 TTS 档案（空=当前激活档案） |
-| `RoleTtsConfig` | `voiceId? / voiceName?` | `string` | — | 音色 ID（手填或列表选）/ 展示名 |
-| `VoiceSettings.ttsVoices` | — | `Record<roleId, RoleTtsConfig>` | `{}` | **统一结构化**；旧「纯音色名字符串」读取时自动包装为 `{ voiceId: <旧值> }` |
-
-> 迁移：`voice.ttsBaseUrl/ttsApiKey/ttsModel` → `ttsProfiles[0]{id:'legacy-tts'}` 并设为 active；`imageGen`/`videoGen` 同理（`'legacy-image'` / `'legacy-video'`）。旧字段保留只读，避免回滚丢配置。
-
-### 1.8 需求 10（翻译朗读 / 防重叠）
-
-| 类型 | 字段 | 类型 | 默认值 | 用途 |
-|---|---|---|---|---|
-| `TtsTargetKey`（新 alias） | — | `string` | — | `'chat:<chatKey>:<msgId>'｜'tr:src'｜'tr:dst'`，用于去重/串行/忙碌判定 |
-| `SpeakRequest`（新） | `{ roleId?: string; text: string; regenerate?: boolean }` | — | — | 统一朗读入参 |
-| `TtsPlayState`（新） | `'idle'｜'loading'｜'playing'｜'error'` | — | — | 按钮禁用态真源（生成中不可重复点） |
-
-### 1.9 需求 11（统计重构）
-
-| 类型 | 字段 | 类型 | 默认值 | 用途 |
-|---|---|---|---|---|
-| `AppSettings` | `favoriteRoleId` | `string｜null` | `null` | 「你最喜欢的人物」；`null`=未设置（显示加号） |
-| `AppSettings` | `roleSignature` | `Record<roleId, string>` | `{}` | 人物个性签名（未写留空） |
-| `AppSettings` | `roleDisplayGender` | `Record<roleId, 'male'｜'female'｜''>` | `{}` | 用户自选性别（未选留空） |
-| `AppSettings` | `companionMs` | `Record<roleId, number>` | `{}` | 累计陪伴毫秒（**仅单聊前台可见时长**，5s 心跳上报） |
-| `AppSettings` | `statsView` | `{ sortKey?: 'affinity'｜'companion'; rankDays?: 0 }` | `{ sortKey:'affinity' }` | 排行口径偏好（本地持久化） |
-| `RoleStat` | `affinity? / companionMs?` | `number` | 补齐 | 追加可选字段（不破坏既有调用）；由 `getRoleStats()` 一并返回 |
-| `TokenSlice`（新，放 `utils/tokenPie.ts`） | `{ roleId,name,tokens,ratio,colorVar,merged? }` | — | — | 饼图区块数据 |
-
-### 1.10 需求 12/13/14（搜索铁律 / 聊天搜索 / 不常用文件夹）
-
-| 类型 | 字段 | 类型 | 默认值 | 用途 |
-|---|---|---|---|---|
-| `SuggestItem`（新） | `{ id, title, sub?, kind?, score?, payload? }` | — | — | 所有搜索框候选项的统一结构 |
-| `AppSettings` | `infrequentChats` | `string[]` | `[]` | 已被移入「不常用聊天文件夹」的 chatKey |
-| `AppSettings` | `infrequentCfg` | `{ enabled?: boolean; idleDays?: number; lastSweepTs?: number }` | `{ enabled:true, idleDays:30 }` | `idleDays=0` 或 `enabled:false` = 永不自动移入 |
-| `ChatListItem` | `isInfrequent? / lastActiveAt?` | `boolean / number` | — | UI 分组与 sweep 判定（`getChatList(includeInfrequent)`） |
-
-### 1.11 需求 15（收尾）—— 无新字段；版本号 bump 至 **2.3.94**
+> 架构：Bob / 软件架构师 | 基线：v3.0.59 | 目标版本：3.0.60 | 语言：中文  
+> 技术栈：Electron + React + TypeScript + Vite（未引入 MUI/Tailwind）  
+> 项目名：nianyu_chat  
+> 阶段：仅做架构设计，**不修改任何源代码**
 
 ---
 
-## 2. 文件归属地图（ownership map）
+## Part A: 系统设计
 
-| 文件 | 归属 | 多人触碰 | 规避方式 |
-|---|---|---|---|
-| `src/types.ts` | **WP1 独占** | 全部 | 字段清单一次性落地；后续新增走 WP1 owner 追加 |
-| `src/ipc.ts` + `electron/preload.ts` | **WP1 独占** | WP2/3/4/5 | 新增 7 个通道一次到位（见 §4.2），其他 WP 只调用不改签名 |
-| `src/utils/animControl.ts` | **WP1 独占**（+3 组） | WP2/5 依赖 | 新动画 ID 先在 WP1 登记，消费方只读 `isGroupEnabled` |
-| `src/components/ChatWindow.tsx` | WP2 主窗 + WP4（翻译） | WP2×WP4 冲突风险 | **WP1 先把 `translateModal` 原样抽成 `TranslateModal.tsx`**（零行为变更），ChatWindow 只留一行；此后 WP2 改气泡区、WP4 改 `TranslateModal.tsx`，互不重叠 |
-| `src/components/MiniChat.tsx` | WP2（+WP5 小窗自查） | 中 | 双写强制清单：每条需求都必须在小窗复刻；由 WP6 逐条验收 |
-| `electron/main.ts` | WP2 / WP3 / WP4 | 高（7300 行） | 只允许「新增函数 + handler 注册区追加」，**禁止重排既有行**；必须改既有行时串行 |
-| `electron/db.ts` | WP2(fork 泛化) / WP5(sweep+infrequent) | 高 | 同上：各自新增独立函数；`getChatList` 的签名扩展由 WP5 与 WP2 先约定（见 §1.10），WP2 不改该函数 |
-| `electron/ai.ts` | WP3(modelRouter) / WP4(TTS/生图档案) | 中 | WP3 新建 `electron/modelRouter.ts` 承载统一入口；WP4 只在 TTS/生图区域改动，默认**串行于 WP3** |
-| `src/components/Settings.tsx` | WP3 小块 / WP4 大搬移 | **高** | WP3 只碰 `cat-proactive` / `cat-social` 区块；WP4 独占 `cat-generation`+语音区块与二级页迁移。**为降低风险：WP4 串行于 WP3** |
-| `src/components/StatsView.tsx` | WP5 独占 | 低 | 新增子组件文件，主体只做替换 |
-| `src/components/ChatList.tsx` | WP5 独占 | 低 | 右键菜单项追加到既有 `ctx-menu` 结构 |
-| `src/theme/variables.css` | WP5（新增 `--chart-1..8`×14 主题） | 低 | WP6 复检对比度 |
-| `src/styles/index.css` | WP1/2/5 追加 | 中 | 每 WP 在文件末尾按 `#region WPn` 注释块追加，天然顺序合入 |
-| `src/i18n/translations.ts` + `locales/*.json` | WP1 提供脚本，各 WP 自跑 | 高（10 处） | `scripts/i18n-add-key.py`（照抄 `i18n-awaiting-reply.py` 锚点插入法，幂等、保序） |
-| `GuideView.tsx` / `使用说明.md` / `版本更新记录.md` / `硬编码清单.md` / `README.md` | **WP6 独占** | — | 各 WP 把「用户可见变更点」发给 WP6，由 WP6 统一落地保证一致 |
+### 1. 实现方案
 
----
+#### 1.1 核心技术挑战分析
 
-## 3. 工作包（有序）
+| 挑战 | 说明 | 应对策略 |
+|------|------|----------|
+| Electron 多窗口主题状态同步 | 主窗、小窗、悬浮球、桌宠、通知窗共 5 个独立 BrowserWindow，CSS 变量不跨文档共享 | 建立 IPC 频道 `theme:changed`，主进程作为状态广播中心，各窗口监听并刷新 `data-theme` |
+| 启动白屏闪变与首次独立窗口主题闪变 | 渲染进程异步加载 settings 后才应用主题，首帧可能为白屏或错误主题 | HTML 内联关键主题 CSS 兜底；主进程创建窗口时预传主题；渲染层同步读取 settings 缓存 |
+| 琉璃幻境 (aura) 主题启动/切换卡顿 | aura 使用 `linear-gradient` 作为 `--color_bg`/`--app_bg`，配合 `backdrop-filter: blur` 和大量 `color-mix` 令牌，GPU 合成开销大 | 减少不必要的重绘区域；将 `transition` 改为仅对受影响属性；使用 `will-change` 控制合成层；验证是 CSS 动画还是 Canvas/Pixi 渲染瓶颈（见 §5） |
+| 动态光标在拖拽期间坐标偏移 / 消失 | 拖拽时主窗光标引擎与拖拽项脱步；悬浮球覆盖时原生光标闪烁 | 复用 `nativeCursorGuard` + `onBallDragging` 门控；拖拽期间统一用自定义光标字形层跟随，不隐藏光标 |
+| 聊天文件夹双向拖拽 | 文件夹与正常聊天列表之间拖入拖出，指定位置插入，数据一致性与持久化 | 复用现有 `drag-over` / `drop` 机制；引入 `DragDropManager` 统一处理拖拽状态、插入指示线、持久化时机 |
+| 多窗口置顶层级 | Windows 上 Electron `setAlwaysOnTop(level)` 不参与 z_order 计算，仅靠 `moveTop()` | 复用 `windowLevels.ts` + `reassertFloatingBallOnTop()` 轮询兜底；层级契约：悬浮球 > 桌宠 > 小窗 > 主界面 |
+| 开屏动画背景颜色渐变卡顿/色阶跳变 | 背景色渐变使用离散颜色阶梯或 setTimeout 驱动，导致色阶不平滑 | 使用 CSS `@property` 注册 `<color>` 类型令牌，配合 `transition` 连续插值；移除所有 `setTimeout`/`requestAnimationFrame` 手动补间；使用 `requestAnimationFrame` 仅用于必要的绘制 |
+| 小窗聊天气泡字体变形/位移 (P1-7) | 主题切换时小窗内聊天气泡和字体轻微变形/位移（如雾紫银河 ↔ 冰川素白两两切换） | 锁定气泡 font-size/line-height CSS 变量；主题切换时仅变更色相/亮度，不变更布局属性；使用 `will-change` 防止不必要的布局重排；全量检查 15 套主题色两两组合切换 |
 
-### WP1 · 契约层与共用基座（P0）
-*需求*：12（基座）、2/3/10/11 的公共件 ｜ *依赖*：无 ｜ **必须先做**
-*文件*：`src/types.ts`、`src/ipc.ts`、`electron/preload.ts`、NEW `src/utils/fuzzySearch.ts`、`src/components/SearchSuggest.tsx`、`src/components/HighlightFlash.tsx`、`src/utils/ttsBus.ts`、`src/components/MessageContextMenu.tsx`、`src/components/TextSelectCopyModal.tsx`、`src/components/TranslateModal.tsx`（纯搬迁）、`src/utils/tokenPie.ts`、`src/utils/companion.ts`、`src/utils/animControl.ts`、`src/styles/index.css(#region WP1)`
-*要点*：① 全量落地 §1 字段与默认值；② `ANIM_GROUPS` +3 组：`actionbar` / `statsviz` / `searchhl`（`.msg-action-bar` 自 `panel` 移入 `actionbar`）；③ 新增 7 个 IPC（§4.2）；④ 所有共用件做成 **props 驱动、无业务逻辑**的空壳/纯函数；⑤ `translateModal` 搬迁必须是零行为变更；⑥ `SearchSuggest` 内建 5 条上限 + 滚动条 + 关联度排序 + 命中高亮 + 点击回调。
-*验收*：`tsc --noEmit` 零错误 + `npm run build` 通过；现有翻译/气泡菜单行为与基线一致；动画自定义档可见 3 个新分组且能分别关闭。
+#### 1.2 框架与库选型
 
-### WP2 · 气泡三件套：分叉新对话 / 操作栏时机 / 选取复制（P0）
-*需求*：1、2、3（+小窗同步）｜ *依赖*：WP1
-*文件*：`electron/db.ts`、`electron/main.ts`、`src/components/ChatWindow.tsx`、`src/components/MiniChat.tsx`、`src/utils/pseudoStream.ts`、i18n×10
-*要点*：① `forkChatFromNode` → `forkConversationFromAnchor(chatType, chatId, anchorMsgId, opts)`，剧情节点路径作 `opts.kind='node'`，记忆截取口径不变；新会话写 `chatMemoryIsolation[newKey]=true`；② **修复** `ChatWindow.tsx:7582` 的 `showTts && !typing && !streamed` → `showTts && actionBarVisible`；③ `usePseudoReveal` 上移到 `actionBarVisible` effect 之上，并把 `pseudoState.revealing === false` 纳入依赖；④ 线性弹出：`transform-origin:left; scaleX(0→1); linear 180ms`，受 `actionbar` 组门控；⑤ 双窗菜单项统一走 `buildBubbleMenu()`。
-*验收*：单聊/群聊中间消息分叉后历史与记忆条数正确；真流式、伪流式、打断、正文中止四种情形按钮只线性弹一次且时机正确；小窗同；所有动画关时不残留、不瞬现。
+| 用途 | 选型 | 理由 |
+|------|------|------|
+| UI 框架 | React 18.3.1 | 既有栈，无需引入新框架 |
+| 构建工具 | Vite 5.4.8 | 既有栈，支持多入口 HTML（主窗/小窗/悬浮球/通知/桌宠） |
+| 样式 | 原生 CSS + CSS 变量 (`variables.css` / `index.css`) | 既有设计，未引入 MUI/Tailwind，保持一致 |
+| 动画 | CSS `@keyframes` + `transition` + CSS `@property` | 保留现有动画系统，通过 `@property` 实现颜色平滑插值 |
+| 多窗口通信 | Electron `ipcMain` / `ipcRenderer` + `contextBridge` | 既有 IPC 模式，无新增依赖 |
+| 状态持久化 | `settings.json` (主进程 `db.ts`) | 既有机制，主题/设置已存储于此 |
+| 拖拽 | HTML5 Drag & Drop API | 既有机制，无新增库 |
+| 2D 渲染（琉璃幻境特效）| Pixi.js 6.5.10 | 既有依赖，aura 主题液体流动已使用 |
 
-### WP3 · 模型调用合规 + 主动消息阈值 + 记忆可见性（P0）
-*需求*：4、5、6 ｜ *依赖*：WP1
-*文件*：NEW `electron/modelRouter.ts`、`electron/ai.ts`、`electron/main.ts`、`electron/proactive.ts`、`electron/awaitingReply.ts`、`src/components/Settings.tsx`（仅 proactive / social 区块）
-*要点*：① `resolveEffectiveModel(settings,{roleId,chatKey,task})` + `callText(model,body)` 统一注入 temperature/topP/topK/maxTokens/penalties/customHeaders/customParams/JSON mode；② 记忆总结、标题、翻译、朋友圈、好感度、画像补全、主动消息、生图 Prompt 全部改走该入口；③ `proactiveAwaitingReply` → `Map<string, number>`，`idleAwaitReplyMax` 语义 1..20 / `0`=无限；④ 记忆：设置区显示三态原因（全局关 / 本聊关 / 未到 N 轮），`autoMemRounds` 可调，提炼结果 Toast + 错误日志；入口补齐到聊天工具栏 / 人物卡右键 / 设置社交区三处。
-*验收*：给某模型设 `qps=1` 后跑记忆总结确实被限速（证明走配置）；阈值 1 / 3 / 无限三种配置行为符合需求；任一聊天能一眼看出「为何没提炼记忆」。
+**不引入新依赖**：所有修复均在现有依赖范围内完成，避免增加构建体积和安全风险。
 
-### WP4 · 多 API 配置 + 音色绑定 + 翻译朗读（P1）
-*需求*：7、8、9、10 ｜ *依赖*：WP1、**WP3（串行，Settings/ai.ts 冲突）**
-*文件*：`src/components/Settings.tsx`（模型设置二级页）、`src/components/TranslateModal.tsx`、`src/utils/ttsBus.ts`、`electron/ai.ts`、`electron/main.ts`、i18n×10
-*要点*：① 四类 Profile CRUD + 「激活」选择（设置界面统一在「模型设置」区，与文本模型并列）；② 旧 `voice.tts*`/`imageGen`/`videoGen` 迁移为 legacy 默认档案；③ 角色音色：先选 TTS 档案 → 对 `voiceList:true` 的提供商拉取音色列表 → 选择或手填 `voiceId`；`speed`/`pitch` 落 `RoleTtsConfig`；④ 翻译朗读：译文/原文各一个朗读图标 + 各一个「重新生成音频」按钮，target 分别为 `tr:dst` / `tr:src`，走 `ttsBus` 全局单音频；`loading` 时按钮禁用，`regenerate=true` 绕缓存。
-*验收*：新增第二份 TTS/生图档案可在两级切换生效；旧用户升级后配置不丢；连续狂点朗读不出重叠音频、不出重复请求；搜索设有问题的关键词能跳到新位置且不出现死链。
+#### 1.3 架构模式
 
-### WP5 · 统计重构 + 聊天搜索 + 不常用文件夹 + 收藏人物（P1）
-*需求*：11、13、14（+12 的实例落地）｜ *依赖*：WP1
-*文件*：`src/components/StatsView.tsx`、NEW `StatPie.tsx` / `StatRankBoard.tsx` / `FavoriteRoleCard.tsx` / `ChatSearchBox.tsx`、`src/components/ChatList.tsx`、NEW `electron/chatSweep.ts`、`electron/db.ts`、`src/theme/variables.css`、i18n×10
-*要点*：① 三大板块布局，「最喜欢的人物」置中偏上、占最大空间；② 饼图：圆心理时针拉开 + 各区块浮现 + 悬停区块放大并显 Token/占比，`<10%` 并入「其他」，颜色走 `--chart-1..8`（14 主题各一套），受 `statsviz` 组；③ 排行：双键排序规则 + 主界面只显前五，点击进入详情；④ 聊天搜索：`ChatSearchBox` 用 `SearchSuggest`，数据源含隐藏文件夹内聊天，命中后自动展开文件夹 + `flashHighlight` 闪动（受 `searchhl` 组）；⑤ sweep：`idleDays` 可配，置顶不自动移入、可手动移入，移入时清 `pinnedChats` 且移出不恢复。
-*验收*：Token 相同时 A→Z 稳定排序；好感度/陪伴时间双键 tie-break 正确；14 主题下饼图配色均可辨且对比度 ≥ AA；搜索「不常用文件夹」内聊天能命中并跳转。
-
-### WP6 · 收尾与发布（P0）
-*需求*：15 ｜ *依赖*：WP2–WP5
-*文件*：`src/components/GuideView.tsx`、`使用说明.md`、`版本更新记录.md`、`硬编码清单.md`、`README.md`、`src/theme/variables.css`、`src/i18n/*`、NEW `scripts/contrast-check.py`
-*要点*：① i18n 10 处差集校验脚本输出为 0；② 小窗机制逐条 checklist 复验（气泡菜单/翻译朗读/搜索/分叉）；③ 新增动画全覆盖 `ANIM_GROUPS` 且可在高级设置独立开关；④ 14 主题对比度脚本跑出 AA 报告并修复；⑤ README 删除虚构功能描述；⑥ 版本号 → **2.3.94**，作者一律「前方」，四份文档口径一致，最后提交 GitHub。
-*验收*：`grep` 全文无残留旧版本号；AA 报告无红色项；`npm run build` 通过。
-
-**并行计划**：WP1 先行；**WP2 ∥ WP3 ∥ WP5** 并行（文件近乎零重叠）；**WP4 串行于 WP3**；WP6 最后收口。
-**残余冲突**仅剩 `electron/main.ts` / `electron/db.ts` 两文件 → 按 §2 的「只追加不重排」铁律执行。
+- **主进程 + 渲染进程分离**：Electron 主进程负责窗口管理、IPC、设置持久化、文件系统；渲染进程负责 UI 渲染。
+- **发布-订阅 (Pub/Sub)**：`onSettingsChanged`、`onThemeChanged` 等广播机制实现多窗口状态同步。
+- **单一数据源 (Single Source of Truth)**：主进程 `settings.json` 为主题/设置的权威存储，渲染层通过 IPC 读取并订阅变更。
+- **组合优于继承 (Composition over Inheritance)**：React Hooks (`useTheme`, `useI18n`, `DynamicCursor`) 组合功能，避免深层组件树。
+- **门控模式 (Gate Pattern)**：动画三档 (`all-on/all-off/custom`) + 分组开关，通过 `animControl.ts` 统一门控所有动画。
 
 ---
 
-## 4. 跨文件约定（Shared Knowledge）
+### 2. 文件列表
 
-### 4.1 全部 IPC 响应/事件约定
-统一返回 `{ ok: boolean; data?: T; error?: string }`（新增通道），错误一律进 `ErrorLogEntry(category:'model'|'functional')`。
+所有路径相对于项目根目录 `/h/NY/Nianyu-Chat/`。
 
-### 4.2 新增 IPC（WP1 一次到位）
+#### 2.1 需新增文件
+
+| 相对路径 | 用途 |
+|----------|------|
+| `src/components/TooltipManager.tsx` | Tooltip 请求队列与统一定位组件 |
+| `src/components/TooltipQueue.ts` | Tooltip 请求队列逻辑（优先级、去重、防抖） |
+| `src/components/FolderDragDrop.tsx` | 聊天文件夹双向拖拽组件（拖入/拖出/插入指示线） |
+| `src/hooks/useFolderDragDrop.ts` | 文件夹拖拽 Hook（拖拽状态、插入位置计算、持久化时机） |
+| `src/utils/themeSync.ts` | 跨窗口主题同步工具（IPC 频道封装、主题缓存、闪变兜底） |
+| `src/utils/splashGradient.ts` | 开屏动画背景渐变修复工具（CSS @property 注册、连续插值） |
+| `src/styles/splash-gradient.css` | 开屏动画渐变专用样式（替代原有离散阶梯） |
+| `electron/themeIpc.ts` | 主进程主题同步 IPC 处理（广播、缓存、持久化协调） |
+
+#### 2.2 需修改文件
+
+| 相对路径 | 修改内容 |
+|----------|----------|
+| `src/theme/ThemeContext.tsx` | 增加主题初始化闪变兜底、支持 `theme:changed` IPC 订阅、快速应用主题 |
+| `src/theme/variables.css` | 新增 splash 背景渐变令牌、`--color-splash-bg`、`--splash-gradient-*`；**新增 `--mini-chat-bubble-font-size`、`--mini-chat-bubble-line-height` 锁定令牌（P1-7）** |
+| `src/styles/index.css` | 修改 `.splash` 背景使用连续渐变令牌；移除离散阶梯动画；**新增 `.mini-chat-bubble` 字体稳定性规则，禁止主题切换时变更布局属性（P1-7）** |
+| `src/components/SplashScreen.tsx` | 使用 `splashGradient` 工具，移除 `setTimeout` 补间，改用 `requestAnimationFrame` / CSS transition |
+| `src/App.tsx` | 集成 `ThemeSync` 初始化；主窗口主题闪变兜底 |
+| `src/components/MiniChat.tsx` | 小窗主题订阅与闪变修复；「我不回复」按钮动画与主窗同步；小窗跳转到当前聊天；**小窗聊天气泡字体稳定性（P1-7）：锁定气泡 font-size/line-height，主题切换时不变更布局属性** |
+| `src/components/ChatList.tsx` | 文件夹双向拖拽入口；拖拽性能优化（避免重渲染） |
+| `src/ipc.ts` | 新增 `themeChanged` 相关 IPC 订阅/取消订阅 |
+| `electron/preload.ts` | 新增主题同步通道暴露给渲染层 |
+| `electron/main.ts` | 窗口创建时预传主题；主题变更广播到所有窗口 |
+| `electron/windowLevels.ts` | 确认置顶层级契约（悬浮球 > 桌宠 > 小窗 > 主界面） |
+| `electron/floatingBall.ts` | 主题同步广播；置顶层级重申 |
+| `src/cursor/DynamicCursor.tsx` | 拖拽期间光标不偏移、不消失 |
+| `src/cursor/nativeCursorGuard.ts` | 拖拽期间原生光标压制统一 |
+| `src/cursor/cursorEngine.ts` | 拖拽状态门控，避免光标字形与拖拽项脱步 |
+| `docs/使用说明.md` | 使用指南与小念助手同步更新 |
+
+---
+
+### 3. 数据结构和接口（类图）
+
+```mermaid
+classDiagram
+    %% ===== 数据模型 =====
+    class AppSettings {
+        <<interface>>
+        theme: ThemeName
+        animMode: 'all-on' | 'all-off' | 'custom'
+        animGroups: Record<string, boolean>
+        animSpeed: number
+        customCursor: CursorSettings
+        glassEffect: boolean
+        auraAccent: string
+        hasShownSplash: boolean
+    }
+
+    class ThemeName {
+        <<union>>
+        'wechat' | 'dark' | 'vibrant' | 'azure' | 'galaxy' | 'pine' | 'ember' | 'frost' | 'rose' | 'cyber' | 'graphite' | 'indigo' | 'sand' | 'aura'
+    }
+
+    class CursorSettings {
+        <<interface>>
+        enabled: boolean
+        lerpSpeed: number
+        trailEnabled: boolean
+        particlesEnabled: boolean
+        hoverScale: number
+        idleHideMs: number
+        cursorSize: number
+        hotspotX: number
+        hotspotY: number
+        image: string
+    }
+
+    class TooltipItem {
+        id: string
+        content: string
+        target: HTMLElement
+        priority: 'low' | 'normal' | 'high'
+        createdAt: number
+    }
+
+    class DragDropState {
+        <<interface>>
+        isDragging: boolean
+        sourceType: 'folder' | 'chat'
+        sourceId: string
+        targetType: 'folder' | 'chat'
+        targetId: string | null
+        insertIndex: number
+        dragImage: HTMLElement | null
+    }
+
+    class WindowThemeState {
+        windowId: string
+        windowType: 'main' | 'mini' | 'floating' | 'desktop' | 'notify'
+        theme: ThemeName
+        syncedAt: number
+    }
+
+    %% ===== 服务类 =====
+    class ThemeProvider {
+        +theme: ThemeName
+        +setTheme(t: ThemeName): void
+        +settings: AppSettings | null
+        +reloadSettings(): Promise<void>
+        +applyTheme(theme: ThemeName): void
+    }
+
+    class ThemeSync {
+        +subscribe(cb: (theme: ThemeName) => void): () => void
+        +broadcast(theme: ThemeName): void
+        +getCachedTheme(): ThemeName | null
+        +preloadTheme(windowType: string): Promise<void>
+    }
+
+    class TooltipManager {
+        +queue: TooltipItem[]
+        +show(item: TooltipItem): void
+        +hide(id: string): void
+        +flush(): void
+        +position(target: HTMLElement, tooltip: HTMLElement): void
+    }
+
+    class TooltipQueue {
+        +items: TooltipItem[]
+        +enqueue(item: TooltipItem): void
+        +dequeue(): TooltipItem | null
+        +clear(): void
+        +isEmpty(): boolean
+    }
+
+    class DynamicCursor {
+        +enabled: boolean
+        +config: CursorConfig
+        +mount(): void
+        +unmount(): void
+        +updateConfig(cfg: CursorConfig): void
+    }
+
+    class CursorEngine {
+        +config: CursorConfig
+        +glyphHost: HTMLDivElement
+        +fxCanvas: HTMLCanvasElement
+        +mount(host: HTMLDivElement, canvas: HTMLCanvasElement): void
+        +unmount(): void
+        +updateConfig(cfg: CursorConfig): void
+        +onPointerMove(x: number, y: number): void
+        +onDragStart(): void
+        +onDragEnd(): void
+    }
+
+    class WindowManager {
+        +createWindow(type: string, options: BrowserWindowOptions): BrowserWindow
+        +applyAlwaysOnTop(win: BrowserWindow, flag: boolean, level: string): void
+        +broadcastTheme(theme: ThemeName): void
+        +reassertFloatingBallOnTop(): void
+    }
+
+    class SplashScreen {
+        +onDone: () => void
+        +render(): JSX.Element
+        +startGradient(): void
+        +stopGradient(): void
+    }
+
+    class FolderDragDrop {
+        +onDragStart(source: DragSource): void
+        +onDragOver(target: DropTarget, index: number): void
+        +onDrop(target: DropTarget, index: number): void
+        +persistOrder(): Promise<void>
+    }
+
+    class MiniChat {
+        +syncTheme(theme: ThemeName): void
+        +jumpToCurrentChat(): void
+        +syncNoReplyButtonAnimation(): void
+        +lockBubbleFontSize(): void
+        +unlockBubbleFontSize(): void
+    }
+
+    class MiniChatBubbleStyleLock {
+        <<interface>>
+        bubbleFontSize: string
+        bubbleLineHeight: string
+        lockedTheme: ThemeName | null
+        lock(theme: ThemeName): void
+        unlock(): void
+        isLocked(): boolean
+    }
+
+    %% ===== 关系 =====
+    ThemeProvider ..|> ThemeSync : 订阅广播
+    ThemeSync ..> AppSettings : 读写
+    ThemeProvider ..> AppSettings : 持有引用
+    TooltipManager ..> TooltipQueue : 使用
+    DynamicCursor ..> CursorEngine : 驱动
+    WindowManager ..> WindowThemeState : 管理
+    SplashScreen ..> ThemeSync : 读取初始主题
+    FolderDragDrop ..> DragDropState : 维护状态
+    MiniChat ..> ThemeSync : 订阅主题变更
+    MiniChat ..> MiniChatBubbleStyleLock : 使用
+    AppSettings ..> ThemeName : 包含字段
+    AppSettings ..> CursorSettings : 包含字段
 ```
-chats:forkFromMessage   (chatType, chatId, msgId) => { chat_type; chat_id; name }
-memory:setChatIsolation (chatKey: string, on: boolean) => void
-tts:listVoices          (profileId?: string) => TtsVoiceItem[]
-tts:previewVoice        (req: SpeakRequest) => { audioPath: string }
-roles:addCompanionTime  (roleId: string, ms: number) => void
-chats:listAll           (includeInfrequent: boolean) => ChatListItem[]
-chats:setInfrequent     (chatKey: string, on: boolean) => void
-```
-
-### 4.3 共用组件 / 工具（路径即契约，签名不得擅自改）
-
-```ts
-// src/utils/fuzzySearch.ts  —— 全局搜索铁律的唯一实现
-export function fuzzyScore(q: string, target: string): number;            // 0~1
-export function fuzzyRank<T>(q: string, items: T[], keys: (keyof T | ((i:T)=>string))[],
-                             limit = 5): { item: T; score: number; hits: [number,number][] }[];
-
-// src/components/SearchSuggest.tsx —— 所有搜索框统一使用该组件（MAX=5 + 滚动条 + 关联度排序）
-export interface SuggestItem { id: string; title: string; sub?: string; kind?: string; score?: number; payload?: unknown }
-export const SearchSuggest: React.FC<{
-  value: string; onChange(v: string): void; items: SuggestItem[];
-  onPick(it: SuggestItem): void; maxVisible?: number /*默认 5*/;
-  placeholder?: string; emptyText?: string; disabled?: boolean;
-}>;
-
-// src/components/HighlightFlash.tsx —— 点击候选项后的跳转高亮（受 searchhl 组）
-export function flashHighlight(el: HTMLElement | null): void;   // 加 .ny-flash 并在 animationend 移除
-
-// src/components/MessageContextMenu.tsx —— 杜绝主窗13/小窗10 漂移的唯一菜单源
-export interface MenuAction { id: string; label: string; danger?: boolean; hide?: boolean; run(): void }
-export function buildBubbleMenu(ctx: BubbleMenuCtx): MenuAction[];
-export const MessageContextMenu: React.FC<{ x: number; y: number; actions: MenuAction[]; onClose(): void }>;
-
-// src/components/TextSelectCopyModal.tsx —— 需求 3
-export const TextSelectCopyModal: React.FC<{ text: string; title?: string; onClose(): void }>;
-
-// src/components/TranslateModal.tsx —— 需求 10（WP1 抽壳，WP4 改业务）
-export const TranslateModal: React.FC<{ source: string; roleId?: string; onClose(): void }>;
-
-// src/utils/ttsBus.ts —— 渲染进程全局单音频总线（去重/防重叠/忙碌态）
-export function speakTarget(target: TtsTargetKey, req: SpeakRequest): Promise<void>;
-export function regenerateTarget(target: TtsTargetKey, req: SpeakRequest): Promise<void>;
-export function isTargetBusy(target: TtsTargetKey): boolean;
-export function stopAllTts(): void;
-
-// src/utils/tokenPie.ts —— 需求 11①（<10% 并入「其他」）
-export function buildTokenSlices(stats: RoleStat[], mergeBelowRatio = 0.1): TokenSlice[];
-// src/utils/companion.ts —— 需求 11③ 陪伴时间（5s 心跳，仅单聊、窗口失焦暂停）
-export function startCompanionTicker(roleId: string | null): () => void;
-
-// electron/modelRouter.ts —— 需求 5（唯一模型调用入口）
-export function resolveEffectiveModel(s: AppSettings, p: { roleId?: string; chatKey?: string; task?: AuxTaskId }): ModelConfig;
-export function callText(s: AppSettings, m: ModelConfig, body: Record<string, unknown>): Promise<string>;
-// electron/chatSweep.ts —— 需求 14
-export function sweepInfrequent(s: AppSettings, list: ChatListItem[]): string[];
-```
-
-### 4.4 其他铁律
-1. 复制统一 `navigator.clipboard.writeText`，失败降级 `document.execCommand('copy')` 并 Toast。
-2. 新 CSS 动画**必须**登记进 `ANIM_GROUPS`（纯 CSS）或读 `isGroupEnabled()`（内联/transition/rAF）；选择器禁止通配 `*`。
-3. 饼图/搜索颜色一律用 CSS 变量，**不得硬编码色值**（否则 14 主题无法适配）。
-4. i18n 新 key 命名遵循现有 `<模块>.<语义>`；新增后用 `scripts/i18n-add-key.py` 一次覆盖 10 处。
-5. **双窗同改**：任何触及气泡、菜单、搜索、翻译、朗读的改动，必须同时改 `ChatWindow.tsx` 与 `MiniChat.tsx`。
 
 ---
 
-## 5. 待明确事项与默认决策（不再询问用户）
+### 4. 程序调用流程（时序图）
 
-| # | 歧义点 | 默认决策 |
-|---|---|---|
-| D1 | 需求 1 复制记忆的范围 | 沿用 `forkChatFromNode` 的 `memKeep` 口径，一行不改；新会话「记忆隔离」= 写入 `chatMemoryIsolation[newKey]=true` |
-| D2 | 需求 4「无限条」的取值 | `idleAwaitReplyMax = 0` 表示无限（不启用等待）；UI 用「最小 1 + 勾选无限」两个控件表达，避免出现 -1 |
-| D3 | 需求 6 是否放开自动记忆默认 | **不放开**（尊重用户显式同意语义）。改为：① 设置页显示当前处于哪个闸门；② `autoMemRounds` 可调；③ 统一记忆面板三入口；④ 提炼成功/失败都反馈 |
-| D4 | 需求 11 陪伴时间口径 | 单聊窗口可见（未最小化且聚焦）时长，5s 心跳上报至 `companionMs`；群聊不计入个人（避免过度归因），在使用说明中注明 |
-| D5 | 需求 11 饼图「其他」阈值 | `ratio < 0.10` 合并（含恰好 10% 保留为独立区块） |
-| D6 | 需求 12 是否改造设置页搜索 | 设置页保留现有 `SETTING_SEARCH_INDEX`，但把打分换成 `fuzzyScore` 以统一手感；候选项展示维持其原有形态（非下拉 5 条）以免破坏现有交互 |
-| D7 | 需求 13 命中隐藏聊天后是否永久移出 | 不永久移出；命中时**临时展开**该文件夹并高亮，刷新后恢复折叠状态 |
-| D8 | 需求 14 自动移入的执行时机 | 启动一次 + 每 30 分钟一次；`idleDays=0` 或 `enabled=false` 时不执行。移入会从 `pinnedChats` 移除且不记录历史，移出不恢复置顶 |
-| D9 | 需求 10 音频缓存复用 | 沿用现有按文本哈希缓存；「重新生成」按钮传 `regenerate=true` 绕缓存并覆盖同名缓存；同一音频播放中再次点击 = 忽略（不排队） |
-| D10 | 版本号与署名 | **2.3.94**；新增文档/注释署名一律「前方」；`README.md` 同时删除所有未经实现验证的功能描述 |
+```mermaid
+sequenceDiagram
+    participant Main as 主进程 (main.ts)
+    participant Preload as 预加载 (preload.ts)
+    participant Renderer as 渲染进程 (App.tsx)
+    participant ThemeCtx as ThemeContext
+    participant ThemeSync as ThemeSync
+    participant Splash as SplashScreen
+    participant Tooltip as TooltipManager
+    participant Cursor as DynamicCursor
+    participant Drag as FolderDragDrop
+    participant Mini as MiniChat
+
+    %% 主题初始化与闪变修复
+    Note over Main, Splash: 场景1：应用启动 - 主题初始化与闪变兜底
+    Main->>Preload: 创建窗口，预传 theme (via webPreferences)
+    Preload->>Renderer: 注入 api.getSettings()
+    Renderer->>ThemeCtx: useTheme() 初始化
+    ThemeCtx->>ThemeCtx: api.getSettings() → 设置 data-theme
+    Renderer->>Splash: 渲染开屏 (背景 var(--color-bg))
+    Splash->>Splash: 背景渐变 (CSS @property 连续插值)
+    Note over Splash: 无 setTimeout 补间，纯 CSS transition
+    Splash->>Renderer: onDone() → 隐藏开屏
+    Renderer->>ThemeCtx: 监听 onSettingsChanged
+    ThemeCtx->>ThemeSync: 订阅 theme:changed
+    ThemeSync->>ThemeSync: 缓存当前主题
+
+    %% 跨窗口主题同步
+    Note over Main, Mini: 场景2：主窗切换主题，多窗口同步
+    Renderer->>ThemeCtx: setTheme('aura')
+    ThemeCtx->>Main: api.saveSettings({theme: 'aura'})
+    Main->>Main: 持久化到 settings.json
+    Main->>Main: 广播 theme:changed 到所有渲染进程
+    Main->>Mini: theme:changed (mini window)
+    Main->>Renderer: theme:changed (other windows)
+    Mini->>Mini: 刷新 data-theme，无闪变
+    Renderer->>Renderer: 刷新 data-theme，无闪变
+
+    %% Tooltip 请求队列
+    Note over Renderer, Tooltip: 场景3：Tooltip 显示（请求队列）
+    Renderer->>Tooltip: show({content, target, priority})
+    Tooltip->>TooltipQueue: enqueue(item)
+    TooltipQueue->>TooltipQueue: 去重 + 优先级排序
+    Tooltip->>Tooltip: 取队首，渲染 Tooltip
+    Tooltip->>Tooltip: position(target) 边界检测 + 自动修正
+    Tooltip->>Renderer: 显示 Tooltip（不遮挡核心内容，不超出屏幕）
+    Note over Tooltip: 并发请求按队列顺序，避免闪烁重叠
+
+    %% 动态光标拖拽期间
+    Note over Renderer, Cursor: 场景4：拖拽期间光标同步
+    Renderer->>Cursor: onDragStart()
+    Cursor->>CursorEngine: onDragStart()
+    CursorEngine->>CursorEngine: 字形层跟随光标，不隐藏
+    Renderer->>Drag: 拖拽文件夹
+    Drag->>Drag: 计算插入位置，显示指示线
+    CursorEngine->>CursorEngine: rAF 循环，位置与指针同步（零帧延迟）
+    Renderer->>Cursor: onDragEnd()
+    Cursor->>CursorEngine: onDragEnd()
+    CursorEngine->>CursorEngine: 恢复正常光标行为
+
+    %% 小窗聊天同步跳转
+    Note over Mini, Renderer: 场景5：小窗点击跳转到当前聊天
+    Mini->>Mini: 用户点击「跳转到主窗聊天」按钮
+    Mini->>Main: api.setActiveChat(type, id) / miniOpen
+    Main->>Renderer: onDcOpenChat 或 onAppOpenChat
+    Renderer->>Renderer: setView('chats') + openChat(type, id, name)
+    Renderer->>Renderer: 主界面跳转并选中当前聊天
+
+    %% 开屏渐变修复
+    Note over Splash, Renderer: 场景6：开屏动画背景渐变（P1-6）
+    Splash->>Splash: 读取 --color-splash-bg (CSS @property <color>)
+    Splash->>Splash: transition: --color-splash-bg 0.4s ease
+    Note over Splash: 连续颜色插值，无色阶跳变
+    Note over Splash: 无 setTimeout / 随机延迟 / 强制刷新
+    Note over Splash: 无不必要的布局重排
+
+    %% 小窗聊天气泡字体稳定性
+    Note over Mini, ThemeCtx: 场景7：主题切换时小窗聊天气泡字体稳定性（P1-7）
+    Mini->>ThemeCtx: 监听 theme:changed
+    ThemeCtx->>Mini: 主题切换通知 (galaxy ↔ frost)
+    Mini->>MiniChatBubbleStyleLock: lock(theme) 锁定 bubble font-size/line-height
+    MiniChatBubbleStyleLock->>MiniChatBubbleStyleLock: 读取 --mini-chat-bubble-font-size / --mini-chat-bubble-line-height
+    Mini->>Mini: 仅变更 color/background-color，不变更 font-size/line-height/width/height
+    Note over Mini: 无布局重排，无字体变形/位移
+    Mini->>MiniChatBubbleStyleLock: unlock() 主题切换完成后解锁
+```
 
 ---
 
-## 6. 依赖图
+### 5. Anything UNCLEAR
+
+| # | 不明确项 | 影响 | 假设/拟采取方案 |
+|---|---------|------|----------------|
+| 1 | Electron 多窗口主题状态同步的具体机制（IPC 频道名、存储方式、同步时机） | 影响主题同步实现 | 拟采用 `theme:changed` IPC 频道，主进程广播，各窗口监听；缓存存 `settings.json`，首帧用 HTML 内联 CSS 兜底 |
+| 2 | 琉璃幻境主题启动/切换卡顿的根因（CSS 动画 / Canvas/Pixi 渲染 / 主进程阻塞） | 影响性能优化方案 | 需性能分析验证后再制定；先假设为 CSS `backdrop-filter` + `linear-gradient` 合成开销，优化方向：减少重绘区域、`will-change`、仅对变化属性过渡 |
+| 3 | 拖拽性能不退化的量化基准（帧率、拖拽延迟阈值） | 影响回归测试判定 | 拟采用 60fps 目标、拖拽延迟 < 16ms（1 帧）作为基准，需与 QA 确认 |
+| 4 | 小窗世界书/身份选择 Tooltip 的触发时机、内容源及定位参考元素 | 影响 Tooltip 修复范围 | 拟参照主窗 Tooltip 机制，统一使用 `TooltipManager` + 请求队列，触发时机为 hover/hover-focus |
+| 5 | GitHub 发布的自动化程度、版本号策略与 release notes 流程 | 影响构建打包任务 | 拟沿用既有 `electron-builder` + NSIS 流程，版本号从 package.json 读取，release notes 手动撰写 |
+| 6 | 开屏动画背景渐变卡顿的根因（是 `typing-slide` keyframe 还是背景色本身） | 影响 splash 修复方案 | 拟先检查 `.splash-line::after` 的 `typing-slide` 动画及 `--color-bg` 渲染路径，优先修复背景色使用 `@property` 连续插值 |
+| 7 | 小窗聊天气泡字体变形的根因（主题切换时是否变更 font-size/line-height/width/height 布局属性） | 影响 P1-7 修复范围 | 需全量检查 15 套主题色两两组合切换（105 组合），定位具体变更的 CSS 属性，锁定非色彩属性 |
+
+---
+
+## Part B: 任务分解
+
+### 6. Required Packages
+
+无需新增第三方依赖，全部复用现有依赖：
+
+```
+# 既有依赖（无需新增）
+- electron@^32.1.2: 多窗口管理、IPC
+- react@^18.3.1: UI 渲染
+- pixi.js@^6.5.10: 琉璃幻境液体流动特效
+- vite@^5.4.8: 构建工具
+- typescript@^5.6.2: 类型检查
+```
+
+### 7. Task List (ordered by dependency)
+
+**HARD LIMITS 遵守：**
+- 最大任务数：5 个（不超过）
+- 最小粒度：每个任务至少 3 个相关文件
+- 分组原则：按功能模块/层次分组，不按单文件拆分
+- 第一个任务：项目基础设施
+
+| Task ID | 任务名 | 源文件 | 依赖 | 优先级 |
+|---------|--------|--------|------|--------|
+| **T01** | 项目基础设施（配置文件 + 入口文件 + 依赖声明） | `package.json`, `vite.config.ts`, `tsconfig.json`, `tsconfig.node.json`, `index.html`, `electron/main.ts`, `electron/preload.ts`, `src/main.tsx`, `src/ipc.ts`, `src/theme/ThemeContext.tsx` | — | P0 |
+| **T02** | 主题系统统一与闪变修复 + 开屏动画渐变修复 + 小窗气泡字体稳定性 | `src/theme/ThemeContext.tsx`, `src/theme/variables.css`, `src/styles/index.css`, `src/components/SplashScreen.tsx`, `src/components/MiniChat.tsx`, `src/utils/themeSync.ts` (新), `src/styles/splash-gradient.css` (新), `electron/themeIpc.ts` (新), `electron/main.ts`, `src/App.tsx` | T01 | P0 |
+| **T03** | Tooltip 全量修复 + 动态光标修复 | `src/components/TooltipManager.tsx` (新), `src/components/TooltipQueue.ts` (新), `src/cursor/DynamicCursor.tsx`, `src/cursor/nativeCursorGuard.ts`, `src/cursor/cursorEngine.ts`, `src/cursor/types.ts`, `src/App.tsx` | T01 | P0 |
+| **T04** | 聊天文件夹双向拖拽 + 主界面小窗同步跳转 + 多窗口置顶层级 | `src/components/FolderDragDrop.tsx` (新), `src/hooks/useFolderDragDrop.ts` (新), `src/components/ChatList.tsx`, `src/components/MiniChat.tsx`, `electron/windowLevels.ts`, `electron/floatingBall.ts`, `src/ipc.ts`, `electron/preload.ts` | T01 | P0 |
+| **T05** | 琉璃幻境性能优化 + 「我不回复」动画同步 + 回归测试 + 构建发布 | `src/theme/variables.css`, `src/styles/index.css`, `src/components/MiniChat.tsx`, `scripts/verify-*.mjs` (多个), `package.json` build 字段, `docs/` (使用说明) | T01, T02 | P1/P2 |
+
+**任务说明：**
+
+- **T01 项目基础设施**：确保所有核心配置、入口、IPC 契约就绪，为后续所有任务奠定基础。包含 `package.json`（确认依赖完整）、`vite.config.ts`（多入口配置）、`electron/main.ts`（窗口创建）、`electron/preload.ts`（preload API 暴露）、`src/main.tsx`（React 根渲染）、`src/ipc.ts`（渲染层 IPC 契约）、`src/theme/ThemeContext.tsx`（主题上下文）。
+- **T02 主题系统统一与闪变修复 + 开屏动画渐变修复**：解决 P0-2（主题闪变）、P1-2（面板主题闪变）、P1-6（开屏渐变）、**P1-7（小窗聊天气泡字体变形/位移）**。新增 `ThemeSync` 跨窗口同步、`splash-gradient.css` 连续渐变、`SplashScreen.tsx` 移除 setTimeout 补间；`MiniChat.tsx` 锁定气泡 font-size/line-height，主题切换时不变更布局属性。
+- **T03 Tooltip 全量修复 + 动态光标修复**：解决 P0-1（Tooltip 定位/遮挡/边界）、P0-3（光标消失/闪烁/偏移）。新增 `TooltipManager` + `TooltipQueue` 请求队列，修复 `DynamicCursor` 拖拽期间脱步。
+- **T04 聊天文件夹双向拖拽 + 主界面小窗同步跳转 + 多窗口置顶层级**：解决 P1-3（双向拖拽）、P1-5（小窗跳转）、P0-4（置顶层级）。新增 `FolderDragDrop` 组件和 `useFolderDragDrop` Hook，集成 `windowLevels` 置顶管理。
+- **T05 琉璃幻境性能优化 + 「我不回复」动画同步 + 回归测试 + 构建发布**：解决 P1-1（aura 性能）、P1-4（按钮动画同步）、P2-1（回归测试）、P2-2（文档）、P2-3（构建发布）。依赖 T01（基础设施）和 T02（主题系统，因为 aura 性能优化涉及主题变量）。
+
+### 8. Shared Knowledge (跨文件约定)
+
+```
+- 主题 token 命名：所有颜色使用 CSS 变量，如 --color-bg, --color-panel, --color-primary；禁止硬编码颜色值
+- splash 背景渐变令牌：--color-splash-bg (注册为 <color> 类型，支持连续插值)
+- 小窗气泡字体锁定令牌：--mini-chat-bubble-font-size, --mini-chat-bubble-line-height (P1-7，主题切换时锁定，禁止变更)
+- IPC 频道：theme:changed（主题变更广播）、settings:changed（设置变更广播）
+- 主题同步：主进程是 settings.json 的权威存储，渲染层通过 api.getSettings() 读取，通过 onSettingsChanged 订阅变更
+- 动画三档：all-on / all-off / custom，由 animControl.ts 统一门控；splash 分组归 theme 组管理
+- 窗口置顶层级契约：悬浮球 (screen-saver) > 桌宠 (pop-up-menu) > 小窗 (floating) > 主界面 (normal)
+- 所有日期存储为 ISO 8601 UTC
+- 用户数据不可修改：聊天记录、长期记忆、世界书、身份、正式存档等完全只读
+- 禁止大量 setTimeout / 随机延迟 / 强制刷新 / 重复重渲染等临时补丁
+- 已解决的拖拽延迟问题绝对不能重新出现
+- 所有 API 响应格式：{ code, data, message }（现有约定）
+- CSS @property 注册：--color-primary, --color-primary-text, --color-primary-ink, --color-chat-scrim, --blur, --window-bg-blur, --titlebar-blur 均已注册，新增 --color-splash-bg 亦应注册为 <color>
+```
+
+### 9. Task Dependency Graph
 
 ```mermaid
 graph TD
-  WP1[WP1 契约层/共用基座] --> WP2[WP2 气泡三件套]
-  WP1 --> WP3[WP3 模型合规/主动阈值/记忆]
-  WP1 --> WP5[WP5 统计/搜索/文件夹/收藏]
-  WP3 --> WP4[WP4 多API配置/音色/翻译朗读]
-  WP2 --> WP6[WP6 收尾与发布]
-  WP3 --> WP6
-  WP4 --> WP6
-  WP5 --> WP6
-  classDef p0 fill:#2d6cdf,color:#fff;
-  class WP1,WP3,WP6 p0;
-```
-```mermaid
-sequenceDiagram
-  participant U as 用户
-  participant CW as ChatWindow/MiniChat
-  participant SS as SearchSuggest/菜单
-  participant IPC as preload->ipc
-  participant MR as main/modelRouter
-  participant DB as electron/db
-  U->>CW: 右键气泡 / 输入关键词
-  CW->>SS: buildBubbleMenu() / fuzzyRank(q, items)
-  SS-->>CW: MenuAction[] / 前 5 条候选项
-  CW->>IPC: 选中的动作（forkFromMessage / setInfrequent / listVoices …）
-  IPC->>MR: resolveEffectiveModel(task)
-  MR->>DB: 读写（fork 记忆截取 / sweep / 统计）
-  DB-->>IPC: 结果
-  IPC-->>CW: {ok,data}
-  CW->>CW: flashHighlight(目标DOM) + ttsBus.speakTarget
+    T01[项目基础设施<br/>P0]:::p0
+    T02[主题系统统一与闪变修复 +<br/>开屏动画渐变修复 +<br/>小窗气泡字体稳定性<br/>P0/P1]:::p0
+    T03[Tooltip 全量修复 +<br/>动态光标修复<br/>P0]:::p0
+    T04[聊天文件夹双向拖拽 +<br/>主界面小窗同步跳转 +<br/>多窗口置顶层级<br/>P0/P1]:::p0
+    T05[琉璃幻境性能优化 +<br/>「我不回复」动画同步 +<br/>回归测试 + 构建发布<br/>P1/P2]:::p1
+
+    T01 --> T02
+    T01 --> T03
+    T01 --> T04
+    T02 --> T05
+
+    classDef p0 fill:#ffebee,stroke:#c62828,stroke-width:2px
+    classDef p1 fill:#fff3e0,stroke:#ef6c00,stroke-width:2px
 ```
 
 ## 7. v3.0.42 本地增量 —— 内置卡保护 / 小念功能拦截 / 模型预设 / i18n 审计
@@ -371,3 +521,21 @@ python scripts/i18n-audit.py --json out.json  # 追加 JSON 输出
 6. i18n 10 处：`translations.ts` zh + en 两块 + 8 个 locale JSON（de/es/fr/ja/ko/pt/ru/zh-Hant）同步增改，禁止只改部分；
 7. `python scripts/i18n-audit.py` 退出码必须为 0（FAIL 类零容忍；INFO 项自行确认）；
 8. 门禁：`npx tsc --noEmit -p tsconfig.json`、`-p tsconfig.node.json`、`npm run build` 全绿。
+
+---
+
+### 任务优先级汇总
+
+| 优先级 | 任务 | 对应 PRD 需求 |
+|--------|------|--------------|
+| **P0** | T01 项目基础设施 | 所有模块的基础 |
+| **P0** | T02 主题系统统一与闪变修复 | P0-2 (主题闪变)、P1-2 (面板闪变)、P1-6 (开屏渐变)、P1-7 (小窗气泡字体变形) |
+| **P0** | T03 Tooltip 全量修复 + 动态光标修复 | P0-1 (Tooltip)、P0-3 (光标) |
+| **P0** | T04 聊天文件夹双向拖拽 + 主界面小窗同步跳转 + 多窗口置顶层级 | P0-4 (置顶)、P1-3 (拖拽)、P1-5 (跳转) |
+| **P1/P2** | T05 琉璃幻境性能优化 + 「我不回复」动画同步 + 回归测试 + 构建发布 | P1-1 (aura 性能)、P1-4 (按钮动画)、P1-6 (开屏渐变)、P2-1/P2-2/P2-3 |
+
+**注意**：P1-6 开屏动画背景渐变修复和 P1-7 小窗聊天气泡字体变形修复均包含在 T02 中，与 T02 的主题闪变修复同步实施，优先级标注为 P1（与琉璃幻境性能优化并列）。
+
+---
+
+**架构设计完成。** 本文档仅为设计阶段产出，未修改任何源代码。工程师可依据本文档的任务列表开始实现。

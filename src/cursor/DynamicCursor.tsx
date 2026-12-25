@@ -25,6 +25,9 @@ import type { AppSettings } from '../types';
 import cursorPngUrl from '../assets/cursor/cursor.png';
 import { CursorEngine } from './cursorEngine';
 import type { CursorConfig } from './types';
+
+// 全局拖拽状态事件名：App 层在拖拽开始/结束时派发，DynamicCursor 捕获后冻结/恢复光标
+export const CURSOR_DRAG_STATE_EVENT = 'ny-cursor-drag-state';
 import {
   DEFAULT_CURSOR_SIZE,
   DEFAULT_HOTSPOT_X,
@@ -93,7 +96,17 @@ const DynamicCursor: React.FC = () => {
     const engine = new CursorEngine({ config: cfg, builtinImageUrl: cursorPngUrl });
     engineRef.current = engine;
     engine.mount({ glyphHost, fxCanvas });
+
+    // 全局拖拽状态监听：拖拽期间冻结光标，结束后恢复
+    const onDragState = (e: Event) => {
+      const ce = e as CustomEvent<{ dragging: boolean }>;
+      if (!ce.detail) return;
+      engine.setDragging(ce.detail.dragging);
+    };
+    document.addEventListener(CURSOR_DRAG_STATE_EVENT, onDragState);
+
     return () => {
+      document.removeEventListener(CURSOR_DRAG_STATE_EVENT, onDragState);
       engine.unmount();
       if (engineRef.current === engine) engineRef.current = null;
     };

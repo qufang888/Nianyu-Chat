@@ -5,6 +5,8 @@ import { api } from '../ipc';
 import { TUTOR_ROLE_ID } from '../builtinIds';
 import { useI18n } from '../i18n/I18nContext';
 import { useTheme } from '../theme/ThemeContext';
+// v3.0.60 T02：跨窗口主题同步订阅，小窗主题与主窗同步，防闪变
+import { subscribe } from '../utils/themeSync';
 import type { ChatListItem, ChatMessage, ChatType, Role, SelfRole, UsageSource, WorldBook } from '../types';
 // v3.0.38：小窗与主窗同口径的逐消息来源标识 + 三态单位（纯函数）
 import { formatTokenCount, formatUsageBadge, nextTokenMode, usageSourceLabel, type TokenDisplayMode } from '../utils/tokenFormat';
@@ -75,6 +77,15 @@ import { computeInterruptedAnchorId } from './ChatWindow';
 export const MiniChat: React.FC = () => {
   const { t } = useI18n();
   const { settings, reloadSettings } = useTheme();
+
+  // v3.0.60 T02：订阅跨窗口 theme:changed IPC，小窗主题与主窗同步，防闪变
+  useEffect(() => {
+    const off = subscribe((nextTheme: import('../types').ThemeName) => {
+      // 同步 data-theme 属性（ThemeContext 已在 document 上设置，此处为双重保障）
+      document.documentElement.setAttribute('data-theme', nextTheme);
+    });
+    return off;
+  }, []);
   // v3.0.30：聊天时间分组阈值来自 settings，改动后立即重算
   const chatTimeThreshold = chatTimeThresholdMs(settings?.chatTimeGroupMinutes);
   // v3.0.21：覆盖门控回调挂载时捕获了旧 settings，用 ref 始终保持最新动态光标开关值。
@@ -443,6 +454,8 @@ export const MiniChat: React.FC = () => {
   const [nhppActive, setNhppActive] = useState(false); // NHPP 接管时经典主动消息开关置灰不可拨动
   // v2.3.93：主动消息「等你回复」状态（真源在主进程，本地仅用于提示 + 「我不回复」按钮）
   const [awaitingReply, setAwaitingReply] = useState(false);
+  // v3.0.60 T05：「我不回复」退出动画状态，点击后元素先淡出再隐藏
+  const [awaitingExiting, setAwaitingExiting] = useState(false);
   const awaitingReplyRef = useRef(false);
   // v2.3.94 P2-5：阈值累计期（reason:'counting'）的「已发 n/m 条」提示状态
   const [awaitingCount, setAwaitingCount] = useState<{ count: number; threshold: number } | null>(null);
@@ -1597,8 +1610,10 @@ export const MiniChat: React.FC = () => {
     if (!current || skippingAwaiting || !awaitingReplyRef.current) return;
     const prev = awaitingReplyRef.current;
     setSkippingAwaiting(true);
+    setAwaitingExiting(true);
     awaitingReplyRef.current = false;
-    setAwaitingReply(false);
+    // 先播放退出动画（250ms），再执行 API 调用并隐藏提示
+    await new Promise((resolve) => setTimeout(resolve, 250));
     try {
       const r = await api.skipAwaitingReply(current.chat_type, current.chat_id);
       if (!r?.ok) throw new Error('skip failed');
@@ -1614,6 +1629,8 @@ export const MiniChat: React.FC = () => {
       showToast(t('chat.idleAwaitingSkipFailed'), { error: true });
       console.warn('[nianyu] mini skipAwaitingReply failed:', e);
     } finally {
+      setAwaitingReply(false);
+      setAwaitingExiting(false);
       setSkippingAwaiting(false);
     }
   }, [current, skippingAwaiting, showToast, t]);
@@ -2130,7 +2147,11 @@ export const MiniChat: React.FC = () => {
   const switchChat = (key: string) => {
     setObserverPrivate(false);
     const hit = chats.find((c) => `${c.chat_type}:${c.chat_id}` === key);
-    if (hit) setCurrent(hit);
+    if (hit) {
+      setCurrent(hit);
+      // v3.0.60 T04：小窗切换会话时同步跳转主窗口
+      void api.showMainWindow();
+    }
   };
 
   // 切换当前对话使用的「自我身份」：写入按会话覆盖 chatSelfRoles[key]
@@ -2487,7 +2508,7 @@ export const MiniChat: React.FC = () => {
               )}
               {/* v2.3.93：等待回复提示 + 「我不回复」按钮（与主窗同一区域、同一视觉语言） */}
               {awaitingReply && (
-                <span className="idle-awaiting" title={t('chat.idleAwaitingTip')}>
+                <span className={`idle-awaiting${awaitingExiting ? ' idle-awaiting--exiting' : ''}`} title={t('chat.idleAwaitingTip')}>
                   <span className="idle-awaiting-text">{t('chat.idleAwaiting')}</span>
                   <button
                     className="btn-ghost idle-awaiting-skip"

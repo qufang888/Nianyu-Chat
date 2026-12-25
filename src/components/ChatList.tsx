@@ -11,6 +11,7 @@ import {
   moveChatToInactive,
   partitionByInactive,
 } from '../utils/inactiveChats';
+import { useFolderDragDrop } from '../hooks/useFolderDragDrop';
 // v2.3.112 F8：候选项高亮改走唯一真源 highlightParts（与 rankCandidates 共用归一化
 // 口径，保证「能搜到就高亮」），删除本文件第二套高亮实现 highlightName
 import { MAX_SUGGESTIONS, highlightParts } from '../utils/fuzzySearch';
@@ -73,7 +74,31 @@ export const ChatList: React.FC<{
   const manualInactive = settings?.inactiveChats;
   const inactiveDays = clampInactiveDays(settings?.inactiveChatDays);
 
+  // v3.0.60 T04：文件夹双向拖拽 Hook
+
+  // 刷新列表：必须在 useFolderDragDrop 的 onRefresh 回调之前定义，避免块级作用域变量在声明前被引用
   const refresh = () => api.getChatList().then(setItems);
+
+  const {
+    overKey: folderOverKey,
+    handleDragStart: folderHandleDragStart,
+    handleDragEnd: folderHandleDragEnd,
+    handleDragOver: folderHandleDragOver,
+    handleDragLeave: folderHandleDragLeave,
+    handleFolderDragOver,
+    handleFolderDragLeave,
+    handleFolderDrop,
+    handleDragOutOfFolder,
+  } = useFolderDragDrop({
+    allItems: items,
+    inactiveMap: manualInactive,
+    onSaveSettings: async (patch) => {
+      await api.saveSettings(patch);
+      reloadSettings();
+    },
+    onRefresh: refresh,
+    showToast,
+  });
   useEffect(() => {
     refresh();
     const t = setInterval(refresh, 1500);
@@ -184,13 +209,26 @@ export const ChatList: React.FC<{
   };
 
   // 拖拽排序：把被拖动卡片插入目标卡片位置，保存完整显示顺序
-  const handleDrop = async (targetKey: string) => {
+  // v3.0.60 T04：扩展为支持文件夹双向拖拽
+  const handleDrop = async (targetKey: string, targetInFolder: boolean = false) => {
     setOverKey(null);
     if (!dragKey || dragKey === targetKey) {
       setDragKey(null);
       return;
     }
-    // 参与排序的是「常用 + 不常用」的完整可见序列，避免拖拽后把另一组的相对顺序弄丢
+
+    // 若拖入文件夹头部：移入不常用（交给 hook 处理）
+    if (targetInFolder) {
+      const nextInactive = moveChatToInactive(dragKey, manualInactive, pinned);
+      await api.saveSettings(nextInactive);
+      reloadSettings();
+      refresh();
+      setDragKey(null);
+      showToast?.('已移入不常用文件夹');
+      return;
+    }
+
+    // 普通聊天项之间的拖拽排序
     const visibleKeys = [...normalChats, ...inactiveChats].map(chatKeyOf);
     const next = applyDragOrder(visibleKeys, dragKey, targetKey);
     setDragKey(null);
@@ -243,6 +281,7 @@ export const ChatList: React.FC<{
         draggable={!renaming}
         onDragStart={(e) => {
           setDragKey(key);
+          folderHandleDragStart(e, it, inFolder);
           try {
             (e.target as HTMLElement).classList.add('dragging');
             e.dataTransfer.effectAllowed = 'move';
@@ -253,16 +292,29 @@ export const ChatList: React.FC<{
           (e.target as HTMLElement).classList.remove('dragging');
           setDragKey(null);
           setOverKey(null);
+          folderHandleDragEnd();
+          // 若从文件夹内拖出到文件夹外：移出不常用
+          if (inFolder) {
+            void handleDragOutOfFolder(it);
+          }
         }}
         onDragOver={(e) => {
           e.preventDefault();
           e.dataTransfer.dropEffect = 'move';
           if (dragKey && dragKey !== key) setOverKey(key);
+          folderHandleDragOver(e, key);
         }}
-        onDragLeave={() => setOverKey((v) => (v === key ? null : v))}
+        onDragLeave={(e) => {
+          setOverKey((v) => (v === key ? null : v));
+          folderHandleDragLeave(e, key);
+        }}
         onDrop={(e) => {
           e.preventDefault();
-          void handleDrop(key);
+          setOverKey(null);
+          // 若从文件夹内拖出到文件夹外：移出不常用（由 onDragEnd 兜底，此处仅清理）
+          if (!inFolder) {
+            void handleDrop(key);
+          }
         }}
       >
         {renaming === it.chat_id ? (
@@ -447,16 +499,29 @@ export const ChatList: React.FC<{
         {inactiveChats.length > 0 && (
           <>
             <div
-              className={`inactive-folder-head${folderOpen ? ' open' : ''}`}
+              className={`inactive-folder-head${folderOpen ? ' open' : ''}${folderOverKey === '__folder__' ? ' drag-over' : ''}`}
               role="button"
               tabIndex={0}
               aria-expanded={folderOpen}
+              draggable={false}
               onClick={() => setFolderOpen((v) => !v)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
                   setFolderOpen((v) => !v);
                 }
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                handleFolderDragOver(e);
+              }}
+              onDragLeave={(e) => {
+                e.preventDefault();
+                handleFolderDragLeave();
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                void handleFolderDrop(e);
               }}
             >
               <span className="inactive-folder-caret" aria-hidden>

@@ -4,6 +4,8 @@ import { type AppSettings, type FontAsset, type ThemeName } from '../types';
 import { applyAnimControl } from '../utils/animControl';
 import { auraPrimaryText, isValidAuraAccent } from '../utils/auraAccent';
 import { ensureFontFaces, resolveFontStack } from '../utils/fontRegistry';
+// v3.0.60 T02：跨窗口主题同步工具（theme:changed IPC 频道 + 首帧缓存，防闪变）
+import { subscribe, getCachedTheme } from '../utils/themeSync';
 
 interface ThemeCtx {
   theme: ThemeName;
@@ -33,7 +35,11 @@ export const ThemeProvider: React.FC<{
   children: React.ReactNode;
   animDocKind?: 'main' | 'character';
 }> = ({ children, animDocKind = 'main' }) => {
-  const [theme, setThemeState] = useState<ThemeName>('galaxy');
+  const [theme, setThemeState] = useState<ThemeName>(() => {
+    // v3.0.60 T02：首帧使用缓存主题（首帧兜底），避免主题切换时的白屏闪变
+    const cached = getCachedTheme();
+    return cached || 'wechat';
+  });
   const [settings, setSettings] = useState<AppSettings | null>(null);
   // v3.0.31：已导入字体（机器本地资产），字体切换通过 settings:changed 广播即时生效。
   const [fontAssets, setFontAssets] = useState<FontAsset[]>([]);
@@ -41,7 +47,8 @@ export const ThemeProvider: React.FC<{
   useEffect(() => {
     api.getSettings().then((s) => {
       setSettings(s);
-      setThemeState(s.theme || 'galaxy');
+      const t = s.theme || 'wechat';
+      setThemeState(t);
     });
   }, []);
 
@@ -63,6 +70,14 @@ export const ThemeProvider: React.FC<{
         setSettings(s);
         setThemeState(s.theme || 'galaxy');
       });
+    });
+    return off;
+  }, []);
+
+  // v3.0.60 T02：订阅跨窗口 theme:changed IPC 频道，其他窗口切换主题时立即同步
+  useEffect(() => {
+    const off = subscribe((nextTheme: ThemeName) => {
+      setThemeState(nextTheme);
     });
     return off;
   }, []);

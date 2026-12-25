@@ -1,0 +1,83 @@
+sequenceDiagram
+    participant Main as 主进程 (main.ts)
+    participant Preload as 预加载 (preload.ts)
+    participant Renderer as 渲染进程 (App.tsx)
+    participant ThemeCtx as ThemeContext
+    participant ThemeSync as ThemeSync
+    participant Splash as SplashScreen
+    participant Tooltip as TooltipManager
+    participant Cursor as DynamicCursor
+    participant Drag as FolderDragDrop
+    participant Mini as MiniChat
+
+    %% 主题初始化与闪变修复
+    Note over Main, Splash: 场景1：应用启动 - 主题初始化与闪变兜底
+    Main->>Preload: 创建窗口，预传 theme (via webPreferences)
+    Preload->>Renderer: 注入 api.getSettings()
+    Renderer->>ThemeCtx: useTheme() 初始化
+    ThemeCtx->>ThemeCtx: api.getSettings() → 设置 data-theme
+    Renderer->>Splash: 渲染开屏 (背景 var(--color-bg))
+    Splash->>Splash: 背景渐变 (CSS @property 连续插值)
+    Note over Splash: 无 setTimeout 补间，纯 CSS transition
+    Splash->>Renderer: onDone() → 隐藏开屏
+    Renderer->>ThemeCtx: 监听 onSettingsChanged
+    ThemeCtx->>ThemeSync: 订阅 theme:changed
+    ThemeSync->>ThemeSync: 缓存当前主题
+
+    %% 跨窗口主题同步
+    Note over Main, Mini: 场景2：主窗切换主题，多窗口同步
+    Renderer->>ThemeCtx: setTheme('aura')
+    ThemeCtx->>Main: api.saveSettings({theme: 'aura'})
+    Main->>Main: 持久化到 settings.json
+    Main->>Main: 广播 theme:changed 到所有渲染进程
+    Main->>Mini: theme:changed (mini window)
+    Main->>Renderer: theme:changed (other windows)
+    Mini->>Mini: 刷新 data-theme，无闪变
+    Renderer->>Renderer: 刷新 data-theme，无闪变
+
+    %% Tooltip 请求队列
+    Note over Renderer, Tooltip: 场景3：Tooltip 显示（请求队列）
+    Renderer->>Tooltip: show({content, target, priority})
+    Tooltip->>TooltipQueue: enqueue(item)
+    TooltipQueue->>TooltipQueue: 去重 + 优先级排序
+    Tooltip->>Tooltip: 取队首，渲染 Tooltip
+    Tooltip->>Tooltip: position(target) 边界检测 + 自动修正
+    Tooltip->>Renderer: 显示 Tooltip（不遮挡核心内容，不超出屏幕）
+    Note over Tooltip: 并发请求按队列顺序，避免闪烁重叠
+
+    %% 动态光标拖拽期间
+    Note over Renderer, Cursor: 场景4：拖拽期间光标同步
+    Renderer->>Cursor: onDragStart()
+    Cursor->>CursorEngine: onDragStart()
+    CursorEngine->>CursorEngine: 字形层跟随光标，不隐藏
+    Renderer->>Drag: 拖拽文件夹
+    Drag->>Drag: 计算插入位置，显示指示线
+    CursorEngine->>CursorEngine: rAF 循环，位置与指针同步（零帧延迟）
+    Renderer->>Cursor: onDragEnd()
+    Cursor->>CursorEngine: onDragEnd()
+    CursorEngine->>CursorEngine: 恢复正常光标行为
+
+    %% 小窗聊天同步跳转
+    Note over Mini, Renderer: 场景5：小窗点击跳转到当前聊天
+    Mini->>Mini: 用户点击「跳转到主窗聊天」按钮
+    Mini->>Main: api.setActiveChat(type, id) / miniOpen
+    Main->>Renderer: onDcOpenChat 或 onAppOpenChat
+    Renderer->>Renderer: setView('chats') + openChat(type, id, name)
+    Renderer->>Renderer: 主界面跳转并选中当前聊天
+
+    %% 开屏渐变修复
+    Note over Splash, Renderer: 场景6：开屏动画背景渐变（P1-6）
+    Splash->>Splash: 读取 --color-splash-bg (CSS @property <color>)
+    Splash->>Splash: transition: --color-splash-bg 0.4s ease
+    Note over Splash: 连续颜色插值，无色阶跳变
+    Note over Splash: 无 setTimeout / 随机延迟 / 强制刷新
+    Note over Splash: 无不必要的布局重排
+
+    %% 小窗聊天气泡字体稳定性
+    Note over Mini, ThemeCtx: 场景7：主题切换时小窗聊天气泡字体稳定性（P1-7）
+    Mini->>ThemeCtx: 监听 theme:changed
+    ThemeCtx->>Mini: 主题切换通知 (galaxy ↔ frost)
+    Mini->>Mini: lockBubbleFontSize() 锁定 bubble font-size/line-height
+    Mini->>Mini: 仅变更 color/background-color，不变更 font-size/line-height/width/height
+    Note over Mini: 无布局重排，无字体变形/位移
+    Mini->>Mini: unlockBubbleFontSize() 主题切换完成后解锁

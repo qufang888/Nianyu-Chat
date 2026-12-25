@@ -1,0 +1,65 @@
+/* ============================================================================
+   v3.0.60 T02：开屏动画渐变专用样式
+   替代原有的离散阶梯动画，使用 CSS @property 注册的 <color> 令牌
+   配合 transition 实现连续颜色插值，无色阶跳变。
+   ============================================================================ */
+
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  /* 背景色使用 @property 注册的令牌，支持 transition 连续插值 */
+  background: var(--color-splash-bg, #ededed);
+  transition:
+    background-color 0.4s ease,
+    opacity 0.4s ease;
+  /* 防止首帧白屏闪变 */
+  will-change: background-color, opacity;
+}
+
+.splash.hide {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 开屏内容样式（与既有结构保持一致） */
+.splash-logo {
+  font-size: 48px;
+  font-weight: 700;
+  color: var(--color-text, #1a1a1a);
+  margin-bottom: 8px;
+  transition: color 0.4s ease;
+}
+
+.splash-sub {
+  font-size: 16px;
+  letter-spacing: 4px;
+  color: var(--color-text-secondary, #888888);
+  margin-bottom: 24px;
+  transition: color 0.4s ease;
+}
+
+.splash-line {
+  width: 120px;
+  height: 2px;
+  background: var(--color-primary, #5ad1f5);
+  border-radius: 1px;
+  margin-bottom: 24px;
+  transition: background-color 0.4s ease;
+}
+
+.splash-welcome {
+  font-size: 20px;
+  color: var(--color-text-secondary, #888888);
+  transition: color 0.4s ease;
+}
+
+/* 关闭动效时（.anim-off）：不播放 transition，直接呈现基态 */
+.anim-off .splash,
+html[data-anim-off~="splash"] .splash {
+  transition: none !important;
+}

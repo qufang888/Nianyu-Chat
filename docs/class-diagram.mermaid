@@ -1,0 +1,163 @@
+classDiagram
+    %% ===== 数据模型 =====
+    class AppSettings {
+        <<interface>>
+        theme: ThemeName
+        animMode: 'all-on' | 'all-off' | 'custom'
+        animGroups: Record<string, boolean>
+        animSpeed: number
+        customCursor: CursorSettings
+        glassEffect: boolean
+        auraAccent: string
+        hasShownSplash: boolean
+    }
+
+    class ThemeName {
+        <<union>>
+        'wechat' | 'dark' | 'vibrant' | 'azure' | 'galaxy' | 'pine' | 'ember' | 'frost' | 'rose' | 'cyber' | 'graphite' | 'indigo' | 'sand' | 'aura'
+    }
+
+    class CursorSettings {
+        <<interface>>
+        enabled: boolean
+        lerpSpeed: number
+        trailEnabled: boolean
+        particlesEnabled: boolean
+        hoverScale: number
+        idleHideMs: number
+        cursorSize: number
+        hotspotX: number
+        hotspotY: number
+        image: string
+    }
+
+    class TooltipItem {
+        id: string
+        content: string
+        target: HTMLElement
+        priority: 'low' | 'normal' | 'high'
+        createdAt: number
+    }
+
+    class DragDropState {
+        <<interface>>
+        isDragging: boolean
+        sourceType: 'folder' | 'chat'
+        sourceId: string
+        targetType: 'folder' | 'chat'
+        targetId: string | null
+        insertIndex: number
+        dragImage: HTMLElement | null
+    }
+
+    class WindowThemeState {
+        windowId: string
+        windowType: 'main' | 'mini' | 'floating' | 'desktop' | 'notify'
+        theme: ThemeName
+        syncedAt: number
+    }
+
+    %% ===== 服务类 =====
+    class ThemeProvider {
+        +theme: ThemeName
+        +setTheme(t: ThemeName): void
+        +settings: AppSettings | null
+        +reloadSettings(): Promise<void>
+        +applyTheme(theme: ThemeName): void
+    }
+
+    class ThemeSync {
+        +subscribe(cb: (theme: ThemeName) => void): () => void
+        +broadcast(theme: ThemeName): void
+        +getCachedTheme(): ThemeName | null
+        +preloadTheme(windowType: string): Promise<void>
+    }
+
+    class TooltipManager {
+        +queue: TooltipItem[]
+        +show(item: TooltipItem): void
+        +hide(id: string): void
+        +flush(): void
+        +position(target: HTMLElement, tooltip: HTMLElement): void
+    }
+
+    class TooltipQueue {
+        +items: TooltipItem[]
+        +enqueue(item: TooltipItem): void
+        +dequeue(): TooltipItem | null
+        +clear(): void
+        +isEmpty(): boolean
+    }
+
+    class DynamicCursor {
+        +enabled: boolean
+        +config: CursorConfig
+        +mount(): void
+        +unmount(): void
+        +updateConfig(cfg: CursorConfig): void
+    }
+
+    class CursorEngine {
+        +config: CursorConfig
+        +glyphHost: HTMLDivElement
+        +fxCanvas: HTMLCanvasElement
+        +mount(host: HTMLDivElement, canvas: HTMLCanvasElement): void
+        +unmount(): void
+        +updateConfig(cfg: CursorConfig): void
+        +onPointerMove(x: number, y: number): void
+        +onDragStart(): void
+        +onDragEnd(): void
+    }
+
+    class WindowManager {
+        +createWindow(type: string, options: BrowserWindowOptions): BrowserWindow
+        +applyAlwaysOnTop(win: BrowserWindow, flag: boolean, level: string): void
+        +broadcastTheme(theme: ThemeName): void
+        +reassertFloatingBallOnTop(): void
+    }
+
+    class SplashScreen {
+        +onDone: () => void
+        +render(): JSX.Element
+        +startGradient(): void
+        +stopGradient(): void
+    }
+
+    class FolderDragDrop {
+        +onDragStart(source: DragSource): void
+        +onDragOver(target: DropTarget, index: number): void
+        +onDrop(target: DropTarget, index: number): void
+        +persistOrder(): Promise<void>
+    }
+
+    class MiniChat {
+        +syncTheme(theme: ThemeName): void
+        +jumpToCurrentChat(): void
+        +syncNoReplyButtonAnimation(): void
+        +lockBubbleFontSize(): void
+        +unlockBubbleFontSize(): void
+    }
+
+    class MiniChatBubbleStyleLock {
+        <<interface>>
+        bubbleFontSize: string
+        bubbleLineHeight: string
+        lockedTheme: ThemeName | null
+        lock(theme: ThemeName): void
+        unlock(): void
+        isLocked(): boolean
+    }
+
+    %% ===== 关系 =====
+    ThemeProvider ..|> ThemeSync : 订阅广播
+    ThemeSync ..> AppSettings : 读写
+    ThemeProvider ..> AppSettings : 持有引用
+    TooltipManager ..> TooltipQueue : 使用
+    DynamicCursor ..> CursorEngine : 驱动
+    WindowManager ..> WindowThemeState : 管理
+    SplashScreen ..> ThemeSync : 读取初始主题
+    FolderDragDrop ..> DragDropState : 维护状态
+    MiniChat ..> ThemeSync : 订阅主题变更
+    MiniChat ..> MiniChatBubbleStyleLock : 使用
+    AppSettings ..> ThemeName : 包含字段
+    AppSettings ..> CursorSettings : 包含字段

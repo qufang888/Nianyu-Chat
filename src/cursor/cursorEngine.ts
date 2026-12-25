@@ -118,6 +118,8 @@ export class CursorEngine {
   private prevPointerY = OFFSCREEN;
   /** 指针是否真正位于本窗口内 */
   private inside = false;
+  /** 拖拽状态：拖拽期间光标字形不跟随、不更新位置，避免与拖拽项脱步 */
+  private dragging = false;
   /** 字形是否隐藏（失焦 / 右键菜单 / 空闲 / 门控） */
   private hidden = true;
   /** 悬停态 */
@@ -992,6 +994,18 @@ export class CursorEngine {
     return document.body.classList.contains(GATE_CLASS);
   }
 
+  /** 设置拖拽状态。拖拽期间光标字形位置冻结，避免与拖拽项脱步 */
+  setDragging(dragging: boolean): void {
+    this.dragging = dragging;
+    if (dragging) {
+      // 拖拽开始：冻结当前位置，不再跟随指针
+      this.hideCursorImmediate();
+    } else {
+      // 拖拽结束：若鼠标仍在窗口内，重新显示
+      if (this.inside) this.ensureVisible(true);
+    }
+  }
+
   /**
    * v3.0.23：本窗当前是否真的有一枚在绘制的动态字形。
    * 淡入/淡出过渡期间不算「无字形」——否则守卫会在过渡第一帧提前露出原生光标，
@@ -1035,6 +1049,8 @@ export class CursorEngine {
       return;
     }
     if (!this.cfg.enabled) return;
+    // 拖拽期间光标不跟随、不消失（冻结当前状态）
+    if (this.dragging) return;
 
     // 位置**直接**取事件坐标：不做 lerp、不做缓动追赶 → 显示位置 == 点击位置
     this.pointerX = e.clientX;

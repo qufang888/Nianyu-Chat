@@ -136,6 +136,22 @@
 @property --color-bubble-user-s1 { syntax: '<color>'; inherits: true; initial-value: #95ec69; }
 @property --color-bubble-user-s2 { syntax: '<color>'; inherits: true; initial-value: #95ec69; }
 @property --color-bubble-user-angle { syntax: '<angle>'; inherits: true; initial-value: 135deg; }
+/* v3.0.60 T02：开屏渐变 @property 令牌（<color> 类型，支持 transition 连续插值） */
+@property --color-splash-bg {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: #ededed;
+}
+@property --splash-gradient-from {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: #ededed;
+}
+@property --splash-gradient-to {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: #ededed;
+}
 
 :root {
   --radius: 10px;
@@ -203,6 +219,16 @@
   --titlebar-close-hover-icon: #ffffff;
   --titlebar-border: #e3e3e3;
   --titlebar-blur: 0px;
+  /* v3.0.60 T02：开屏渐变令牌（首帧值，被 splashGradient 工具运行时覆盖） */
+  --color-splash-bg: #ededed;
+  --splash-gradient-from: #ededed;
+  --splash-gradient-to: #ededed;
+  /* v3.0.60 T02 P1-7：小窗聊天气泡字体锁定令牌（主题切换仅变色相/亮度，不变布局属性） */
+  --mini-chat-bubble-font-size: 14px;
+  --mini-chat-bubble-line-height: 1.6;
+  /* v3.0.60 T05：琉璃幻境性能优化——给连续背景位移动画加 will-change 提示，
+     让浏览器将其提升到独立合成层，避免每帧重新光栅化背景渐变。 */
+  --aura-will-change: background-position;
   /* 兜底值（v2.3.43）：主题属性尚未应用的首帧也不至于透明/不可读；各主题会覆盖 */
   --color-panel: #ffffff;
   --color-panel-alt: #f7f7f7;

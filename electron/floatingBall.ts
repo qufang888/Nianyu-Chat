@@ -3,6 +3,8 @@ import path from 'node:path';
 import { getDataManager } from './db';
 // v3.0.1-beta.9：置顶层级统一由 windowLevels 定义（悬浮球 > 桌宠 > 小窗）。
 import { applyAlwaysOnTop, FLOATING_BALL_LEVEL } from './windowLevels';
+// v3.0.60 T04：跨窗口主题同步 IPC
+import { registerRenderer, unregisterRenderer, sendThemeToWindow } from './themeIpc';
 // v3.0.15+：拖动坐标进入原生 setPosition 前的有限数护栏（纯几何，不触碰光标仲裁逻辑）。
 import { isFiniteCoord, safeSetPosition } from './safeWindowGeometry';
 // v2.3.126（QA P1/P2-A）：覆盖关系（covered）与面板可交互态的**单一真源**纯函数模块。
@@ -948,6 +950,9 @@ export function createFloatingBall(): void {
   // macOS 按 level 排序；Windows 上 level 不参与 z_order，最终顺序由
   // reassertFloatingBallOnTop() 的 moveTop() 显式兜底（构造参数不支持 level，创建后显式设置）。
   applyAlwaysOnTop(ballWindow, aot, FLOATING_BALL_LEVEL);
+  // v3.0.60 T04：注册渲染器并预发主题，避免首帧闪变
+  void registerRenderer('ball', ballWindow.webContents);
+  void sendThemeToWindow(ballWindow.webContents);
 
   // ----- 面板窗：320x460，独立定位/独立动画，不抢焦点 -----
   panelWindow = new BrowserWindow({
@@ -969,6 +974,9 @@ export function createFloatingBall(): void {
   });
   panelWindow.setIgnoreMouseEvents(true, { forward: true });
   applyAlwaysOnTop(panelWindow, aot, FLOATING_BALL_LEVEL);
+  // v3.0.60 T04：注册渲染器并预发主题
+  void registerRenderer('panel', panelWindow.webContents);
+  void sendThemeToWindow(panelWindow.webContents);
 
   // ----- 菜单窗：180x140，球右键应用菜单（退出/本次关闭/置顶），独立于面板窗 -----
   // focusable:false 不抢焦点；创建顺序在球/面板之后，且 reassertFloatingBallOnTop() 按
@@ -993,6 +1001,9 @@ export function createFloatingBall(): void {
   });
   menuWindow.setIgnoreMouseEvents(true, { forward: true });
   applyAlwaysOnTop(menuWindow, aot, FLOATING_BALL_LEVEL);
+  // v3.0.60 T04：注册渲染器并预发主题
+  void registerRenderer('menu', menuWindow.webContents);
+  void sendThemeToWindow(menuWindow.webContents);
 
   startCursorPoll(); // 光标轮询（动态光标残留兜底 + hover 电平兜底）
   // v3.0.1-beta.9 QA Round 2 N1：不再在 loadURL 之前对三个 show:false 的隐藏窗做启动期
@@ -1049,6 +1060,10 @@ export function destroyFloatingBall(): void {
     cursorPollTimer = null;
     lastCursorOwner = null; // 重建窗口后重新判定光标所有权
   }
+  // v3.0.60 T04：注销渲染器（在窗口销毁前调用，避免 webContents 已失效）
+  if (ballWindow && !ballWindow.isDestroyed()) unregisterRenderer('ball');
+  if (panelWindow && !panelWindow.isDestroyed()) unregisterRenderer('panel');
+  if (menuWindow && !menuWindow.isDestroyed()) unregisterRenderer('menu');
   if (collapseTimer) {
     clearTimeout(collapseTimer);
     collapseTimer = null;

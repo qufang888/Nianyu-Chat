@@ -1502,6 +1502,11 @@ input[type='range']::-moz-range-thumb {
   opacity: 0.6;
   cursor: default;
 }
+/* v3.0.60 T05：「我不回复」退出动画——点击后元素平滑淡出而非瞬间消失 */
+.idle-awaiting--exiting {
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
 .mention-pop {
   position: absolute;
   bottom: 70px;
@@ -2601,16 +2606,80 @@ body.cursor-native-hidden * {
   align-items: center;
   justify-content: center;
   gap: 16px;
-  background: var(--color-bg-gradient, var(--color-bg));
+  /* v3.0.60 T02：背景使用 @property 注册的 --color-splash-bg 令牌，支持 transition 连续插值，无色阶跳变 */
+  background: var(--color-splash-bg, var(--color-bg));
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  transition: opacity calc(0.5s * var(--anim-speed, 1)) linear;
+  transition:
+    background-color 0.4s ease,
+    opacity calc(0.5s * var(--anim-speed, 1)) linear;
   cursor: pointer;
+  will-change: background-color, opacity;
 }
 .splash.hide {
   opacity: 0;
   pointer-events: none;
 }
+.splash.hide {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ===== Tooltip（v3.0.60 T03）===== */
+.tooltip-manager {
+  position: fixed;
+  z-index: 2147483645;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 260px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm, 6px);
+  background: var(--color-panel, #ffffff);
+  border: 1px solid var(--color-border, #e3e3e3);
+  color: var(--color-text, #1a1a1a);
+  font-size: 12px;
+  line-height: 1.4;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px);
+  will-change: opacity, transform;
+}
+.tooltip-manager.show {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+.tooltip-arrow {
+  position: absolute;
+  width: 0;
+  height: 0;
+  border-color: transparent;
+  border-style: solid;
+  border-width: 6px;
+}
+.tooltip-content {
+  position: relative;
+  z-index: 1;
+}
+
+/* v3.0.60 T02 P1-7：小窗聊天气泡字体稳定性 —— 主题切换仅变色相/亮度，不变布局属性 */
+.mini-chat-bubble {
+  font-size: var(--mini-chat-bubble-font-size, 14px);
+  line-height: var(--mini-chat-bubble-line-height, 1.6);
+  will-change: color, background-color;
+  /* 主题切换时不触发布局重排：仅色相/亮度变化，尺寸与行高锁定 */
+  transition:
+    color 0.3s ease,
+    background-color 0.3s ease;
+}
+.mini-chat-bubble.anim-off {
+  transition: none !important;
+}
+
 .splash-logo {
   font-size: calc(54px * var(--font-scale));
   font-weight: 800;
@@ -5498,6 +5567,8 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   animation-timing-function: linear;
   animation-iteration-count: infinite;
   animation-direction: alternate;
+  /* v3.0.60 T05：会连续改变 background-position，提升到独立合成层避免每帧重光栅化 */
+  will-change: var(--aura-will-change, background-position);
 }
 /* 用户自定义玻璃背景（照片/颜色）→ 停止流动并隐藏叠层（用户素材优先） */
 [data-glass-custom-bg='on'] .app-root::before,
@@ -5545,6 +5616,8 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   animation-timing-function: linear, linear;
   animation-iteration-count: 1, infinite;
   animation-fill-mode: none, none;
+  /* v3.0.60 T05：auraSheen 连续位移背景，提升到独立合成层 */
+  will-change: var(--aura-will-change, background-position);
 }
 
 /* ===== 剧情节点横幅（v2.3.37）：1s 弹入 → 停留 3.5s → 0.6s 渐隐 =====

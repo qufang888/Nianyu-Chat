@@ -230,6 +230,9 @@ export interface NianyuAPI {
 
   onSettingsChanged: (cb: (e: any, data: any) => void) => () => void;
   offSettingsChanged: (cb: (e: any, data: any) => void) => void;
+  // v3.0.60 T02：跨窗口主题同步 IPC（theme:changed 频道）
+  onThemeChanged: (cb: (e: any, data: { theme: string; source: string; sourceWindowId?: string; ts: number }) => void) => () => void;
+  offThemeChanged: (cb: (e: any, data: any) => void) => void;
   onSearchStatus: (cb: (e: any, data: any) => void) => () => void;
   offSearchStatus: (cb: (e: any, data: any) => void) => void;
   onSearchResults: (cb: (e: any, data: any) => void) => () => void;

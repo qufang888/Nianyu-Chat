@@ -47,6 +47,8 @@ import { UpdatePopup } from './components/UpdatePopup';
 import { TutorialOverlay } from './components/TutorialOverlay';
 import { isGroupEnabled } from './utils/animControl';
 import { hasUsableModel } from './utils/modelConfig';
+import { CURSOR_DRAG_STATE_EVENT } from './cursor/DynamicCursor';
+import TooltipManager from './components/TooltipManager';
 import type { Role, QuickImportResult, QuickImportPreviewItem } from './types';
 
 type View = 'chats' | 'contacts' | 'compare' | 'settings' | 'stats' | 'library' | 'moments' | 'characters' | 'diary';
@@ -67,6 +69,7 @@ export default function App() {
   // 两个 ref + 唯一门控函数收口原生光标压制：covered 或 dragging 任一为真且动态光标开启即常驻压制。
   const coveredRef = useRef(false);
   const ballDraggingRef = useRef(false);
+  const dragRef = useRef(false); // HTML5 拖拽状态：拖拽期间光标冻结
   function syncNativeCursorHidden(): void {
     // v3.0.34：字形可见也必须压制原生（导入备份重启首帧 coveredRef=false 的双光标竞态加固）
     if (cursorEnabledRef.current && (coveredRef.current || ballDraggingRef.current || isDynamicGlyphVisible(document))) {
@@ -377,12 +380,28 @@ export default function App() {
             document.body.classList.add(GATE_CLASS);
             document.dispatchEvent(new Event(CURSOR_FORCE_HIDE_EVENT));
           } else document.body.classList.remove(GATE_CLASS);
-          applyCursorNeverBlankGuard(document, dragging || coveredRef.current);
+          applyCursorNeverBlankGuard(document, dragging || coveredRef.current || dragRef.current);
         })
       : () => {};
+
+    // v3.0.60 T03：HTML5 拖拽状态监听——拖拽期间冻结动态光标字形，避免与拖拽项脱步
+    const onDragState = (e: Event) => {
+      const ce = e as CustomEvent<{ dragging: boolean }>;
+      if (!ce.detail) return;
+      dragRef.current = ce.detail.dragging;
+      // 同步通知原生光标守卫（拖拽期间保持压制，避免原生与动态光标共现）
+      applyCursorNeverBlankGuard(document, coveredRef.current || ballDraggingRef.current || dragRef.current);
+      // 派发给 DynamicCursor 引擎
+      document.dispatchEvent(
+        new CustomEvent(CURSOR_DRAG_STATE_EVENT, { detail: { dragging: ce.detail.dragging } })
+      );
+    };
+    document.addEventListener(CURSOR_DRAG_STATE_EVENT, onDragState as EventListener);
+
     return () => {
       offCovered();
       offDragging();
+      document.removeEventListener(CURSOR_DRAG_STATE_EVENT, onDragState as EventListener);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -824,6 +843,8 @@ export default function App() {
       <VideoBubble />
       <ErrorBubble />
       <QueueDock />
+{/* v3.0.60 T03：Tooltip 管理器（全局单例，portal 到 body） */}
+      <TooltipManager />
 {/* v2.3.48：更新提醒弹窗（仅主窗；每版本只弹一次，设置中可永久关闭提醒） */}
       <UpdatePopup />
       {/* v2.3.90：新手引导（可跳过；与初始设置向导互斥，仅在「无人物卡」时出现） */}

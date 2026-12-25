@@ -111,6 +111,8 @@ import { applyAlwaysOnTop, MINI_WINDOW_LEVEL } from './windowLevels';
 import { safeSetPosition } from './safeWindowGeometry';
 // v3.0.31 T04：最大化拖动还原首帧坐标与工作区钳制，渲染层/主进程共用同一纯函数。
 import { computeFirstFrame } from '../src/utils/maxDragRestore';
+// v3.0.60 T02：跨窗口主题同步 IPC（theme:changed 频道广播）
+import { installThemeIpc, registerRenderer, sendThemeToWindow } from './themeIpc';
 // v2.3.97：自绘弹窗桥。接管原先 2 处 dialog.showMessageBox + 9 处
 // dialog.showOpenDialog/showSaveDialog —— 全部改为「推给渲染层弹主题内弹窗 + 等回传」。
 import {
@@ -867,10 +869,13 @@ function createWindow(opts?: { coldStart?: boolean }): void {
     if (b.isMaximized) mainWindow?.maximize();
   });
   // 首次加载完成后推送初始窗口状态（最大化/还原图标同步）
-  mainWindow.webContents.once('did-finish-load', () => {
+  mainWindow.webContents.once('did-finish-load', async () => {
     safeSend(mainWindow, 'window-state-change', mainWindow ? mainWindow.isMaximized() : false);
     // 首屏加载完成后按当前窗口尺寸设定初始缩放
     applyWindowZoom(mainWindow, false);
+    // v3.0.60 T02：注册渲染进程并预推送当前主题，避免首帧闪变
+    registerRenderer('main', mainWindow.webContents);
+    await sendThemeToWindow(mainWindow.webContents);
   });
 
   mainWindow.on('closed', () => {
@@ -980,7 +985,12 @@ function createMiniWindow(): void {
 
   // 小窗整体 UI 随窗口尺寸等比缩放（字体/间距/图标一并缩放），缩放因子基于窗口真实像素、无反馈回路
   miniWindow.on('resize', () => scheduleWindowZoom(miniWindow, true));
-  miniWindow.webContents.once('did-finish-load', () => applyWindowZoom(miniWindow, true));
+  miniWindow.webContents.once('did-finish-load', async () => {
+    applyWindowZoom(miniWindow, true);
+    // v3.0.60 T02：注册渲染进程并预推送当前主题，避免首帧闪变
+    registerRenderer('mini', miniWindow.webContents);
+    await sendThemeToWindow(miniWindow.webContents);
+  });
 
   // 有交互时恢复不透明
   miniWindow.on('focus', () => miniWindow?.setOpacity(1));
@@ -9505,6 +9515,7 @@ app.whenReady().then(() => {
     }
   });
   registerIPC();
+  installThemeIpc();
   createWindow();
   createTray();
   applyMiniSettings();

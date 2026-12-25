@@ -21,6 +21,8 @@ import { api } from './ipc';
 import { installGlobalSoundListeners } from './utils/sound';
 // v2.3.104：玻璃/液态玻璃主题文字对比度看门狗（可读性功能，非动画，独立开关）。
 import { initAutoContrast, setAutoContrastEnabled } from './utils/autoContrast';
+// v3.0.60 T02：跨窗口主题同步预加载（窗口创建前读取主题，避免首帧闪变）
+import { preloadTheme } from './utils/themeSync';
 import type { Lang } from './i18n/translations';
 import './styles/index.css';
 
@@ -52,6 +54,9 @@ api.onAppError?.((data) => {
 
 // #mini 路由 → 快捷聊天小窗；否则渲染主界面
 const isMini = window.location.hash.replace(/^#\/?/, '') === 'mini';
+
+// v3.0.60 T02：预加载当前主题（窗口创建前读取，首帧立即应用，避免闪变）
+void preloadTheme(isMini ? 'mini' : 'main');
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
