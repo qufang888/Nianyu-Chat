@@ -7019,11 +7019,6 @@ function registerIPC(): void {
   ipcMain.handle('chat:syncAutoChat', (_e, payload: { chatId: string; action: 'start' | 'stop' }) => {
     broadcast('chat:autoChatSync', payload);
   });
-  // v3.0.54：主题过渡四档体验实验（仅主进程内存转发给主窗/小窗，绝不写 settings.json）
-  ipcMain.handle('theme:experiment-duration', (_e, seconds: number | null) => {
-    broadcast('theme:experiment-duration', { seconds });
-    return { ok: true };
-  });
   // 窗口间同步：消息变更广播（清空/删除/回滚后通知其他窗口刷新）
   ipcMain.handle('chat:syncMessages', (_e, payload: { chatType: string; chatId: string; action: 'cleared' | 'deleted' | 'rolledBack' }) => {
     broadcast('chat:messagesSync', payload);
@@ -9264,36 +9259,59 @@ function registerIPC(): void {
     }
   );
 
-  // v3.0.15+ 原生框根治：本 handler 是「渲染层坐标 → 主进程原生 setPosition」的直接入口。
-  // 旧实现 `Math.round(x)` / `Math.round(y)` 对 undefined / NaN / 非数字对象会得到 NaN，
-  // 传给 Electron 32 的 setPosition(x, y) 时第二个参数为 NaN ⇒ gin 抛
-  // `Error processing argument at index 1, conversion failure from `（错误串末尾为空），
-  // 冒泡到 uncaughtException → 原生错误框 + app.quit()。
-  // 现在：类型 + 有限数双重校验在 Math.round 之前完成，非法载荷整帧跳过（窗口不动一帧远好过闪到左上角）。
-  ipcMain.on('window-drag-to', (_e, x: number, y: number) => {
-    if (typeof x !== 'number' || typeof y !== 'number') return;
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-    const win = BrowserWindow.fromWebContents(_e.sender);
-    if (!win || win.isDestroyed()) return;
+  // ============================================================================
+  // 【拖拽链路铁律 · v3.0.55 永久固化，禁止回退】
+  // 1. 渲染层 CustomTitleBar.tsx 必须保持 mousemove → api.windowDragTo 1:1 直发，
+  //    **严禁重新引入 rAF 合帧**（会引入 ~1 帧确定性输入延迟）；
+  // 2. 本 handler 必须保持主进程 latest-wins 合帧（setImmediate 只写最后到达的坐标），
+  //    **严禁对每条 IPC 消息同步串行 setPosition**（主线程繁忙时未消费的消息会排队，
+  //    逐条执行旧坐标造成「鼠标已到右边、窗口还在追」的拖拽延迟）；
+  // 3. miniSnapping / MINI_DRAG_SNAP_IDLE_MS / computeMiniSnap 守护不得删除；
+  // 4. 防回归闸门：scripts/verify-drag-latest-wins.mjs。
+  //
+  // 历史：v3.0.51 渲染层 rAF 合帧 → 延迟；v3.0.52 改 1:1 直发消除该延迟，但留下
+  // 「主线程繁忙时 IPC 队列积压」隐患，v3.0.54 负载波动下复现；v3.0.55 在**主进程**
+  // 补 latest-wins 合帧，零额外帧延迟且彻底消除队列积压。
+  // ============================================================================
+  let pendingDrag: { win: BrowserWindow; x: number; y: number } | null = null;
+  let dragFlushScheduled = false;
+  const flushDragTo = (): void => {
+    dragFlushScheduled = false;
+    const p = pendingDrag;
+    pendingDrag = null;
+    if (!p || p.win.isDestroyed()) return;
     // v3.0.36：小窗拖动期在**这里**统一做边缘吸附 + 每帧只写一次位置
-    // （moved 处理器在拖动期内让路，见 MINI_DRAG_SNAP_IDLE_MS），
-    // 消除「拖动每帧 setPosition」与「moved 二次 setPosition」互相覆盖造成的卡顿/回弹。
-    if (win === miniWindow) {
+    // （moved 处理器在拖动期内让路，见 MINI_DRAG_SNAP_IDLE_MS）
+    if (p.win === miniWindow) {
       miniDragAt = Date.now();
-      const b = win.getBounds();
-      const nx = Math.round(x);
-      const ny = Math.round(y);
+      const b = p.win.getBounds();
+      const nx = Math.round(p.x);
+      const ny = Math.round(p.y);
       const wa = screen.getDisplayMatching({ x: nx, y: ny, width: b.width, height: b.height }).workArea;
       const snapped = computeMiniSnap({ x: nx, y: ny, width: b.width, height: b.height }, wa);
       miniSnapping = true;
       try {
-        safeSetPosition(win, snapped.x, snapped.y);
+        safeSetPosition(p.win, snapped.x, snapped.y);
       } finally {
         miniSnapping = false;
       }
       return;
     }
-    safeSetPosition(win, Math.round(x), Math.round(y));
+    safeSetPosition(p.win, Math.round(p.x), Math.round(p.y));
+  };
+  // v3.0.15+ 数值护栏：类型 + 有限数双重校验在 Math.round 之前完成，
+  // 非法载荷整帧跳过（窗口不动一帧远好过 NaN 触发 gin 异常 / 闪到左上角）。
+  ipcMain.on('window-drag-to', (_e, x: number, y: number) => {
+    if (typeof x !== 'number' || typeof y !== 'number') return;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const win = BrowserWindow.fromWebContents(_e.sender);
+    if (!win || win.isDestroyed()) return;
+    // latest-wins：只保留最后一次坐标，同一事件循环批次内的旧坐标全部丢弃。
+    pendingDrag = { win, x, y };
+    if (!dragFlushScheduled) {
+      dragFlushScheduled = true;
+      setImmediate(flushDragTo);
+    }
   });
 
   // ---------- 确认对话框（v2.3.97：已从原生 dialog.showMessageBox 改为自绘）----------

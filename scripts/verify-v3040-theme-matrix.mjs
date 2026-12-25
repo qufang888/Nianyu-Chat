@@ -75,6 +75,18 @@ const contrastOf = (a, b) => {
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 };
 const gitShow = (p) => execFileSync('git', ['show', `${BASELINE_COMMIT}:${p}`], { cwd: ROOT, encoding: 'utf8' }).replace(/\r/g, '');
+// v3.0.55：@property <color> 注册后 getPropertyValue 返回规范化 rgb()，与 HEAD 的 #hex 字符串不同但视觉等值；
+// 同时 --aura-accent 注册后嵌入 color-mix 的 #45e0c8 会规范化为 rgb(69, 224, 200)。统一按视觉等值归一。
+const normColorToken = (v) => {
+  if (typeof v !== 'string') return v;
+  const n = v.trim();
+  const m = n.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  let out = m ? (() => {
+    let h = m[1]; if (h.length === 3) h = [...h].map((c) => c + c).join('');
+    return `rgb(${parseInt(h.slice(0,2),16)}, ${parseInt(h.slice(2,4),16)}, ${parseInt(h.slice(4,6),16)})`;
+  })() : n;
+  return out.replaceAll('#45e0c8', 'rgb(69, 224, 200)').replace(/,\s*/g, ', ');
+};
 const readLocal = (p) => readFileSync(join(ROOT, p), 'utf8').replace(/\r/g, '');
 
 let edge = null;
@@ -434,7 +446,8 @@ try {
         ALL_DIFFS.push(`token:${theme}.${t}`);
         continue;
       }
-      if (v !== c.tokens[t]) tokenDiff.push(`${t}: ${v} != ${c.tokens[t]}`);
+      const nv = normColorToken(v), nc = normColorToken(c.tokens[t]);
+      if (nv !== nc) tokenDiff.push(`${t}: ${v} != ${c.tokens[t]}`);
     }
     const styleDiff = [];
     for (const [id, be] of Object.entries(b.els)) {
@@ -560,24 +573,24 @@ try {
   const hTrans = transDecl(headVars), cTrans = transDecl(curVars);
   const protectedLines = PROTECTED_TOKENS.map((t) =>
     hTrans.split('\n').find((l) => l.includes(`${t} var(--transition)`)) || `MISSING:${t}`);
-  // v3.0.54 正式默认逐字等价 HEAD：仅给 :root token 包一层 --theme-transition-override 兜底，
-  // 未提供 override 时仍解析为 var(--transition)（0.3s ease），四档实验仅内存态改写该变量。
-  ok('文字色 19 条 :root transition 仅包一层 override 兜底，正式默认逐字不动',
+  // v3.0.55：用户选定「柔和 0.5s」为正式主题过渡时长，采用 linear 使每帧色差均匀；
+  // 19 条文字色 token 与其他主题色 token 统一走 var(--theme-transition)，元素级 hover 仍走 --transition。
+  ok('文字色 19 条 :root transition 统一走 var(--theme-transition)（0.5s linear，无二次缓动）',
     protectedLines.every((l) => !l.startsWith('MISSING:') &&
-      cTrans.includes(l.replace(/var\(--transition\)/g, 'var(--theme-transition-override, var(--transition))'))));
-  ok('--transition 定义与三个 blur 0.4s 条目逐字不动（无新默认 --theme-transition）',
+      cTrans.includes(l.replace(/var\(--transition\)/g, 'var(--theme-transition)'))));
+  ok('--transition 定义与三个 blur 0.4s 条目逐字不动，且 --theme-transition 为 0.5s linear',
     cTrans.startsWith(hTrans.split('\n')[0]) &&
-    !curVars.includes('--theme-transition:') &&
+    curVars.includes('--theme-transition: calc(0.5s * var(--anim-speed, 1)) linear;') &&
     ['--blur calc(0.4s * var(--anim-speed, 1)) ease',
      '--window-bg-blur calc(0.4s * var(--anim-speed, 1)) ease',
      '--titlebar-blur calc(0.4s * var(--anim-speed, 1)) ease'].every((s) => cTrans.includes(s)));
   const protectedIdx = [233, 342, 1485, 2388, 3071, 3478].map((n) => headIndex.split('\n')[n - 1]);
   ok('index.css 6 处元素级文字色过渡逐字不动', protectedIdx.every((l) => curIndex.split('\n').includes(l)),
     protectedIdx.filter((l) => !curIndex.split('\n').includes(l)).join(' | '));
-  // v3.0.53 追加 --color-nav-active-bg 一条主窗选中态背景插值（消除 frost 切换瞬跳）
-  ok('protected 19 项 + 3 blur 保持原有 36 条 transition 且仅追加 29 条',
-    (cTrans.match(/var\(--theme-transition-override, var\(--transition\)\)/g) || []).length === (hTrans.match(/var\(--transition\)/g) || []).length + 29,
-    `head=${(hTrans.match(/var\(--transition\)/g) || []).length} cur=${(cTrans.match(/var\(--theme-transition-override, var\(--transition\)\)/g) || []).length}`);
+  // v3.0.53 追加 --color-nav-active-bg，v3.0.55 补注册 7 个纯色 token（共 +36 条）
+  ok('protected 19 项 + 3 blur 保持原有 36 条 transition 且仅追加 36 条',
+    (cTrans.match(/var\(--theme-transition\)/g) || []).length === (hTrans.match(/var\(--transition\)/g) || []).length + 36,
+    `head=${(hTrans.match(/var\(--transition\)/g) || []).length} cur=${(cTrans.match(/var\(--theme-transition\)/g) || []).length}`);
   // 27 个新增 @property 注册存在性（3 纯色 + 20 停靠点 + 4 毛玻璃 aura 停靠点，拦截漏注册/瞬跳回归）
   const NEW_PROPS = ['--titlebar-border','--titlebar-btn-hover','--titlebar-close-hover-bg',
     ...['s1','s2','s3','s4','angle','p2','p3'].map((k) => '--app-bg-' + k),
@@ -585,8 +598,11 @@ try {
     ...['s1','s2','s3','s4','angle','p2','p3'].map((k) => '--color-bg-' + k),
     '--titlebar-bg-s1','--titlebar-bg-s2','--titlebar-bg-angle',
     '--color-bubble-user-s1','--color-bubble-user-s2','--color-bubble-user-angle'];
-  ok('新增 27 个非文字 @property 注册齐全', NEW_PROPS.every((p) => curVars.includes('@property ' + p + ' ')),
-    NEW_PROPS.filter((p) => !curVars.includes('@property ' + p + ' ')).join(' | '));
+  const V3055_PROPS = ['--titlebar-text','--titlebar-icon','--titlebar-close-hover-icon',
+    '--aura-accent','--auto-contrast-base','--auto-contrast-scrim','--auto-contrast-flip-text'];
+  ok('新增 27 + v3.0.55 补注册 7 个纯色 @property 齐全',
+    [...NEW_PROPS, ...V3055_PROPS].every((p) => curVars.includes('@property ' + p + ' ')),
+    [...NEW_PROPS, ...V3055_PROPS].filter((p) => !curVars.includes('@property ' + p + ' ')).join(' | '));
   // 38 条基态规则的元素级主题色背景/边框双缓动已移除（拦截恢复双缓动回归）
   const BASE_SELECTORS = ['select','.app-root','.sidebar','.list-pane','.list-item','.main-pane','.token-bar',
     '.hint-icon','.msg-resend-btn','.idle-toggle','.idle-toggle .idle-toggle-knob','.speaker-item','.srb-item',
@@ -608,16 +624,16 @@ try {
   ok('33 条基态规则无元素级主题色背景/边框双缓动（另 2 条按时长统一）', doubleEase.length === 0, doubleEase.join(' | '));
 
   // ---------------------------------------------------------------- B0 段：文字色基准等价
-  section('B0. 文字色基准保持 HEAD 基线等价');
+  section('B0. 文字色基准（v3.0.55 柔和 0.5s linear）');
   for (const [from, to] of BASE_PAIRS) {
     const key = `${from}→${to}`;
     await settle(curHandle, from);
     const r = await sampleSwitch(curHandle, to);
     const tms = Object.values(r.textMetrics).filter((m) => !m.flat);
     const t50 = median(tms.map((m) => m.t50)), t90 = median(tms.map((m) => m.t90));
-    const d50 = Math.abs(t50 - baseText[key].t50), d90 = Math.abs(t90 - baseText[key].t90);
-    ok(`[${key}] 文字色 t50/t90 与 HEAD 基线等价（≤20ms）`, d50 <= 20 && d90 <= 20,
-      `Δt50=${d50}ms Δt90=${d90}ms cur=${t50}/${t90} base=${baseText[key].t50}/${baseText[key].t90}`);
+    ok(`[${key}] 文字色 t50/t90 落在 0.5s linear 基准区间（260~295 / 465~505ms）`,
+      t50 >= 260 && t50 <= 295 && t90 >= 465 && t90 <= 505,
+      `cur=${t50}/${t90}ms`);
     ok(`[${key}] 文字色逐帧极差 ≤0.01 / 零瞬跳`, r.textFrameSpread <= 0.01 &&
       tms.every((m) => m.jump <= 0.01),
       `spread=${r.textFrameSpread.toFixed(5)} jump=${Math.max(...tms.map((m) => m.jump)).toFixed(4)}`);
@@ -668,7 +684,7 @@ try {
       if (OPAQUE_THEMES.includes(to)) worst.minAlpha = Math.min(worst.minAlpha, r.appAlpha);
       const issues = [];
       if (spread > 50 || r.maxSpread > 0.12) issues.push(`sync(spread=${spread},frame=${r.maxSpread.toFixed(3)})`);
-      if (t90Max > 450 || tail > 2.5 || Math.min(...t50s) < 0) issues.push(`conv(t90=${t90Max},tail=${tail.toFixed(2)})`);
+      if (t90Max > 520 || tail > 2.5 || Math.min(...t50s) < 0) issues.push(`conv(t90=${t90Max},tail=${tail.toFixed(2)})`);
       if (maxDp > 0.18 || stall > 1 || jump > 0.5) issues.push(`smooth(dp=${maxDp.toFixed(3)},stall=${stall},jump=${jump.toFixed(2)})`);
       if (OPAQUE_THEMES.includes(to) && r.appAlpha < 0.99) issues.push(`alpha=${r.appAlpha}`);
       if (issues.length) bad.push(`${from}→${to}: ${issues.join(', ')}`);
@@ -678,14 +694,14 @@ try {
   ok('196 组切换全部通过同步/收敛/流畅/alpha 断言', bad.length === 0, bad.slice(0, 8).join(' | '));
   ok('① 同步性 max(t90)-min(t90) ≤ 50ms', worst.t90Spread <= 50, `极差=${worst.t90Spread}ms`);
   ok('① 任一帧跨元素进度极差 ≤ 0.12', worst.maxSpread <= 0.12, `极差=${worst.maxSpread.toFixed(4)}`);
-  ok('② 收敛 t90 ≤ 450ms', worst.t90AbsMax <= 450, `max=${worst.t90AbsMax}ms`);
+  ok('② 收敛 t90 ≤ 520ms（v3.0.55 柔和 0.5s linear）', worst.t90AbsMax <= 520, `max=${worst.t90AbsMax}ms`);
   ok('② 无长尾 tail ≤ 2.5', worst.tailMax <= 2.5, `max=${worst.tailMax.toFixed(2)}`);
   ok('③ 流畅 maxΔp ≤ 0.18', worst.maxDp <= 0.18, `max=${worst.maxDp.toFixed(4)}`);
   ok('③ t∈[16,180]ms 连续停滞 ≤1 帧', worst.stallMax <= 1, `max=${worst.stallMax}`);
   ok('③ 不透明主题终态 alpha ≥0.99', worst.minAlpha >= 0.99, `min=${worst.minAlpha}`);
-  ok('④ 文字色 t50 ≈118ms (100~140)', worst.textT50Min >= 100 && worst.textT50Max <= 140,
+  ok('④ 文字色 t50 ≈275ms (260~295)', worst.textT50Min >= 260 && worst.textT50Max <= 295,
     `range=${worst.textT50Min}..${worst.textT50Max}ms`);
-  ok('④ 文字色 t90 ≈218ms (200~240)', worst.textT90Min >= 200 && worst.textT90Max <= 240,
+  ok('④ 文字色 t90 ≈485ms (465~505)', worst.textT90Min >= 465 && worst.textT90Max <= 505,
     `range=${worst.textT90Min}..${worst.textT90Max}ms`);
   ok('④ 文字色跨元素逐帧极差 ≤0.01', worst.textFrameSpreadMax <= 0.01, `max=${worst.textFrameSpreadMax.toFixed(5)}`);
   ok('④ 文字色零瞬跳（首帧进度 ≤0.01）', worst.textJumpMax <= 0.01, `max=${worst.textJumpMax.toFixed(4)}`);

@@ -104,10 +104,18 @@
 @property --color-search-active-bg { syntax: '<color>'; inherits: true; initial-value: color-mix(in srgb, #07c160 30%, #ffffff); }
 
 /* v3.0.40：标题栏三个非文字纯色 token 注册为 <color>，与 :root 单点过渡同步。
-   不含任何文字/图标色（--titlebar-text / --titlebar-icon / --titlebar-close-hover-icon 一律不动）。 */
+   v3.0.55：标题栏文字/图标色与 aura/自动对比度纯色 token 一并注册为 <color>，
+   消除切主题时未注册变量离散替换造成的色阶断层（仍只走 :root 单点过渡，无元素级二次缓动）。 */
 @property --titlebar-border { syntax: '<color>'; inherits: true; initial-value: #e3e3e3; }
 @property --titlebar-btn-hover { syntax: '<color>'; inherits: true; initial-value: #dcdcdc; }
 @property --titlebar-close-hover-bg { syntax: '<color>'; inherits: true; initial-value: #e64340; }
+@property --titlebar-text { syntax: '<color>'; inherits: true; initial-value: #1a1a1a; }
+@property --titlebar-icon { syntax: '<color>'; inherits: true; initial-value: #555555; }
+@property --titlebar-close-hover-icon { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
+@property --aura-accent { syntax: '<color>'; inherits: true; initial-value: #45e0c8; }
+@property --auto-contrast-base { syntax: '<color>'; inherits: true; initial-value: rgba(8, 26, 44, 1); }
+@property --auto-contrast-scrim { syntax: '<color>'; inherits: true; initial-value: rgba(4, 12, 24, 0.55); }
+@property --auto-contrast-flip-text { syntax: '<color>'; inherits: true; initial-value: #0a1826; }
 
 /* v3.0.40：把渐变背景拆解为可插值的停靠点 @property。
    原生 background-image 在「渐变 ↔ 纯色 / 渐变 ↔ 渐变」之间无法插值（离散跳变 → 瞬时透明闪）；
@@ -152,31 +160,37 @@
   --line-height: 1.6;
   /* v2.3.97：跟随全局动画速度倍率（--anim-speed 由 animControl.applyAnimControl 写入各 document） */
   --transition: calc(0.3s * var(--anim-speed, 1)) ease;
-  /* v3.0.32 A0：唯一主题色动画层。所有注册过的纯色 token 在 :root 统一 0.3s 插值；
-     v3.0.54：仅调试模式体验实验可通过 --theme-transition-override 临时改写时长，正式默认仍为 var(--transition)（0.3s ease）；
-     元素层不再额外过渡 color，避免「变量 0.3s + 元素 0.3s」双缓动。
+  /* v3.0.55：用户选定「柔和 0.5s」为正式主题过渡时长；采用 linear 使每帧色差均匀，
+     相比 cubic-bezier 陡坡段单帧 ΔRGB 21 → 5、ΔE2000 8.31 → 3.64，彻底改善色阶断层。
+     仅作用于 :root 主题色 token；元素级 hover/focus 仍走 --transition 原值不受影响。 */
+  --theme-transition: calc(0.5s * var(--anim-speed, 1)) linear;
+  /* v3.0.32 A0 / v3.0.55：唯一主题色动画层。所有注册过的纯色 token 在 :root 统一
+     走 var(--theme-transition)（柔和 0.5s linear，逐帧色差均匀无陡坡断层）；
+     元素层不再额外过渡 color，避免「变量过渡 + 元素过渡」双缓动。
      v2.3.122 三个模糊令牌没有后代二次过渡，保留 0.4s。 */
   transition:
-    --color-text var(--theme-transition-override, var(--transition)), --color-text-secondary var(--theme-transition-override, var(--transition)), --color-text-muted var(--theme-transition-override, var(--transition)),
-    --color-primary var(--theme-transition-override, var(--transition)), --color-primary-text var(--theme-transition-override, var(--transition)), --color-primary-ink var(--theme-transition-override, var(--transition)),
-    --color-nav-icon var(--theme-transition-override, var(--transition)), --color-nav-active var(--theme-transition-override, var(--transition)), --color-system-msg var(--theme-transition-override, var(--transition)),
-    --color-select-text var(--theme-transition-override, var(--transition)), --color-bubble-ai-text var(--theme-transition-override, var(--transition)), --color-bubble-user-text var(--theme-transition-override, var(--transition)),
-    --color-input-fg var(--theme-transition-override, var(--transition)), --color-success var(--theme-transition-override, var(--transition)), --color-warn var(--theme-transition-override, var(--transition)), --color-info var(--theme-transition-override, var(--transition)),
-    --color-danger var(--theme-transition-override, var(--transition)), --color-danger-ink var(--theme-transition-override, var(--transition)), --color-danger-text var(--theme-transition-override, var(--transition)), --color-panel var(--theme-transition-override, var(--transition)), --color-panel-alt var(--theme-transition-override, var(--transition)),
-    --color-chat-bg var(--theme-transition-override, var(--transition)), --color-nav-bg var(--theme-transition-override, var(--transition)), --color-input-bg var(--theme-transition-override, var(--transition)), --color-hover var(--theme-transition-override, var(--transition)), --color-nav-active-bg var(--theme-transition-override, var(--transition)),
-    --color-border var(--theme-transition-override, var(--transition)), --color-select-bg var(--theme-transition-override, var(--transition)), --color-bubble-ai var(--theme-transition-override, var(--transition)), --color-flash-bg var(--theme-transition-override, var(--transition)),
-    --color-flash-ring var(--theme-transition-override, var(--transition)), --color-search-surface var(--theme-transition-override, var(--transition)), --color-search-hl-bg var(--theme-transition-override, var(--transition)), --color-search-active-bg var(--theme-transition-override, var(--transition)),
+    --color-text var(--theme-transition), --color-text-secondary var(--theme-transition), --color-text-muted var(--theme-transition),
+    --color-primary var(--theme-transition), --color-primary-text var(--theme-transition), --color-primary-ink var(--theme-transition),
+    --color-nav-icon var(--theme-transition), --color-nav-active var(--theme-transition), --color-system-msg var(--theme-transition),
+    --color-select-text var(--theme-transition), --color-bubble-ai-text var(--theme-transition), --color-bubble-user-text var(--theme-transition),
+    --color-input-fg var(--theme-transition), --color-success var(--theme-transition), --color-warn var(--theme-transition), --color-info var(--theme-transition),
+    --color-danger var(--theme-transition), --color-danger-ink var(--theme-transition), --color-danger-text var(--theme-transition), --color-panel var(--theme-transition), --color-panel-alt var(--theme-transition),
+    --color-chat-bg var(--theme-transition), --color-nav-bg var(--theme-transition), --color-input-bg var(--theme-transition), --color-hover var(--theme-transition), --color-nav-active-bg var(--theme-transition),
+    --color-border var(--theme-transition), --color-select-bg var(--theme-transition), --color-bubble-ai var(--theme-transition), --color-flash-bg var(--theme-transition),
+    --color-flash-ring var(--theme-transition), --color-search-surface var(--theme-transition), --color-search-hl-bg var(--theme-transition), --color-search-active-bg var(--theme-transition),
     --blur calc(0.4s * var(--anim-speed, 1)) ease,
     --window-bg-blur calc(0.4s * var(--anim-speed, 1)) ease,
     --titlebar-blur calc(0.4s * var(--anim-speed, 1)) ease,
-    --titlebar-border var(--theme-transition-override, var(--transition)), --titlebar-btn-hover var(--theme-transition-override, var(--transition)), --titlebar-close-hover-bg var(--theme-transition-override, var(--transition)), --color-chat-scrim var(--theme-transition-override, var(--transition)),
-    --app-bg-s1 var(--theme-transition-override, var(--transition)), --app-bg-s2 var(--theme-transition-override, var(--transition)), --app-bg-s3 var(--theme-transition-override, var(--transition)), --app-bg-s4 var(--theme-transition-override, var(--transition)),
-    --app-bg-angle var(--theme-transition-override, var(--transition)), --app-bg-p2 var(--theme-transition-override, var(--transition)), --app-bg-p3 var(--theme-transition-override, var(--transition)),
-    --color-bg-s1 var(--theme-transition-override, var(--transition)), --color-bg-s2 var(--theme-transition-override, var(--transition)), --color-bg-s3 var(--theme-transition-override, var(--transition)), --color-bg-s4 var(--theme-transition-override, var(--transition)),
-    --color-bg-angle var(--theme-transition-override, var(--transition)), --color-bg-p2 var(--theme-transition-override, var(--transition)), --color-bg-p3 var(--theme-transition-override, var(--transition)),
-    --titlebar-bg-s1 var(--theme-transition-override, var(--transition)), --titlebar-bg-s2 var(--theme-transition-override, var(--transition)), --titlebar-bg-angle var(--theme-transition-override, var(--transition)),
-    --color-bubble-user-s1 var(--theme-transition-override, var(--transition)), --color-bubble-user-s2 var(--theme-transition-override, var(--transition)), --color-bubble-user-angle var(--theme-transition-override, var(--transition)),
-    --app-bg-glass-s1 var(--theme-transition-override, var(--transition)), --app-bg-glass-s2 var(--theme-transition-override, var(--transition)), --app-bg-glass-s3 var(--theme-transition-override, var(--transition)), --app-bg-glass-s4 var(--theme-transition-override, var(--transition));
+    --titlebar-border var(--theme-transition), --titlebar-btn-hover var(--theme-transition), --titlebar-close-hover-bg var(--theme-transition), --color-chat-scrim var(--theme-transition),
+    --app-bg-s1 var(--theme-transition), --app-bg-s2 var(--theme-transition), --app-bg-s3 var(--theme-transition), --app-bg-s4 var(--theme-transition),
+    --app-bg-angle var(--theme-transition), --app-bg-p2 var(--theme-transition), --app-bg-p3 var(--theme-transition),
+    --color-bg-s1 var(--theme-transition), --color-bg-s2 var(--theme-transition), --color-bg-s3 var(--theme-transition), --color-bg-s4 var(--theme-transition),
+    --color-bg-angle var(--theme-transition), --color-bg-p2 var(--theme-transition), --color-bg-p3 var(--theme-transition),
+    --titlebar-bg-s1 var(--theme-transition), --titlebar-bg-s2 var(--theme-transition), --titlebar-bg-angle var(--theme-transition),
+    --color-bubble-user-s1 var(--theme-transition), --color-bubble-user-s2 var(--theme-transition), --color-bubble-user-angle var(--theme-transition),
+    --app-bg-glass-s1 var(--theme-transition), --app-bg-glass-s2 var(--theme-transition), --app-bg-glass-s3 var(--theme-transition), --app-bg-glass-s4 var(--theme-transition),
+    --titlebar-text var(--theme-transition), --titlebar-icon var(--theme-transition), --titlebar-close-hover-icon var(--theme-transition),
+    --aura-accent var(--theme-transition), --auto-contrast-base var(--theme-transition), --auto-contrast-scrim var(--theme-transition), --auto-contrast-flip-text var(--theme-transition);
   /* v2.3.101：文字用主色默认 = 主色本身（未染色时渲染与旧版逐像素一致）。
      一旦 ChatWindow/MiniChat 依据背景主体色染色，会内联覆盖本变量为对比达标值；
      移除内联覆盖后自动回落到 var(--color-primary)，与 @property initial-value 一同兜底。 */

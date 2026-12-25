@@ -285,6 +285,24 @@ input[type='range']::-moz-range-thumb {
 }
 
 /* 中间列表 */
+/* v3.0.55：聊天侧边栏收起/弹出线性动画载体（始终挂载，收起仅宽度归零并裁剪）。
+   与 .advanced-body / .inactive-folder-body 同为 panel 组，受全局动画三档总控控制。 */
+.sidebar-pane {
+  width: var(--list-width);
+  flex-shrink: 0;
+  overflow: hidden;
+  transition: width calc(0.28s * var(--anim-speed, 1)) linear;
+}
+.sidebar-pane.collapsed {
+  width: 0;
+  pointer-events: none;
+}
+.sidebar-pane > .list-pane {
+  width: var(--list-width);
+  min-width: var(--list-width);
+  max-width: var(--list-width);
+  flex-shrink: 0;
+}
 .list-pane {
   width: var(--list-width);
   min-width: 220px;

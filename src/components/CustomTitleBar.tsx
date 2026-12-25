@@ -145,10 +145,12 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
   useEffect(() => {
     const title = titleRef.current;
     if (!title) return;
-    // v3.0.52：拖动时直接发送 windowDragTo，不再通过 rAF 合帧。
-    // rAF 合帧本意是减少过多 setPosition 导致的 DWM 重合成卡顿，但引入了 ~1 帧（16.67ms@60Hz）
-    // 的确定性输入延迟，表现为「鼠标已移到右边，窗口还在跟」。现代硬件上原生 setPosition 足够快，
-    // 主进程已有 miniSnapping / MINI_DRAG_SNAP_IDLE_MS 守护，无需渲染层再合帧。
+    // 【拖拽链路铁律 · v3.0.55 永久固化，禁止回退】
+    // 渲染层必须保持 mousemove → api.windowDragTo 1:1 直发，**严禁重新引入 rAF 合帧**：
+    // v3.0.51 的 rAF 合帧引入了 ~1 帧（16.67ms@60Hz）确定性输入延迟（「鼠标已移到右边，
+    // 窗口还在跟」）；v3.0.52 移除后正常。队列积压由主进程 electron/main.ts 的
+    // window-drag-to latest-wins 合帧（setImmediate）负责，两端分工不可互换。
+    // 防回归闸门：scripts/verify-drag-latest-wins.mjs。
     const onMouseMove = async (e: MouseEvent): Promise<void> => {
       if (!dragRef.current) return;
       // v3.0.36：按键已松开却丢了 mouseup（窗口外松手被系统吞 / 焦点被抢）→ 就地收尾；
