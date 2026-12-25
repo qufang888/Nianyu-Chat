@@ -230,9 +230,10 @@ console.log('\n【断言 5】16 处既有 + 1 处 v3.0.18 日记新增调用点�
     'src/components/RoleList.tsx',
     'src/components/SelfRoleSettings.tsx',
   ];
-  // Settings.tsx 保留 4 处与备份/还原无关的确认；v3.0.19 起还原相关 2 处平移到 Host。
+  // Settings.tsx 保留 5 处与备份/还原无关的确认（技能恢复 / 技能删除 / 声音主题删除 / 模型删除 / 群组删除）；
+  // v3.0.19 起还原相关 2 处平移到 Host。
   const settingsCalls = (read(path.join(SRC, 'components', 'Settings.tsx')).match(callRe) || []).length;
-  check('Settings.tsx 的 4 处既有 showConfirm 调用点仍在', settingsCalls === 4, `实际 ${settingsCalls} 处`);
+  check('Settings.tsx 的 5 处既有 showConfirm 调用点仍在', settingsCalls === 5, `实际 ${settingsCalls} 处`);
   const hostSrc = read(path.join(SRC, 'components', 'BackupRestoreHost.tsx'));
   const hostCalls = (hostSrc.match(callRe) || []).length;
   check('BackupRestoreHost 承接还原的 2 处自绘确认（高版本告警 + 二次确认）', hostCalls === 2, `实际 ${hostCalls} 处`);
