@@ -41,7 +41,13 @@ export interface FatalErrorInfo {
   theme?: string;
 }
 
-export function showFatalErrorWindow(info: FatalErrorInfo): void {
+/**
+ * v3.0.57：显示致命错误自绘窗，并在窗口真正关闭后通过 onClosed 交还退出时机。
+ * 窗口先 show:false 创建，等 ready-to-show / did-finish-load 才显示，避免调用方
+ * 立即 app.quit() 把尚未加载完成的 data URL 窗口一起销毁（用户连错误码都看不到）。
+ * @returns 错误窗实例，便于调用方判活
+ */
+export function showFatalErrorWindow(info: FatalErrorInfo, onClosed?: () => void): BrowserWindow {
   const themeCss = loadThemeCss();
   const html = `<!doctype html><html lang="zh"><head><meta charset="utf-8">
 <style>${themeCss}
@@ -71,9 +77,22 @@ button{padding:6px 18px;border:1px solid var(--color-border);border-radius:var(-
     height: 420,
     frame: false,
     resizable: false,
-    show: true,
+    show: false,
     backgroundColor: '#1f2329',
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
   });
-  win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+  let shown = false;
+  const reveal = (): void => {
+    if (shown || win.isDestroyed()) return;
+    shown = true;
+    win.show();
+  };
+  win.once('ready-to-show', reveal);
+  win.webContents.once('did-finish-load', reveal);
+  win.once('closed', () => { onClosed?.(); });
+  void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`).catch(() => {
+    // data URL 加载失败时仍显示窗口，避免用户在无任何提示的情况下静默退出
+    reveal();
+  });
+  return win;
 }

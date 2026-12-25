@@ -360,7 +360,7 @@ export const MomentsView: React.FC = () => {
           className="moments-filter"
           value={filterSelf}
           onChange={setFilterSelf}
-          data-custom-title={t('moments.selfRoleFilter')}
+          title={t('moments.selfRoleFilter')}
           options={[
             { value: '', label: t('moments.allSelfRoles') },
             ...selfRoles.map((r) => ({ value: r.id, label: r.name })),
@@ -377,7 +377,7 @@ export const MomentsView: React.FC = () => {
               setDailyMomentLimit(v);
               api.saveSettings({ dailyMomentLimit: v });
             }}
-            data-custom-title={t('moments.globalDailyLimitHint')}
+            title={t('moments.globalDailyLimitHint')}
             options={[
               ...(![1, 3, 5, 10, 20, 0].includes(dailyMomentLimit)
                 ? [{ value: String(dailyMomentLimit), label: String(dailyMomentLimit) }]

@@ -191,6 +191,8 @@ function createEngine(dom) {
     inside: true, hidden: false, edgeNative: false, imgFailed: false,
     fadeState: 'none', opacity: 1, idleTimer: 0,
     cancelIdleHide() {}, resetParticles() {}, clearFx() {}, refreshGlyphVisibility() {}, stopLoop() {},
+    // v3.0.57：hideCursorImmediate 同时停止屏幕坐标兜底轮询（桩仅需提供接口）
+    stopScreenFallback() {},
     hasRenderableGlyph() {
       return this.cfg.enabled && !this.hidden && !this.edgeNative && !this.imgFailed &&
         !dom.has('cursor-gate-off') && this.fadeState === 'none' && this.opacity > 0.001 && this.pointerX > -9000;

@@ -605,6 +605,82 @@ console.log('\n【断言 12】确认框按钮文案 10 语言齐备（不得只�
 }
 
 // ────────────────────────────────────────────────────────────────────────────
+// 断言 13（v3.0.57）：DOM 原生 title 属性恒为 0；自定义组件的 title prop 白名单明确，
+//                     且自定义组件调用点不得接收 data-custom-title（fe9d9b0 误改防复发）
+// ────────────────────────────────────────────────────────────────────────────
+console.log('\n【断言 13】DOM title= 恒为 0，自定义组件只用 title prop');
+{
+  /** 提取 JSX <Tag ...> 的属性文本（跳过 {} / () / 字符串内的 '>'） */
+  function jsxTagAttrs(src, tagName) {
+    const out = [];
+    const re = new RegExp(`<${tagName}(?=[\\s/>])`, 'g');
+    let m;
+    while ((m = re.exec(src))) {
+      let i = m.index + m[0].length;
+      let depth = 0;
+      let quote = '';
+      let attrs = '';
+      while (i < src.length) {
+        const c = src[i];
+        if (quote) {
+          attrs += c;
+          if (c === '\\' && i + 1 < src.length) { attrs += src[i + 1]; i += 2; continue; }
+          if (c === quote) quote = '';
+          i++; continue;
+        }
+        if (c === '"' || c === "'" || c === '`') { quote = c; attrs += c; i++; continue; }
+        if (c === '{' || c === '(' || c === '[') { depth++; attrs += c; i++; continue; }
+        if (c === '}' || c === ')' || c === ']') { depth--; attrs += c; i++; continue; }
+        if (depth === 0 && (c === '>' || (c === '/' && src[i + 1] === '>'))) break;
+        attrs += c;
+        i++;
+      }
+      out.push(attrs);
+    }
+    return out;
+  }
+
+  // 白名单：这些自定义 React 组件自己接收 title prop 并内部输出 DOM data-custom-title
+  const CUSTOM_COMPONENTS = ['ConfirmDialog', 'FilePickerModal', 'SelectMenu', 'CustomSelect', 'ComboBox', 'ImageCropper'];
+  const domTitleHits = [];
+  const badCustomProps = [];
+  const customTitleCalls = new Map(CUSTOM_COMPONENTS.map((c) => [c, 0]));
+  for (const f of srcFiles) {
+    const code = readCode(f);
+    if (!code) continue;
+    // 1) 所有小写 DOM 标签上不得出现原生 title=（data-custom-title 不算）
+    const tags = new Set((code.match(/<([a-z][a-z0-9-]*)(?=[\s/>])/g) || []).map((s) => s.slice(1)));
+    for (const tag of tags) {
+      for (const attrs of jsxTagAttrs(code, tag)) {
+        if (/(?<![\w-])title\s*=/.test(attrs)) domTitleHits.push(path.relative(ROOT, f) + ' <' + tag + '>');
+      }
+    }
+    // 2) 自定义组件调用点不得接收 data-custom-title=；记录 title= 使用数
+    for (const comp of CUSTOM_COMPONENTS) {
+      const attrsList = jsxTagAttrs(code, comp);
+      for (const attrs of attrsList) {
+        if (/data-custom-title\s*=/.test(attrs)) badCustomProps.push(path.relative(ROOT, f) + ' <' + comp + '>');
+        if (/(?<![\w-])title\s*=/.test(attrs)) customTitleCalls.set(comp, customTitleCalls.get(comp) + 1);
+      }
+    }
+  }
+  check('DOM 元素原生 title= 恒为 0（全部走 data-custom-title 自绘气泡）',
+    domTitleHits.length === 0, domTitleHits.slice(0, 5).join(', '));
+  check('自定义组件调用点不得接收 data-custom-title（白名单组件只认 title prop）',
+    badCustomProps.length === 0, badCustomProps.join(', '));
+  check('白名单组件存在真实 title prop 调用（白名单不是空转）',
+    [...customTitleCalls.values()].reduce((a, b) => a + b, 0) > 0,
+    JSON.stringify(Object.fromEntries(customTitleCalls)));
+  // 最严重的两个宿主：确认弹窗标题栏 + 文件选择器标题必须确实传 title
+  const confirmHost = readCode(path.join(SRC, 'components', 'ConfirmHost.tsx'));
+  const pickerHost = readCode(path.join(SRC, 'components', 'FilePickerHost.tsx'));
+  check('ConfirmHost 的 <ConfirmDialog> 传入 title（aria-labelledby 不丢）',
+    /<ConfirmDialog[\s\S]{0,400}?\btitle=\{active\.title/.test(confirmHost));
+  check('FilePickerHost 的 <FilePickerModal> 传入 title',
+    /<FilePickerModal[\s\S]{0,400}?\btitle=\{active\.title/.test(pickerHost));
+}
+
+// ────────────────────────────────────────────────────────────────────────────
 // 汇总
 // ────────────────────────────────────────────────────────────────────────────
 console.log('\n' + '─'.repeat(70));

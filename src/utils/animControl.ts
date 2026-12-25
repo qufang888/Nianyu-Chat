@@ -274,6 +274,8 @@ export const ANIM_GROUPS: AnimGroupDef[] = [
       '.theme-card',
       // v3.0.56：自绘视频控制条（opacity/background 走 var(--transition)）
       '.theme-video-controls',
+      // v3.0.57：刷新界面整块淡入（ChatWindow 根容器）归 theme 组三档门控
+      '.chat-refresh-flash',
       // v3.0.31 主题渐变同步：向导弹窗内新补齐的主题色过渡区域必须一并登记，
       // 否则自定义档关掉 theme 组时这些元素仍会渐变（绕过三档动画开关）。
       '.ob-modal .modal-head',

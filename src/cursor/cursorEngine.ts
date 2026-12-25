@@ -50,6 +50,15 @@ import {
 import { clampNumber, clampRatio, computeCursorDrawSize, hotspotToOffset } from './cursorImage';
 import { clearAllNativeSuppression, restoreNativeIfNoGlyph } from './nativeCursorGuard';
 
+// v3.0.57：原生 <input type="range"> / 滚动条 thumb 拖动期间，Chromium 由 UI 线程捕获指针、
+// 停止向 DOM 派发 mousemove，字形会冻结。仅在「按住鼠标且 DOM mousemove 停止」时以 16ms
+// 轮询主进程真实屏幕光标，按 mousedown 记录的 (screenX - clientX) 偏移换算回 client 坐标。
+const SCREEN_FALLBACK_POLL_MS = 16;
+/** DOM mousemove 静默多久后启用兜底（2 帧，避免正常拖动多打一次 IPC） */
+const SCREEN_FALLBACK_ENGAGE_MS = 32;
+/** DOM mousemove 恢复后的宽限，避免兜底与 DOM 事件反复抢占导致抖动 */
+const SCREEN_FALLBACK_RESUME_GRACE_MS = 100;
+
 // ===== 对外类型 =====
 
 /** 引擎需要操控的两个宿主元素（由 React 层通过 portal 渲染到 document.body） */
@@ -132,6 +141,15 @@ export class CursorEngine {
   private lastFrameTime = 0;
   /** 交互检测节流定时器 */
   private interactionTimer = 0;
+  /** v3.0.57：按下鼠标时的屏幕↔视口校准偏移（screenX - clientX） */
+  private screenCalibration: { offsetX: number; offsetY: number } | null = null;
+  private screenFallbackTimer = 0;
+  private screenFallbackEngaged = false;
+  private screenFallbackResumeUntil = 0;
+  private screenPollInFlight = false;
+  private lastDomMoveAt = 0;
+  private lastScreenGlyphX = OFFSCREEN;
+  private lastScreenGlyphY = OFFSCREEN;
 
   // ---- 动画 ----
   private rafId = 0;
@@ -217,6 +235,7 @@ export class CursorEngine {
     this.unbindListeners();
     this.stopLoop();
     this.cancelIdleHide();
+    this.stopScreenFallback();
     if (this.interactionTimer) {
       clearTimeout(this.interactionTimer);
       this.interactionTimer = 0;
@@ -851,6 +870,7 @@ export class CursorEngine {
    */
   private hideCursorImmediate(): void {
     this.cancelIdleHide();
+    this.stopScreenFallback();
     this.fadeState = 'none';
     this.opacity = 1;
     // 位置打回离屏哨兵：下次进入时第一个指针事件直接落到指针处，不从陈旧位置追过来
@@ -1028,9 +1048,87 @@ export class CursorEngine {
     this.enforceNativeCursorFallback();
   };
 
+  /** v3.0.57：停止原生滑块/滚动条拖动的屏幕坐标兜底轮询 */
+  private stopScreenFallback(): void {
+    if (this.screenFallbackTimer) {
+      window.clearInterval(this.screenFallbackTimer);
+      this.screenFallbackTimer = 0;
+    }
+    this.screenCalibration = null;
+    this.screenFallbackEngaged = false;
+    this.screenFallbackResumeUntil = 0;
+    this.screenPollInFlight = false;
+    this.lastScreenGlyphX = OFFSCREEN;
+    this.lastScreenGlyphY = OFFSCREEN;
+  }
+
+  /** v3.0.57：按住鼠标时记录最近一次 {clientX, clientY, screenX, screenY} 校准偏移 */
+  private calibrateScreenOffset(e: MouseEvent): void {
+    const offsetX = e.screenX - e.clientX;
+    const offsetY = e.screenY - e.clientY;
+    if (!Number.isFinite(offsetX) || !Number.isFinite(offsetY)) return;
+    this.screenCalibration = { offsetX, offsetY };
+    this.lastDomMoveAt = performance.now();
+    this.lastScreenGlyphX = e.clientX;
+    this.lastScreenGlyphY = e.clientY;
+  }
+
+  /**
+   * v3.0.57：DOM mousemove 停止期间，以主进程真实屏幕光标驱动字形。
+   * 换算出的 client 坐标严格无 lerp / 缓动；仅坐标变化时写 glyph；不新建第二个光标层。
+   */
+  private pollScreenCursor = async (): Promise<void> => {
+    const cal = this.screenCalibration;
+    if (!cal || this.isGated()) {
+      this.stopScreenFallback();
+      if (this.isGated()) this.enforceNativeCursorFallback();
+      return;
+    }
+    if (this.hidden || !this.cfg.enabled) {
+      this.stopScreenFallback();
+      return;
+    }
+    const now = performance.now();
+    if (!this.screenFallbackEngaged) {
+      if (now < this.screenFallbackResumeUntil || now - this.lastDomMoveAt < SCREEN_FALLBACK_ENGAGE_MS) return;
+      this.screenFallbackEngaged = true;
+    }
+    const getPoint = window.api?.cursorScreenPoint;
+    if (!getPoint) {
+      this.stopScreenFallback();
+      return;
+    }
+    if (this.screenPollInFlight) return;
+    this.screenPollInFlight = true;
+    try {
+      const pt = await getPoint.call(window.api);
+      // IPC 飞行期间可能已 mouseup / DOM mousemove 恢复 / 门控 → 丢弃本次结果
+      if (this.screenCalibration !== cal || !this.screenFallbackEngaged || this.isGated() ||
+          this.hidden || !this.cfg.enabled) return;
+      if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return;
+      const cx = pt.x - cal.offsetX;
+      const cy = pt.y - cal.offsetY;
+      if (cx === this.lastScreenGlyphX && cy === this.lastScreenGlyphY) return;
+      this.pointerX = cx;
+      this.pointerY = cy;
+      this.inside = true;
+      this.lastMoveTime = performance.now();
+      this.ensureVisible(true);
+      this.updateGlyphAt(cx, cy);
+      this.lastScreenGlyphX = cx;
+      this.lastScreenGlyphY = cy;
+    } catch {
+      // IPC 失败（窗口销毁等）→ 静默停轮询，不影响正常 DOM 链路
+      this.stopScreenFallback();
+    } finally {
+      this.screenPollInFlight = false;
+    }
+  };
+
   private onMouseMove = (e: MouseEvent): void => {
     // 门控（悬浮球穿透区 / 被其它窗口覆盖）：忽略指针，不响应、不显示字形
     if (this.isGated()) {
+      this.stopScreenFallback();
       this.enforceNativeCursorFallback();
       return;
     }
@@ -1041,6 +1139,15 @@ export class CursorEngine {
     this.pointerY = e.clientY;
     this.inside = true;
     this.lastMoveTime = performance.now();
+
+    // v3.0.57：DOM mousemove 恢复 → 停用兜底并给 100ms 宽限，避免两条链路抖动
+    if (this.screenCalibration) {
+      this.calibrateScreenOffset(e);
+      if (this.screenFallbackEngaged) {
+        this.screenFallbackEngaged = false;
+        this.screenFallbackResumeUntil = performance.now() + SCREEN_FALLBACK_RESUME_GRACE_MS;
+      }
+    }
 
     // 指针进入窗口 → 一步到位全显（不淡入）
     this.ensureVisible(true);
@@ -1064,9 +1171,16 @@ export class CursorEngine {
       this.scaleTarget = 1;
     }
     this.updateGlyphAt(e.clientX, e.clientY);
+    // v3.0.57：启动 16ms 屏幕坐标兜底；DOM mousemove 正常时轮询会立即让路
+    this.stopScreenFallback();
+    this.calibrateScreenOffset(e);
+    this.screenFallbackEngaged = false;
+    this.screenFallbackResumeUntil = 0;
+    this.screenFallbackTimer = window.setInterval(() => { void this.pollScreenCursor(); }, SCREEN_FALLBACK_POLL_MS);
   };
 
   private onMouseUp = (): void => {
+    this.stopScreenFallback();
     const next = this.detectInteractive();
     if (next !== this.hoverState) {
       this.hoverState = next;
@@ -1101,6 +1215,7 @@ export class CursorEngine {
 
   private onBlur = (): void => {
     this.cancelIdleHide();
+    this.stopScreenFallback();
     if (this.fadeState !== 'out') this.hideCursor();
   };
 
@@ -1110,6 +1225,7 @@ export class CursorEngine {
   };
 
   private onVisibilityChange = (): void => {
+    this.stopScreenFallback();
     if (document.hidden) {
       // 页面被隐藏时 rAF 会被节流甚至停摆 → 走确定性复位路径
       this.hideCursorImmediate();

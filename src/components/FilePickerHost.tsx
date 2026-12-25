@@ -85,7 +85,7 @@ const FilePickerHost: React.FC = () => {
     <FilePickerModal
       open={visible}
       kind={active.kind}
-      data-custom-title={active.title}
+      title={active.title}
       filters={active.filters}
       multiple={active.multiple}
       defaultName={active.defaultName}
