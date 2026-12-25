@@ -156,7 +156,7 @@ export const ChatModelPicker: React.FC<{ chatType: string; chatId: string }> = (
         createPortal(
           // 遮罩与面板拆成两个 portal：遮罩随 open 立即消失（否则缩入期间会拦截全屏点击），
           // 面板则由 useRetract 保留 160ms 播放缩入动画后再卸载。
-          <div style={{ position: 'fixed', inset: 0, zIndex: 2147483645 }} onMouseDown={() => setOpen(false)} />,
+          <div style={{ position: 'absolute', inset: 0, zIndex: 2147483645 }} onMouseDown={() => setOpen(false)} />,
           document.body,
         )}
       {picker.shown &&
@@ -164,7 +164,7 @@ export const ChatModelPicker: React.FC<{ chatType: string; chatId: string }> = (
           <div
             className={`chat-model-picker${picker.leaving ? ' leaving' : ''}`}
             style={{
-              position: 'fixed', left: picker.shown.left, top: picker.shown.top, width: 300,
+              position: 'absolute', left: picker.shown.left, top: picker.shown.top, width: 300, transform: 'none',
               zIndex: 2147483646, padding: 8,
               display: 'flex', flexDirection: 'column', maxHeight: 340, boxSizing: 'border-box',
             }}
