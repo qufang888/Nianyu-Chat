@@ -1,6 +1,6 @@
 {
   "name": "nianyu-client",
-  "version": "3.0.58",
+  "version": "3.0.59",
   "description": "念语 - AI 数字人聊天客户端 (Electron + React + TypeScript)",
   "main": "dist-electron/electron/main.js",
   "author": "前方",
@@ -88,12 +88,12 @@
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@pixiv/three-vrm": "^3.4.0",
     "adm-zip": "^0.5.16",
+    "iconv-lite": "^0.7.3",
     "pixi-live2d-display": "^0.4.0",
     "pixi.js": "^6.5.10",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "three": "^0.170.0",
-    "iconv-lite": "^0.7.3"
+    "three": "^0.170.0"
   },
   "devDependencies": {
     "@types/adm-zip": "^0.5.5",
@@ -104,8 +104,10 @@
     "@vitejs/plugin-react": "^4.3.2",
     "electron": "^32.1.2",
     "electron-builder": "^26.15.3",
+    "jsdom": "^31.3.0",
     "typescript": "^5.6.2",
-    "vite": "^5.4.8"
+    "vite": "^5.4.8",
+    "vitest": "^2.1.9"
   },
   "build": {
     "appId": "com.chiyo.nianyu",
