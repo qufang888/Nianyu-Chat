@@ -1,10 +1,18 @@
 import React, { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-// 设置项说明提示（v2.3.34）
+// 设置项说明提示（v2.3.34 / v3.0.59 统一视觉规范）
 // 设计目标：设置界面不再大面积铺灰色小字说明，改为在「要说明的内容」旁边放一个「！」图标，
 // 只有鼠标悬停（或键盘聚焦）在该图标上时才弹出说明。浮层用 Portal 挂到 body + fixed 定位，
 // 避免被设置面板的滚动容器裁剪。
+//
+// v3.0.59 统一视觉规范：
+// - 圆角 var(--radius-sm)（6px）
+// - 背景 var(--color-panel)
+// - 文字 var(--color-text)，12px / 行高 1.4
+// - 边框 1px var(--color-border)
+// - 内边距 8px / 5px
+// - 最大宽度 240px
 export const Hint: React.FC<{ text?: React.ReactNode; label?: string }> = ({ text, label }) => {
   const iconRef = useRef<HTMLSpanElement>(null);
   const [anchor, setAnchor] = useState<{ left: number; top?: number; bottom?: number } | null>(null);

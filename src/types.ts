@@ -2305,3 +2305,26 @@ export interface ReconcileResult {
   ok: boolean;
   deltas: Record<string, number>;
 }
+
+/** ===== Tooltip 区域与方向类型（v3.0.59）=====
+ * TooltipZone：锚点所在 UI 区域，决定 Tooltip 出现方向的优先级
+ * TooltipPlacement：Tooltip 最终出现的方向
+ */
+export type TooltipZone = 'LEFT_NAV' | 'TOP_TOOLBAR' | 'BOTTOM_TOOLBAR' | 'RIGHT_PANEL' | 'DEFAULT';
+
+export type TooltipPlacement = 'top' | 'bottom' | 'left' | 'right';
+
+/** Tooltip 方向优先级配置：按区域确定候选方向的尝试顺序 */
+export interface TooltipZonePriority {
+  zone: TooltipZone;
+  priority: TooltipPlacement[];
+}
+
+/** 各区域的 Tooltip 方向优先级 */
+export const TOOLTIP_ZONE_PRIORITY: Record<TooltipZone, TooltipPlacement[]> = {
+  LEFT_NAV: ['right', 'left', 'top', 'bottom'],
+  TOP_TOOLBAR: ['bottom', 'top', 'left', 'right'],
+  BOTTOM_TOOLBAR: ['top', 'bottom', 'left', 'right'],
+  RIGHT_PANEL: ['left', 'right', 'top', 'bottom'],
+  DEFAULT: ['bottom', 'top', 'left', 'right'],
+};

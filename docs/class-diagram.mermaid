@@ -1,115 +1,130 @@
-%% 核心数据结构与接口类图
-%% 源自 ARCH-anim-panel-3050-release.md 第 3 节
+%%{init: {'theme': 'base', 'themeVariables': { 'primaryColor': '#5ad1f5', 'primaryTextColor': '#04222e', 'primaryBorderColor': '#04222e', 'lineColor': '#5ad1f5', 'secondaryColor': '#f59e0b', 'tertiaryColor': '#3b82f6'}}}%%
 
 classDiagram
-    %% 数据模型
-    class SelectOption {
-        <<interface>>
-        +string value
-        +React.ReactNode label
-        +boolean disabled
-        +React.ReactNode tooltip
-    }
-
-    class SelectMenuProps {
-        <<interface>>
-        +string value
-        +function onChange(value: string)
-        +SelectOption[] options
-        +boolean disabled
-        +string className
-        +CSSProperties style
-        +string title
-        +string placeholder
-    }
-
-    class RetractState {
-        <<interface>>
-        +T|null shown
-        +boolean leaving
-    }
-
-    class AnimGroupDef {
-        <<interface>>
-        +string id
-        +string labelKey
-        +string[] selectors
-        +Partial<Record<AnimDocKind, string[]>> docSelectors
-    }
-
     class AppSettings {
         <<interface>>
-        +boolean enableAnimations
-        +'all-on'|'all-off'|'custom' animMode
-        +Record<string, boolean> animGroups
-        +number animSpeed
-        +string animSpeedPreset
-        +number animSpeedSeconds
-        +Record<string, boolean> animGroupSpeedCustom
-        +Record<string, number> animGroupSpeedSecs
-        +Record<string, number> animGroupSpeedPresets
-        +string searchProvider
-        +string searchApiKey
-        +string deepThinkLevel
-        +number chatTimeGroupMinutes
+        theme: ThemeName
+        animMode: 'all-on' | 'all-off' | 'custom'
+        animSpeed: number
+        glassEffect: boolean
+        auraAccent: string
+        uiRadius: number
+        fontSize: number
     }
 
-    class SettingsSearchItem {
-        <<interface>>
-        +string id
-        +string key
-        +string sub
-        +string kw
+    class ThemeName {
+        <<enum>>
+        wechat, dark, vibrant, azure, galaxy, pine, ember, frost, rose, cyber, graphite, indigo, sand, aura
     }
 
-    %% 服务/组件类
-    class SelectMenu {
-        <<React Component>>
-        +useRetract()
-        +reposition()
-        +openMenu()
-        +close()
-        +choose()
+    class TooltipZone {
+        <<enum>>
+        LEFT_NAV, TOP_TOOLBAR, BOTTOM_TOOLBAR, RIGHT_PANEL, DEFAULT
     }
 
-    class CustomSelect {
-        <<React Component>>
-        +SelectMenu wrapper
+    class TooltipPlacement {
+        <<enum>>
+        top, bottom, left, right
     }
 
-    class useRetract {
-        <<Hook>>
-        +RetractState<T>(value, durationMs, groupId)
-        +scaledRetractMs()
-        +isRetractSuppressed()
+    class AnchorRect {
+        left: number
+        top: number
+        bottom: number
+        width: number
+        height: number
     }
 
-    class animControl {
-        <<Utility Module>>
-        +ANIM_GROUPS: AnimGroupDef[]
-        +isGroupEnabled(settings, groupId)
-        +applyAnimControl(doc, settings, kind)
-        +getAnimMode(settings)
-        +getGroupAnimSpeed(settings, groupId)
+    class ObstacleRect {
+        left: number
+        top: number
+        right: number
+        bottom: number
     }
 
-    class Settings {
-        <<React Component>>
-        +searchHistory: string[]
-        +historyDetail: boolean
-        +SETTING_SEARCH_INDEX: SettingsSearchItem[]
+    class TipState {
+        text: string
+        anchor: AnchorRect
     }
 
-    %% 关系
-    SelectMenu ..|> SelectOption : uses
-    SelectMenu ..|> SelectMenuProps : props
-    SelectMenu ..|> useRetract : calls
-    CustomSelect ..|> SelectMenu : wraps
-    CustomSelect ..|> SelectMenuProps : props
-    useRetract ..|> RetractState : returns
-    useRetract ..|> animControl : reads isGroupEnabled / readAnimSpeed
-    animControl ..|> AnimGroupDef : manages
-    Settings ..|> SelectMenu : uses (replaces native select)
-    Settings ..|> CustomSelect : uses
-    Settings ..|> SettingsSearchItem : manages
-    Settings ..|> AppSettings : reads/writes
+    class ThemeProvider {
+        theme: ThemeName
+        setTheme(t: ThemeName): void
+        settings: AppSettings | null
+        reloadSettings(): Promise<void>
+    }
+
+    class TitleTooltipHost {
+        SHOW_DELAY_MS: number
+        TOOLTIP_GAP: number
+        TOOLTIP_EDGE: number
+        tip: TipState | null
+        pos: {x: number, y: number} | null
+        hide(): void
+        schedule(el: HTMLElement): void
+    }
+
+    class Hint {
+        text: React.ReactNode
+        label: string
+        anchor: {left, top?, bottom?} | null
+        show(): void
+        hide(): void
+    }
+
+    class computeTooltipPosition {
+        <<function>>
+        anchor: AnchorRect
+        tipW: number
+        tipH: number
+        viewW: number
+        viewH: number
+        obstacles?: ObstacleRect[]
+        zone: TooltipZone
+        +compute(anchor, tipW, tipH, viewW, viewH, obstacles, zone): {x, y, placement}
+    }
+
+    class FloatingBallWindow {
+        role: 'ball' | 'panel' | 'menu'
+        setupTheme(): void
+        applyTheme(theme: string): void
+        applyGlass(settings): void
+        applyAnim(settings): void
+    }
+
+    class AnimControl {
+        <<utility>>
+        ANIM_GROUPS: AnimGroupDef[]
+        applyAnimControl(doc, settings, kind): void
+        getAnimMode(settings): AnimMode
+        isGroupEnabled(settings, groupId): boolean
+        readAnimSpeed(doc): number
+    }
+
+    class ChatWindow {
+        idleAwaitingSkipBtn: HTMLElement
+        skippingAwaiting: boolean
+        onSkipClick(): void
+    }
+
+    class OnboardingWizard {
+        dataTheme: string
+        applyTheme(theme: string): void
+    }
+
+    ThemeProvider --> AppSettings : reads/writes
+    ThemeProvider --> ThemeName : current theme
+    ThemeProvider --> AnimControl : applyAnimControl
+    TitleTooltipHost --> computeTooltipPosition : calls
+    TitleTooltipHost --> AnchorRect : uses
+    TitleTooltipHost --> ObstacleRect : uses
+    Hint --> AnchorRect : uses
+    FloatingBallWindow --> ThemeName : applies
+    FloatingBallWindow --> AppSettings : reads settings
+    FloatingBallWindow --> AnimControl : applyAnim
+    ChatWindow --> idleAwaitingSkipBtn : owns
+    OnboardingWizard --> ThemeName : applies
+    computeTooltipPosition --> TooltipZone : direction priority
+    computeTooltipPosition --> TooltipPlacement : returns
+    computeTooltipPosition --> AnchorRect : input
+    computeTooltipPosition --> ObstacleRect : optional input

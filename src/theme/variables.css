@@ -160,12 +160,12 @@
   --line-height: 1.6;
   /* v2.3.97：跟随全局动画速度倍率（--anim-speed 由 animControl.applyAnimControl 写入各 document） */
   --transition: calc(0.3s * var(--anim-speed, 1)) ease;
-  /* v3.0.55：用户选定「柔和 0.5s」为正式主题过渡时长；采用 linear 使每帧色差均匀，
+  /* v3.0.59：主题过渡时长统一为 0.3s；采用 linear 使每帧色差均匀，
      相比 cubic-bezier 陡坡段单帧 ΔRGB 21 → 5、ΔE2000 8.31 → 3.64，彻底改善色阶断层。
      仅作用于 :root 主题色 token；元素级 hover/focus 仍走 --transition 原值不受影响。 */
-  --theme-transition: calc(0.5s * var(--anim-speed, 1)) linear;
-  /* v3.0.32 A0 / v3.0.55：唯一主题色动画层。所有注册过的纯色 token 在 :root 统一
-     走 var(--theme-transition)（柔和 0.5s linear，逐帧色差均匀无陡坡断层）；
+  --theme-transition: calc(0.3s * var(--anim-speed, 1)) linear;
+  /* v3.0.32 A0 / v3.0.59：唯一主题色动画层。所有注册过的纯色 token 在 :root 统一
+     走 var(--theme-transition)（柔和 0.3s linear，逐帧色差均匀无陡坡断层）；
      元素层不再额外过渡 color，避免「变量过渡 + 元素过渡」双缓动。
      v2.3.122 三个模糊令牌没有后代二次过渡，保留 0.4s。 */
   transition:

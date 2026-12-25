@@ -918,17 +918,17 @@ input[type='range']::-moz-range-thumb {
   position: fixed;
   transform: translateX(-50%);
   z-index: 400;
-  max-width: 320px;
+  max-width: 240px;
   width: max-content;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--color-panel, #1e1e1e);
+  padding: 8px 5px;
+  border-radius: var(--radius-sm);
+  background: var(--color-panel);
   color: var(--color-text);
-  border: 1px solid var(--color-border, rgba(128, 128, 128, 0.35));
+  border: 1px solid var(--color-border);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
   font-size: 12px;
   font-weight: 400;
-  line-height: 1.6;
+  line-height: 1.4;
   text-align: left;
   white-space: normal;
   pointer-events: none;
@@ -1557,7 +1557,7 @@ input[type='range']::-moz-range-thumb {
   background: var(--color-panel);
   border: 1px solid var(--color-border);
   cursor: pointer;
-  transition: var(--transition);
+  transition: var(--theme-transition);
 }
 .idle-awaiting-skip:hover:not(:disabled) {
   background: var(--color-hover);
@@ -2623,14 +2623,14 @@ body.cursor-native-hidden * {
 .select-menu-tip {
   position: fixed;
   z-index: 9999;
-  max-width: 224px;
-  padding: 8px 10px;
-  border-radius: var(--radius-sm, 8px);
-  background: var(--color-panel, #fff);
-  border: 1px solid var(--color-border, #ddd);
-  color: var(--color-text, #222);
+  max-width: 240px;
+  padding: 8px 5px;
+  border-radius: var(--radius-sm);
+  background: var(--color-panel);
+  border: 1px solid var(--color-border);
+  color: var(--color-text);
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.4;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
   pointer-events: none;
   /* v2.3.97：此前无入场动画。tooltip 面积小、跟随光标，位移会显得「追着鼠标跑」，
@@ -8408,13 +8408,50 @@ input[type='number'] { -moz-appearance: textfield; }
 
 /* 全局自绘悬浮提示 */
 .theme-tooltip {
-  position: fixed; z-index: 2147483647; max-width: 260px; padding: 6px 10px;
-  font-size: 12px; line-height: 1.5; color: var(--color-text); background: var(--color-panel);
+  position: fixed; z-index: 2147483647; max-width: 240px; padding: 8px 5px;
+  font-size: 12px; line-height: 1.4; color: var(--color-text); background: var(--color-panel);
   border: 1px solid var(--color-border); border-radius: var(--radius-sm);
   box-shadow: 0 4px 16px var(--color-flash-bg); pointer-events: none;
   animation: popupLinearIn calc(0.12s * var(--anim-speed, 1)) linear;
 }
 .theme-tooltip.leaving { animation: popupLinearOut calc(0.15s * var(--anim-speed, 1)) linear forwards; }
+/* Tooltip 箭头：向锚点方向，随 data-placement 旋转 */
+.theme-tooltip-arrow {
+  position: absolute;
+  width: 0; height: 0;
+  border-width: 6px;
+  border-style: solid;
+  border-color: transparent;
+  display: block;
+}
+.theme-tooltip[data-placement="bottom"] .theme-tooltip-arrow {
+  top: -12px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-bottom-color: var(--color-border);
+  border-top-width: 0;
+}
+.theme-tooltip[data-placement="top"] .theme-tooltip-arrow {
+  bottom: -12px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-top-color: var(--color-border);
+  border-bottom-width: 0;
+}
+.theme-tooltip[data-placement="left"] .theme-tooltip-arrow {
+  right: -12px;
+  top: 50%;
+  transform: translateY(-50%) rotate(-90deg);
+  border-left-color: var(--color-border);
+  border-right-width: 0;
+}
+.theme-tooltip[data-placement="right"] .theme-tooltip-arrow {
+  left: -12px;
+  top: 50%;
+  transform: translateY(-50%) rotate(90deg);
+  border-right-color: var(--color-border);
+  border-left-width: 0;
+}
 
 /* v3.0.57：「刷新界面」整块透明度淡入（纯视觉、不改布局，受 animControl theme 组门控） */
 @keyframes chatRefreshInA { from { opacity: 0.35; } to { opacity: 1; } }
