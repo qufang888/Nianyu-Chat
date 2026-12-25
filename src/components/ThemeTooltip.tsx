@@ -59,9 +59,17 @@ const TitleTooltipHost: React.FC = () => {
       activeRef.current = el;
       timerRef.current = window.setTimeout(() => {
         const r = el.getBoundingClientRect();
-        const px = pointerRef.current.x || r.left + Math.min(r.width / 2, 120);
-        const py = pointerRef.current.y || r.top;
-        setTip({ text, x: px + 14, y: py + 16 });
+        // 以锚点元素边界定位：居中显示在元素下方，避免跟随鼠标指针导致的位置大偏移
+        const tipW = 260, tipH = 80;
+        let x = r.left + r.width / 2 - tipW / 2;
+        let y = r.bottom + 8;
+        // 视口边界防溢出：若下方空间不足，改显示在元素上方
+        if (y + tipH > window.innerHeight - 8) {
+          y = r.top - tipH - 8;
+        }
+        x = Math.max(8, Math.min(x, window.innerWidth - tipW - 8));
+        y = Math.max(8, Math.min(y, window.innerHeight - tipH - 8));
+        setTip({ text, x, y });
       }, SHOW_DELAY_MS);
     };
 
@@ -74,14 +82,11 @@ const TitleTooltipHost: React.FC = () => {
         el.removeAttribute('title');
       }
       if (el === activeRef.current) return;
-      pointerRef.current = { x: e.clientX, y: e.clientY };
       schedule(el);
     };
     const onMove = (e: MouseEvent) => {
+      // 保持 tooltip 固定在锚点元素位置，不再随鼠标指针移动，避免位置大偏移
       pointerRef.current = { x: e.clientX, y: e.clientY };
-      if (activeRef.current && tipRef.current) {
-        setTip((prev) => prev ? { ...prev, x: e.clientX + 14, y: e.clientY + 16 } : prev);
-      }
     };
     const onOut = (e: MouseEvent) => {
       const el = (e.target as HTMLElement | null)?.closest?.('[data-custom-title]');

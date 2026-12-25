@@ -87,9 +87,12 @@ export const ChatModelPicker: React.FC<{ chatType: string; chatId: string }> = (
 
   const openPicker = async (e: React.MouseEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const panelW = 300;
+    // 居中显示在按钮下方，避免主窗口偏左、小窗口遮挡侧边栏
+    const left = Math.max(8, Math.min(r.left + r.width / 2 - panelW / 2, window.innerWidth - panelW - 8));
     setPos({
-      left: Math.max(8, Math.min(r.left, window.innerWidth - 320)),
-      top: Math.max(8, Math.min(r.bottom + 4, window.innerHeight - 360)),
+      left,
+      top: Math.max(8, Math.min(r.bottom + 4, window.innerHeight - 368)),
     });
     setQ('');
     try {
