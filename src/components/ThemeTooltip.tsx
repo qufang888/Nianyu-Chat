@@ -75,11 +75,13 @@ const TitleTooltipHost: React.FC = () => {
   };
 
   // 真实渲染尺寸 -> 同帧定位（useLayoutEffect 在浏览器绘制前提交，首帧不闪跳）
+  // 依赖必须包含 ui.shown：useRetract 的 shown 在下一帧才置 true，div 此时才挂载；
+  // 若只依赖 tip，首轮 ref 为空直接 return，挂载后不再重算，pos 永远为 null（气泡隐藏在 0,0）。
   useLayoutEffect(() => {
-    if (!tip || !tipElRef.current) return;
+    if (!ui.shown || !tip || !tipElRef.current) return;
     const el = tipElRef.current;
     setPos(computeTooltipPosition(tip.anchor, el.offsetWidth, el.offsetHeight, window.innerWidth, window.innerHeight));
-  }, [tip]);
+  }, [tip, ui.shown]);
 
   useEffect(() => {
     // 把任何动态插入的 title 属性就地迁移，杜绝原生 tooltip

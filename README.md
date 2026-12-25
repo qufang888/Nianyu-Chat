@@ -6,6 +6,15 @@
 
 基于文档规格实现的 Windows 桌面客户端：**Electron + TypeScript + React**，所有数据本地存储。
 
+## v3.0.57 发版（署名：前方）
+
+- **悬停气泡定位根治**：`ThemeTooltip` 按真实 `offsetWidth/offsetHeight` 居中于锚点元素，修复主窗/小窗右上角按钮及全量 `data-custom-title` 气泡大幅偏移。
+- **设置搜索跳转整块高亮**：分区标题锚点（如「窗口整体缩放」）连同标题、说明和全部相关控件一起闪动高亮，而非只闪标题行。
+- **动态 Canvas 光标同步**：拖动原生滑块/滚动条时经主进程 `cursor:screen-point` 兜底轮询实时跟随真实鼠标位置，无 lerp、单光标仲裁零改动。
+- **拖拽流畅度**：保留渲染层 1:1 直发与零输入延迟，主进程 16ms 稳态节流 + 末尾补写 + 小窗 workArea 缓存消除卡顿。
+- **历史回归补修**：致命错误自绘窗加载完成后再退出、v3.0.56 误改的 17 处自定义组件 `title` prop 改回、「刷新界面」恢复局部重建避免丢聊天/草稿、`verify-launch-cursor` 更新过时断言并补行为级验证。
+- typecheck / build / dist 全绿，核心行为闸门全绿。
+
 ## v3.0.56 发版（署名：前方）
 
 - **资源库改为独立完整页面**：`Library.tsx` 根容器改为 `.library-page` 完整页面布局，不再使用居中弹窗（无 `modal-mask`/`onClose`/Esc 关闭逻辑）；`App.tsx` 以 `view='library'` 挂载，标题走 `t('library.title')`；保留世界书 / 规则 / 记忆 / 插件四个 tab；点页面空白或按 Esc 不跳转，只有左侧导航切换才离开。新增验证脚本 `scripts/verify-v3056-library-page.mjs`（Edge + CDP 真渲染，8/8 通过）。

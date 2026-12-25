@@ -82,9 +82,13 @@ ok(/matchMedia\(`\(resolution: /.test(cur) && /onDprChange/.test(cur), 'DPR 变�
 
 console.log('=== E. v2.3.126 五项修复（Bug A-F）===');
 const fbR = fbRender; // 悬浮球渲染端
+// v3.0.57：v3.0.36（643a81a「悬浮球双光标根治」）在球窗 getter 增加了 ballInteractive 守卫，
+// 使 owned 语义从「仅所有权」升级为「所有权 && 可交互态」，避免穿透态误补光标压制造成双光标。
+// 因此旧断言写死 `() => ballOwnedInside` 已过时；改为核验当前设计 + 行为级实证（见末尾 F 节）。
 ok(/let dynCursorEnabled = false;/.test(fbR) && /function setupCursorEnabled\(getOwned: \(\) => boolean\)/.test(fbR) &&
-   (fbR.match(/setupCursorEnabled\(\(\) => (ball|panel)OwnedInside\);/g) || []).length === 2,
-  '修复1：动态光标开关本窗镜像（setupCursorEnabled 带 owned getter，在 mountBall/mountPanel 初始化调用）');
+   /setupCursorEnabled\(\(\) => ballOwnedInside && ballInteractive\);/.test(fbR) &&
+   /setupCursorEnabled\(\(\) => panelOwnedInside\);/.test(fbR),
+  '修复1：动态光标开关本窗镜像（setupCursorEnabled 带 owned+interactive getter，在 mountBall/mountPanel 初始化调用）');
 ok((fbR.match(/if \(dynCursorEnabled\) document\.body\.classList\.add\('cursor-hidden'\)/g) || []).length === 2,
   '修复1：球/面板两处 onBallMenuOpen 均改为条件添加 cursor-hidden（不再无条件残留）');
 ok(/onPanelShow[\s\S]{0,400}?classList\.add\('cursor-gate-off'\);[\s\S]{0,120}?dispatchEvent\(new MouseEvent\('mouseout'\)\)/.test(fbR) &&
@@ -137,6 +141,53 @@ ok(/private onVisibilityChange = \(\): void => \{[\s\S]{0,300}?if \(document\.hi
 ok(/hideCursorImmediate[\s\S]{0,1600}?this\.inside = false;/.test(cur) &&
    /hideCursorImmediate[\s\S]{0,1700}?this\.pointerX = OFFSCREEN;/.test(cur),
   'A4：复位同时置 inside=false + 指针坐标=OFFSCREEN（下次进入首事件即吸附指针）');
+
+console.log('\n=== F. v3.0.57 setupCursorEnabled 行为级实证（owned+interactive 语义）===');
+{
+  const sStart = fbRender.indexOf('function setupCursorEnabled(');
+  const sEnd = fbRender.indexOf('\nconst BALL =', sStart);
+  if (sStart < 0 || sEnd < 0) {
+    ok(false, '可提取 setupCursorEnabled 真实实现');
+  } else {
+    const src = fbRender.slice(sStart, sEnd)
+      .replace('function setupCursorEnabled(getOwned: () => boolean): void {', 'function setupCursorEnabled(getOwned) {')
+      .replace('const pull = (): void => {', 'const pull = () => {')
+      .replace('(s: any) =>', '(s) =>');
+    const calls = [];
+    const fn = new Function(
+      'api', 'dynCursorEnabled', 'applyBallCursorLevel', 'clearAllNativeSuppression', 'document',
+      `${src}\nreturn { setupCursorEnabled, getDyn: () => dynCursorEnabled };`
+    );
+    // 有 API：验证 enabled/owned 组合、关闭时清理抑制、订阅 onSettingsChanged
+    const stubApi = {
+      getSettings: () => Promise.resolve({ customCursor: { enabled: true } }),
+      onSettingsChanged: (cb) => { calls.push(['subscribe', typeof cb]); },
+    };
+    let lastLevel = null;
+    let cleared = 0;
+    const inst = fn(stubApi, false, (doc, level) => { calls.push(['level', level]); lastLevel = level; },
+      () => { cleared++; }, {});
+    let owned = true;
+    inst.setupCursorEnabled(() => owned);
+    await Promise.resolve();
+    ok(inst.getDyn() === true && lastLevel && lastLevel.enabled === true && lastLevel.owned === true,
+      'F1：设置 enabled=true 时镜像 dynCursorEnabled 并按 getOwned() 下发 applyBallCursorLevel');
+    owned = false;
+    stubApi.onSettingsChanged.toString(); // 订阅回调已在 calls 中
+    const subscriber = calls.find((c) => c[0] === 'subscribe');
+    ok(!!subscriber && subscriber[1] === 'function', 'F2：订阅 api.onSettingsChanged 动态跟随设置变化');
+    // 关闭动态光标时应清理原生光标抑制（v3.0.23）
+    const inst2 = fn({ ...stubApi, getSettings: () => Promise.resolve({ customCursor: { enabled: false } }) },
+      true, (doc, level) => { calls.push(['level2', level]); }, () => { cleared++; }, {});
+    inst2.setupCursorEnabled(() => true);
+    await Promise.resolve();
+    ok(inst2.getDyn() === false && cleared === 1, 'F3：关闭动态光标时 clearAllNativeSuppression 清掉 suppress 残留');
+    // 无 API 时不抛（降级安全）
+    const inst3 = fn({}, false, () => {}, () => {}, {});
+    inst3.setupCursorEnabled(() => true);
+    ok(true, 'F4：api 缺失时安全降级不抛异常');
+  }
+}
 
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`);
 if (fail > 0) process.exit(1);

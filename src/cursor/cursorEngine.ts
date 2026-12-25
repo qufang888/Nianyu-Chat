@@ -1048,18 +1048,32 @@ export class CursorEngine {
     this.enforceNativeCursorFallback();
   };
 
-  /** v3.0.57：停止原生滑块/滚动条拖动的屏幕坐标兜底轮询 */
+  /** v3.0.57：停止原生滑块/滚动条拖动的屏幕坐标兜底（按需单发链，零常驻 interval） */
   private stopScreenFallback(): void {
-    if (this.screenFallbackTimer) {
-      window.clearInterval(this.screenFallbackTimer);
-      this.screenFallbackTimer = 0;
-    }
+    this.cancelScreenFallbackTimer();
     this.screenCalibration = null;
     this.screenFallbackEngaged = false;
     this.screenFallbackResumeUntil = 0;
     this.screenPollInFlight = false;
     this.lastScreenGlyphX = OFFSCREEN;
     this.lastScreenGlyphY = OFFSCREEN;
+  }
+
+  /** 仅取消待触发的单发定时，保留校准状态（DOM mousemove 恢复时调用） */
+  private cancelScreenFallbackTimer(): void {
+    if (this.screenFallbackTimer) {
+      window.clearTimeout(this.screenFallbackTimer);
+      this.screenFallbackTimer = 0;
+    }
+  }
+
+  /** 按需排下一次采样：正常 DOM mousemove 期间每次事件都会取消它，故零定时回调、零 IPC */
+  private scheduleScreenFallback(): void {
+    if (this.screenFallbackTimer || !this.screenCalibration) return;
+    this.screenFallbackTimer = window.setTimeout(() => {
+      this.screenFallbackTimer = 0;
+      void this.pollScreenCursor();
+    }, SCREEN_FALLBACK_POLL_MS);
   }
 
   /** v3.0.57：按住鼠标时记录最近一次 {clientX, clientY, screenX, screenY} 校准偏移 */
@@ -1090,7 +1104,10 @@ export class CursorEngine {
     }
     const now = performance.now();
     if (!this.screenFallbackEngaged) {
-      if (now < this.screenFallbackResumeUntil || now - this.lastDomMoveAt < SCREEN_FALLBACK_ENGAGE_MS) return;
+      if (now < this.screenFallbackResumeUntil || now - this.lastDomMoveAt < SCREEN_FALLBACK_ENGAGE_MS) {
+        this.scheduleScreenFallback();
+        return;
+      }
       this.screenFallbackEngaged = true;
     }
     const getPoint = window.api?.cursorScreenPoint;
@@ -1122,6 +1139,12 @@ export class CursorEngine {
       this.stopScreenFallback();
     } finally {
       this.screenPollInFlight = false;
+      // 仅当仍在「按下 + 已介入 + 未门控」时排下一次；DOM mousemove 恢复会让 screenCalibration 失效，
+      // 鼠标抬起会 stopScreenFallback，二者都会让此处不再续排，绝不残留常驻轮询。
+      if (this.screenCalibration === cal && this.screenFallbackEngaged &&
+          !this.isGated() && !this.hidden && this.cfg.enabled) {
+        this.scheduleScreenFallback();
+      }
     }
   };
 
@@ -1140,12 +1163,19 @@ export class CursorEngine {
     this.inside = true;
     this.lastMoveTime = performance.now();
 
-    // v3.0.57：DOM mousemove 恢复 → 停用兜底并给 100ms 宽限，避免两条链路抖动
+    // v3.0.57：DOM mousemove 恢复 → 取消待触发兜底并给 100ms 宽限，避免两条链路抖动；
+    // 按键已松开（e.buttons===0，含 mouseup 被系统吞掉的情况）则彻底停掉兜底。
     if (this.screenCalibration) {
-      this.calibrateScreenOffset(e);
-      if (this.screenFallbackEngaged) {
-        this.screenFallbackEngaged = false;
-        this.screenFallbackResumeUntil = performance.now() + SCREEN_FALLBACK_RESUME_GRACE_MS;
+      if (e.buttons === 0) {
+        this.stopScreenFallback();
+      } else {
+        this.cancelScreenFallbackTimer();
+        if (this.screenFallbackEngaged) {
+          this.screenFallbackEngaged = false;
+          this.screenFallbackResumeUntil = performance.now() + SCREEN_FALLBACK_RESUME_GRACE_MS;
+        }
+        this.calibrateScreenOffset(e);
+        this.scheduleScreenFallback();
       }
     }
 
@@ -1171,12 +1201,13 @@ export class CursorEngine {
       this.scaleTarget = 1;
     }
     this.updateGlyphAt(e.clientX, e.clientY);
-    // v3.0.57：启动 16ms 屏幕坐标兜底；DOM mousemove 正常时轮询会立即让路
+    // v3.0.57：仅在按下时校准 + 排一次按需定时；DOM mousemove 持续时每次事件都会取消它，
+    // 只有原生滑块/滚动条吞掉 mousemove 才会真正启动屏幕坐标采样（零常驻 interval/零空转 IPC）。
     this.stopScreenFallback();
     this.calibrateScreenOffset(e);
     this.screenFallbackEngaged = false;
     this.screenFallbackResumeUntil = 0;
-    this.screenFallbackTimer = window.setInterval(() => { void this.pollScreenCursor(); }, SCREEN_FALLBACK_POLL_MS);
+    this.scheduleScreenFallback();
   };
 
   private onMouseUp = (): void => {

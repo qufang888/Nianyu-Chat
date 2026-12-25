@@ -243,5 +243,23 @@ section('M1. 自绘日期/颜色选择器补入场动画');
     /\.color-picker-panel\.leaving\s*\{\s*animation:\s*popupLinearOut/.test(css));
 }
 
+// ============================================================================
+section('B4. 不常用聊天展开后侧栏可滚动 + 光标按需兜底无空转轮询');
+// ============================================================================
+{
+  const css = read('src/styles/index.css');
+  const lp = /\.sidebar-pane > \.list-pane\s*\{([^}]*)\}/.exec(css);
+  const ls = /\.list-scroll\s*\{([^}]*)\}/.exec(css);
+  ok('.sidebar-pane > .list-pane 显式限高 100% + min-height:0（不常用聊天展开可滚）',
+    !!lp && /height:\s*100%/.test(lp[1]) && /min-height:\s*0/.test(lp[1]));
+  ok('.list-scroll 保留 flex:1 + overflow-y:auto + min-height:0',
+    !!ls && /flex:\s*1/.test(ls[1]) && /overflow-y:\s*auto/.test(ls[1]) && /min-height:\s*0/.test(ls[1]));
+  const eng = read('src/cursor/cursorEngine.ts');
+  ok('动态光标屏幕坐标兜底为按需单发定时链（无常驻 setInterval）',
+    /scheduleScreenFallback\(\)/.test(eng) && /cancelScreenFallbackTimer\(\)/.test(eng) &&
+    !/setInterval\(\(\) => \{ void this\.pollScreenCursor/.test(eng));
+  ok('光标兜底在 e.buttons===0 时彻底停止', /if \(e\.buttons === 0\) \{\s*this\.stopScreenFallback\(\)/.test(eng));
+}
+
 console.log(`\nverify-v3057-regression-fixes: ${pass} PASS / ${fail} FAIL`);
 if (fail > 0) process.exitCode = 1;

@@ -608,8 +608,9 @@ ok(preload.includes("cursorScreenPoint: () => ipcRenderer.invoke('cursor:screen-
   'preload 透传 cursorScreenPoint，不触碰既有单光标通道');
 ok(ipcSrc.includes('cursorScreenPoint: () => Promise<{ x: number; y: number }>'),
   'src/ipc.ts 声明 cursorScreenPoint 类型');
-ok(/SCREEN_FALLBACK_POLL_MS = 16/.test(engine) && /calibrateScreenOffset\(e: MouseEvent\)/.test(engine),
-  '引擎按下时记录 {clientX, clientY, screenX, screenY} 校准偏移并以 16ms 轮询');
+ok(/SCREEN_FALLBACK_POLL_MS = 16/.test(engine) && /calibrateScreenOffset\(e: MouseEvent\)/.test(engine) && /scheduleScreenFallback\(\)/.test(engine) &&
+   !/setInterval\(\(\) => \{ void this\.pollScreenCursor/.test(engine),
+  '引擎按下时记录校准偏移，仅按需单发定时（无常驻 setInterval）');
 ok(/updateGlyphAt\(cx, cy\)/.test(engine) && /const cx = pt\.x - cal\.offsetX/.test(engine) &&
    /const cy = pt\.y - cal\.offsetY/.test(engine),
   '兜底坐标 = 屏幕坐标 - 校准偏移，复用 updateGlyphAt 同步写字形（无 lerp）');
@@ -666,7 +667,9 @@ ok(/main:cursor-window/.test(preload) && /mini:cursor-window/.test(preload) &&
   const docListeners = new Map();
   const winListeners = new Map();
   const intervals = new Map();
+  const timeouts = new Map();
   let nextIntervalId = 1;
+  let nextTimeoutId = 1;
   let fakeNow = 10000;
   let screenPoint = { x: 1000, y: 760 };
   let pointCalls = 0;
@@ -698,8 +701,9 @@ ok(/main:cursor-window/.test(preload) && /mini:cursor-window/.test(preload) &&
     matchMedia: () => ({ addEventListener() {}, removeEventListener() {} }),
     addEventListener: (t, f) => winListeners.set(t, f),
     removeEventListener: (t) => winListeners.delete(t),
-    setTimeout: (f, t) => setTimeout(f, t),
-    clearTimeout: (id) => clearTimeout(id),
+    // 确定性假时钟：按需单发链与常驻 interval 均可精确驱动，不依赖真实 sleep
+    setTimeout: (f, t) => { const id = nextTimeoutId++; timeouts.set(id, { fn: f, at: fakeNow + (t || 0) }); return id; },
+    clearTimeout: (id) => timeouts.delete(id),
     setInterval: (f) => { const id = nextIntervalId++; intervals.set(id, f); return id; },
     clearInterval: (id) => intervals.delete(id),
     requestAnimationFrame: g.requestAnimationFrame,
@@ -725,7 +729,12 @@ ok(/main:cursor-window/.test(preload) && /mini:cursor-window/.test(preload) &&
     const fxCanvas = mkEl('canvas');
     const engine = new engineApi.CursorEngine({ config: baseCfg, builtinImageUrl: 'builtin-cursor.png' });
     const tr = () => glyphHost.style._p.transform || '';
-    const tick = () => { for (const fn of [...intervals.values()]) fn(); };
+    const tick = () => {
+      for (const fn of [...intervals.values()]) fn();
+      for (const [id, item] of [...timeouts]) {
+        if (item.at <= fakeNow) { timeouts.delete(id); item.fn(); }
+      }
+    };
     const settled = () => new Promise((r) => setTimeout(r, 0));
 
     engine.mount({ glyphHost, fxCanvas });
@@ -736,10 +745,12 @@ ok(/main:cursor-window/.test(preload) && /mini:cursor-window/.test(preload) &&
 
     move({ clientX: 400, clientY: 300, screenX: 500, screenY: 400 });
     ok(tr().includes('398.085'), '兜底测试前置：DOM mousemove 正常同步写字形');
+    const baseTimeouts = timeouts.size; // 交互检测定时器
 
     // 按下滑块：client(520,360) / screen(1000,760) → 校准偏移 (480,400)
     down({ clientX: 520, clientY: 360, screenX: 1000, screenY: 760 });
-    ok(intervals.size === baseIntervals + 1, 'mousedown 启动 16ms 屏幕坐标兜底轮询');
+    ok(intervals.size === baseIntervals && timeouts.size === baseTimeouts + 1,
+      'mousedown 仅排一次按需单发定时（无常驻 interval，正常移动零 IPC 零轮询）');
 
     // DOM mousemove 被抑制：screen(1060,790) → client(580,390)
     fakeNow += 40;
@@ -778,21 +789,24 @@ ok(/main:cursor-window/.test(preload) && /mini:cursor-window/.test(preload) &&
 
     // 停止条件 1：mouseup
     up();
-    ok(intervals.size === baseIntervals, 'mouseup 立即停止兜底轮询');
+    const pc0 = pointCalls; fakeNow += 40; tick(); await settled();
+    ok(intervals.size === baseIntervals && pointCalls === pc0, 'mouseup 立即停止兜底定时（后续不再采样）');
 
     // 停止条件 2：blur
     down({ clientX: 520, clientY: 360, screenX: 1000, screenY: 760 });
     winListeners.get('blur')();
-    ok(intervals.size === baseIntervals, 'blur 立即停止兜底轮询');
+    const pc1 = pointCalls; fakeNow += 40; tick(); await settled();
+    ok(intervals.size === baseIntervals && pointCalls === pc1, 'blur 立即停止兜底定时（后续不再采样）');
 
     // 停止条件 3：visibilitychange
     down({ clientX: 520, clientY: 360, screenX: 1000, screenY: 760 });
     docListeners.get('visibilitychange')();
-    ok(intervals.size === baseIntervals, 'visibilitychange 立即停止兜底轮询');
+    const pc2 = pointCalls; fakeNow += 40; tick(); await settled();
+    ok(intervals.size === baseIntervals && pointCalls === pc2, 'visibilitychange 立即停止兜底定时（后续不再采样）');
 
     // 停止条件 4：isGated()（先正常启动兜底，再门控生效）
     down({ clientX: 520, clientY: 360, screenX: 1000, screenY: 760 });
-    ok(intervals.size === baseIntervals + 1, '门控前兜底已启动');
+    ok(intervals.size === baseIntervals && timeouts.size === 1, '门控前按需兜底已排程');
     bodyEl.classList.add('cursor-gate-off');
     fakeNow += 40;
     const gatedTr = tr();

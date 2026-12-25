@@ -328,6 +328,11 @@ input[type='range']::-moz-range-thumb {
   width: var(--list-width);
   min-width: var(--list-width);
   max-width: var(--list-width);
+  /* v3.0.57：不常用聊天文件夹展开大量条目时，.list-pane 若无显式高度会被内容撑高，
+     使 .list-scroll flex:1 同步撑高、内部滚动条消失，超出部分被 .sidebar-pane 裁掉。
+     显式限高 + min-height:0 让 .list-scroll 正常滚。 */
+  height: 100%;
+  min-height: 0;
   flex-shrink: 0;
 }
 .list-pane {
@@ -403,6 +408,7 @@ input[type='range']::-moz-range-thumb {
 }
 .list-scroll {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
 }
 .list-item {
