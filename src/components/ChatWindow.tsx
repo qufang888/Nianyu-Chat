@@ -40,6 +40,8 @@ import { filterSpeechText } from '../utils/speechScope';
 
 // v2.3.112 F6：消息查找跳转补上统一闪动（与设置/聊天列表/记忆同一入口）
 import { flashElement } from '../utils/flash';
+// v3.0.54：二级面板（世界书 / 聊天模型）先线性缩入，收完后再收「其他操作」父面板
+import { closeNestedPopupsSequentially } from '../utils/popupCloseChain';
 
 import { AvatarImg } from './ChatList';
 
@@ -1054,11 +1056,14 @@ export const ChatWindow: React.FC<{
 
       if (drop && drop.contains(t)) return;
 
-      setMoreOpen(false);
+      // v3.0.54：若世界书 / 模型选择器等子面板仍开着，先播子面板缩入，收完后再收父面板
+      closeNestedPopupsSequentially(() => setMoreOpen(false), document.querySelector('.more-dropdown'));
 
     };
 
-    const onEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') setMoreOpen(false); };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeNestedPopupsSequentially(() => setMoreOpen(false), document.querySelector('.more-dropdown'));
+    };
 
     document.addEventListener('mousedown', onDocDown);
 
@@ -5740,7 +5745,7 @@ export const ChatWindow: React.FC<{
 
                       value={chatWorldBookId}
 
-                      onChange={(v) => { changeChatWorldBook(v); setMoreOpen(false); }}
+                      onChange={(v) => { changeChatWorldBook(v); closeNestedPopupsSequentially(() => setMoreOpen(false), document.querySelector('.more-dropdown')); }}
 
                       title={t('worldbook.select')}
 

@@ -6,6 +6,8 @@ import type { ModelConfig } from '../types';
 import { PROVIDER_DEFAULTS } from '../types';
 // v2.3.90：面板缩入（关闭）动画
 import { useRetract } from '../hooks/useRetract';
+// v3.0.54：父面板串行收回时，先让本二级面板进入线性缩入
+import { onNestedPopupClose } from '../utils/popupCloseChain';
 import { flashElement } from '../utils/flash';
 // v2.3.112 F5：搜索改走全局唯一真源（模糊匹配 + 关联度排序），删除自建打分
 import { MAX_SUGGESTIONS, rankCandidates } from '../utils/fuzzySearch';
@@ -52,6 +54,9 @@ export const ChatModelPicker: React.FC<{ chatType: string; chatId: string }> = (
   }, [key]);
 
   useEffect(() => reload(), [reload]);
+
+  // 父面板（「其他操作」.more-dropdown / 小窗抽屉 .mini-drawer）关闭时先收本选择器
+  useEffect(() => onNestedPopupClose(() => setOpen(false)), []);
 
   // v2.3.44：订阅设置变更——任一窗口（主窗/小窗）切换模型后都会广播，另一端立即重载，
   // 保证两端显示与覆盖状态完全一致（不会出现一边跟随人物、一边已覆盖的错位）。

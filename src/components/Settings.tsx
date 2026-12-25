@@ -67,6 +67,8 @@ import {
 } from '../utils/animControl';
 // v2.3.102 需求 4：统一的跳转高亮闪动（1s×5，5000ms 后自动移除类，含去抖）。
 import { flashElement } from '../utils/flash';
+// v3.0.54：主题过渡四档体验实验（临时调试入口，不持久化）
+import { THEME_TRANSITION_PRESETS } from '../utils/themeTransitionExperiment';
 import { ModelEditor } from './ModelEditor';
 import { MediaApiConfigEditor, resolveMediaConfigs } from './MediaApiConfigEditor';
 import { FontSettings } from './FontSettings';
@@ -600,6 +602,8 @@ export const Settings: React.FC<{
   });
 
   // ===== 调试模式（v2.3.19）：快照/恢复 + 手动触发 + 错误报告 =====
+  // v3.0.54：主题过渡体验实验当前档（仅内存态，不写入 settings.json）
+  const [themeExpSeconds, setThemeExpSeconds] = useState<number | null>(null);
   const [debugSession, setDebugSession] = useState(false);
   const [debugBusy, setDebugBusy] = useState(false);
   const [debugChat, setDebugChat] = useState('');
@@ -6210,6 +6214,54 @@ export const Settings: React.FC<{
         >
           {/* ===== 调试模式（v2.3.19）：数据快照保护 + 手动触发 + 错误报告 ===== */}
           <div id="sec-debug" className="section-title" style={{ marginTop: 16 }}>{t('settings.debugMode')}<Hint text={t('settings.debugModeDesc')} /></div>
+          {/* v3.0.54：主题过渡四档体验实验（临时调试入口，不写入设置，可随时移除；
+              四档共用同一 @property 插值与同一缓动，只改主题色过渡时长，正式默认仍 0.3s ease） */}
+          <div
+            style={{
+              marginTop: 8, padding: '8px 10px', border: '1px solid var(--color-border)',
+              borderRadius: 'var(--radius-sm)', background: 'var(--color-panel-alt)',
+            }}
+          >
+            <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 6 }}>
+              {t('settings.themeExpTitle')}
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {THEME_TRANSITION_PRESETS.map((p) => {
+                const selected = themeExpSeconds === p.seconds;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className="tool-btn"
+                    aria-pressed={selected}
+                    style={{
+                      padding: '4px 10px', fontSize: 12,
+                      outline: selected ? '1px solid var(--color-primary)' : 'none',
+                      color: 'var(--color-text)',
+                    }}
+                    onClick={() => {
+                      setThemeExpSeconds(p.seconds);
+                      void api.setThemeExperimentDuration?.(p.seconds);
+                    }}
+                  >{t(p.labelKey)}</button>
+                );
+              })}
+              <button
+                type="button"
+                className="tool-btn"
+                aria-pressed={themeExpSeconds === null}
+                style={{
+                  padding: '4px 10px', fontSize: 12,
+                  outline: themeExpSeconds === null ? '1px solid var(--color-primary)' : 'none',
+                  color: 'var(--color-text)',
+                }}
+                onClick={() => {
+                  setThemeExpSeconds(null);
+                  void api.setThemeExperimentDuration?.(null);
+                }}
+              >{t('settings.themeExpReset')}</button>
+            </div>
+          </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             {!debugSession ? (
               <button

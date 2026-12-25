@@ -69,7 +69,7 @@ export function scaledRetractMs(baseMs: number = RETRACT_MS, doc?: Document | nu
  * @param groupId 动画分组 id（必须是 `animControl.ts` 的 `ANIM_GROUPS` 里真实存在的 id，
  *                否则自定义档的门禁选择器不会命中本元素，退场动画将无法被单独关闭）
  */
-function isRetractSuppressed(groupId: string): boolean {
+export function isRetractSuppressed(groupId: string): boolean {
   if (typeof document === 'undefined') return false;
   const root = document.documentElement;
   if (root.classList.contains('anim-off')) return true;

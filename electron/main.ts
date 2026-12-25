@@ -6997,13 +6997,9 @@ function registerIPC(): void {
     const role = dm.getRole(roleId);
     if (!role) return { ok: false, moments: 0, error: '角色不存在' };
     try {
-      // 仅「手动重新判定关系」时检查：自上次判定后聊天内容无变化则跳过 AI，提示用户继续聊天
-      if (doRelationship) {
-        const sig = computeChatSnapshot(chatType, chatId);
-        if (role.bondSnapshot && role.bondSnapshot === sig) {
-          return { ok: true, moments: 0, noNewContent: true };
-        }
-      }
+      // v3.0.54：手动触发必须无条件进入 AI 判定（绕过自动判定写入的 bondSnapshot 快照守卫）。
+      // 此前若自动判定已写入当前快照，手动按钮永远返回 noNewContent:true，与
+      // bond.triggerHint「立即让 AI 依据当前聊天重新判定关系值（绕过冷却）」契约矛盾。
       const r = await requestRelationshipAndMoments(chatType, chatId, roleId, { force: true, doMoments: withMoments, doRelationship });
       if (doRelationship && r.ok) {
         const sig = computeChatSnapshot(chatType, chatId);
@@ -7022,6 +7018,11 @@ function registerIPC(): void {
   // 窗口间同步：自动接话状态广播
   ipcMain.handle('chat:syncAutoChat', (_e, payload: { chatId: string; action: 'start' | 'stop' }) => {
     broadcast('chat:autoChatSync', payload);
+  });
+  // v3.0.54：主题过渡四档体验实验（仅主进程内存转发给主窗/小窗，绝不写 settings.json）
+  ipcMain.handle('theme:experiment-duration', (_e, seconds: number | null) => {
+    broadcast('theme:experiment-duration', { seconds });
+    return { ok: true };
   });
   // 窗口间同步：消息变更广播（清空/删除/回滚后通知其他窗口刷新）
   ipcMain.handle('chat:syncMessages', (_e, payload: { chatType: string; chatId: string; action: 'cleared' | 'deleted' | 'rolledBack' }) => {
