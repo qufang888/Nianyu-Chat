@@ -1,6 +1,7 @@
 {
   "name": "nianyu-client",
-  "version": "3.0.45",
+<<<<<<< HEAD
+  "version": "3.0.60",
   "description": "念语 - AI 数字人聊天客户端 (Electron + React + TypeScript)",
   "main": "dist-electron/electron/main.js",
   "author": "前方",
@@ -73,7 +74,9 @@
     "verify:goutou-workflow": "node scripts/verify-goutou-workflow.mjs",
     "verify:token-format": "node scripts/verify-token-format.mjs",
     "verify:behavior-model-router": "node scripts/verify-behavior-model-router.mjs",
-    "verify:model-field-hints": "node scripts/verify-model-field-hints.mjs"
+    "verify:model-field-hints": "node scripts/verify-model-field-hints.mjs",
+    "verify:aura-performance": "node scripts/verify-aura-performance.mjs",
+    "verify:idle-awaiting-exit": "node scripts/verify-idle-awaiting-exit.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",
