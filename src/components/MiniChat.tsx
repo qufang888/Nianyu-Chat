@@ -648,17 +648,21 @@ export const MiniChat: React.FC = () => {
     let name = data.chatId;
     let avatar: string | undefined;
     const parts = data.chatId.split(':');
-    if (data.isObserverPrivate && parts[0] === 'obs' && parts.length >= 3) {
-      const role = await api.getRole(parts[parts.length - 1]);
-      name = role?.name || parts[parts.length - 1];
-      avatar = role?.avatar_path;
-    } else if (data.chatType === 'single') {
-      const role = await api.getRole(data.chatId);
-      name = role?.name || data.chatId;
-      avatar = role?.avatar_path;
-    } else {
-      const g = await api.getGroup(data.chatId);
-      name = g?.group_name || data.chatId;
+    try {
+      if (data.isObserverPrivate && parts[0] === 'obs' && parts.length >= 3) {
+        const role = await api.getRole(parts[parts.length - 1]);
+        name = role?.name || parts[parts.length - 1];
+        avatar = role?.avatar_path;
+      } else if (data.chatType === 'single') {
+        const role = await api.getRole(data.chatId);
+        name = role?.name || data.chatId;
+        avatar = role?.avatar_path;
+      } else {
+        const g = await api.getGroup(data.chatId);
+        name = g?.group_name || data.chatId;
+      }
+    } catch {
+      /* 角色/群组查询失败时保留默认 name/avatar，不抛异常导致小窗崩溃 */
     }
     setCurrent({ chat_type: data.chatType as ChatType, chat_id: data.chatId, name, avatar_path: avatar || '', last_message: '', last_time: '' });
     setObserverPrivate(!!data.isObserverPrivate);
@@ -705,7 +709,11 @@ export const MiniChat: React.FC = () => {
         } else {
           pendingMiniPopup.current = true;
         }
-        applyInitialChat(data);
+        try {
+          applyInitialChat(data);
+        } catch {
+          /* applyInitialChat 内部已吞异常，此处再兜底一次，避免小窗因切换会话失败而崩溃 */
+        }
       }
     });
     return off;

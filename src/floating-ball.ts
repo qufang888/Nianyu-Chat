@@ -346,7 +346,7 @@ function mountBall(): void {
 
   const ball = document.createElement('div');
   ball.className = 'fb-ball';
-  ball.title = tr('ball.tooltip');
+  ball.setAttribute('data-custom-title', tr('ball.tooltip'));
   ball.innerHTML = ballSVG();
   const badge = document.createElement('div');
   badge.className = 'fb-badge';
@@ -372,7 +372,7 @@ function mountBall(): void {
       prog.classList.remove('show');
       progTxt.classList.remove('show');
       ball.classList.remove('gen');
-      ball.title = tr('ball.tooltip');
+      ball.setAttribute('data-custom-title', tr('ball.tooltip'));
       return;
     }
     const p = Math.max(0, Math.min(100, Math.round(percent)));
@@ -382,7 +382,7 @@ function mountBall(): void {
     progTxt.textContent = `${p}%`;
     const fg = prog.querySelector('.fg') as SVGCircleElement | null;
     if (fg) fg.style.strokeDashoffset = String(PROG_C * (1 - p / 100));
-    ball.title = statusText ? `生视频中 ${p}% · ${statusText}` : `生视频中 ${p}%`;
+    ball.setAttribute('data-custom-title', statusText ? `生视频中 ${p}% · ${statusText}` : `生视频中 ${p}%`);
   }
   if (api && api.onBallVideoProgress) {
     api.onBallVideoProgress((data: any) => setVideoProgress(data?.percent ?? -1, data?.statusText));
