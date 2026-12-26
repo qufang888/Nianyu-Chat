@@ -180,7 +180,7 @@ const TitleTooltipHost: React.FC = () => {
       const anchorEl = activeRef.current;
       const rects: ObstacleRect[] = [];
       const nodes = document.querySelectorAll<HTMLElement>(
-        'button, a, input, textarea, select, [role="button"], [role="option"], [data-custom-title]'
+        'button, a, input, textarea, select, [role="button"], [role="option"], [data-custom-title], [data-zone]'
       );
       nodes.forEach((n) => {
         if (n === anchorEl) return;

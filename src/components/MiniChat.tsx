@@ -677,6 +677,8 @@ export const MiniChat: React.FC = () => {
   };
 
   useEffect(() => {
+    // 小窗独立文档：首次挂载时立即应用主题，避免首帧闪变（Bug 3）
+    document.documentElement.setAttribute('data-theme', settings?.theme || 'galaxy');
     loadChats();
     loadAux();
     setPinned(settings?.miniWindow?.alwaysOnTop !== false);
@@ -2887,7 +2889,6 @@ export const MiniChat: React.FC = () => {
         <button
           className={`scroll-to-bottom mini-scroll-to-bottom${showScrollBtn && !scrollBtnGate ? ' visible' : ''}`}
           onClick={scrollToBottom}
-          data-custom-title={t('chat.scrollToBottom')}
         >
           ⬇ {t('chat.scrollToBottom')}
         </button>
@@ -3587,10 +3588,8 @@ const MiniMessageRow: React.FC<{
   // 单字渐显动画时长 = 「动画速度」设置（pseudoSpeed 即 D，秒）；触发间隔由 usePseudoReveal 按 D/4 自动推导
   const pseudoCharDur = `${clampPseudoSpeed(pseudoSpeed ?? 0.8)}s`;
 
-  if (msg.sender_type === 'system') {
-    return <div className="system-msg" style={{ padding: '2px 8px' }}>{msg.content}</div>;
-  }
   const isUser = msg.sender_type === 'user';
+  const isSystemMsg = msg.sender_type === 'system';
     const streaming = msg.sender_type === 'ai' && (msg.id as number) < 0;
   // v2.3.77：回复全部生成完毕（占位气泡与流式输出都结束）才让操作栏出现；生成过程中不可见。
   // v2.3.94 修正：CSS 表现由「缩回 / 弹出」（scale 过渡）改为「未就绪 visibility:hidden（保留占位）、
@@ -3692,6 +3691,9 @@ const MiniMessageRow: React.FC<{
   // v2.3.102 需求 2：本行是否真的会渲染头像。用户消息未设本人头像（userAvatarPath 为空）时不算，
   // 否则恒渲染的 44px 列 + 6px 外边距会在 row-reverse 下凭空占 50px 空白侧栏、挤压用户气泡。
   const hasAvatar = !isUser || !!userAvatarPath;
+  if (isSystemMsg) {
+    return <div className="system-msg" style={{ padding: '2px 8px' }}>{msg.content}</div>;
+  }
   return (
     <div className={`msg-row ${isUser ? 'user' : 'ai'}`} data-mid={msg.id} onContextMenu={handleContextMenu}>
       {/* v2.3.102 需求 2：头像 + 时间合成固定 44px 竖列（.msg-avatar-col），时间恒在头像正下方。

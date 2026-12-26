@@ -375,6 +375,7 @@ export default function QueueDock() {
         role="dialog"
         aria-modal="false"
         aria-label={t('queue.title')}
+        data-zone="RIGHT_PANEL"
         onMouseEnter={cancelRetract}
         onMouseLeave={scheduleRetract}
       >

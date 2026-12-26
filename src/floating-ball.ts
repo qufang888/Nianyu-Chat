@@ -306,6 +306,9 @@ function setupTheme(onChanged?: () => void): void {
   }
   function refreshTheme(): void {
     if (api && api.getSettings) {
+      // 首次同步：立即从当前 document 读取 data-theme（宿主 HTML 或主窗已设置），避免首帧闪变（Bug 2）
+      const currentTheme = document.documentElement.getAttribute('data-theme');
+      if (currentTheme) applyTheme(currentTheme);
       api.getSettings()
         .then((s: any) => {
           applyTheme(s?.theme);
