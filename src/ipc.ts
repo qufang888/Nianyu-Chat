@@ -11,6 +11,7 @@ import type {
   WorldBook,
   Rule,
   MemoryEntry,
+  VectorModelConfig,
   Plugin,
   Skill,
   SkillImportResult,
@@ -513,6 +514,17 @@ export interface NianyuAPI {
   updateMemory: (id: string, content: string) => Promise<void>;
   deleteMemory: (id: string) => Promise<void>;
   extractMemories: (chatType: string, chatId: string) => Promise<number>;
+  // v3.0.60 记忆混合检索
+  searchMemories: (p: {
+    query: string; roleId?: string; chatId?: string; worldId?: string;
+    memoryLevel?: string; scope?: string; topK?: number;
+  }) => Promise<MemoryEntry[]>;
+  // v3.0.60 向量模型设置（API Key 不返回给前端）
+  listVectorModels: () => Promise<VectorModelConfig[]>;
+  saveVectorModels: (patch: { vectorModels: VectorModelConfig[]; activeVectorModelId?: string }) => Promise<{ ok: boolean }>;
+  toggleVectorModel: (id: string, enabled: boolean) => Promise<{ ok: boolean }>;
+  // v3.0.60 小窗聊天同步跳转
+  onMiniWindowSyncChat: (cb: (data: { chatType: string; chatId: string; name?: string }) => void) => () => void;
   // 长记忆：手动让 AI 总结记忆（受 per-chat longMemory 开关门控，调用默认模型、受 QPS 约束）
   summarizeMemories: (chatType: string, chatId: string) => Promise<{ ok: boolean; count: number; message: string }>;
   // 已读未读：类 IM 已读回执（per-chat 水位线）
@@ -855,6 +867,14 @@ export const api: NianyuAPI = {
   dismissVideoProgress: (key) => raw.dismissVideoProgress(key),
   autocompletePrompt: (type, text) => raw.autocompletePrompt(type, text),
   saveImageMemory: (p) => raw.saveImageMemory(p),
+  // v3.0.60 记忆混合检索
+  searchMemories: (p) => raw.searchMemories(p),
+  // v3.0.60 向量模型设置
+  listVectorModels: () => raw.listVectorModels(),
+  saveVectorModels: (patch) => raw.saveVectorModels(patch),
+  toggleVectorModel: (id, enabled) => raw.toggleVectorModel(id, enabled),
+  // v3.0.60 小窗聊天同步跳转
+  onMiniWindowSyncChat: (cb) => raw.onMiniWindowSyncChat(cb),
   deleteMessageOnly: (msgId) => raw.deleteMessageOnly(msgId),
   rollbackMessages: (p) => raw.rollbackMessages(p),
   rollbackForEdit: (p) => raw.rollbackForEdit(p),

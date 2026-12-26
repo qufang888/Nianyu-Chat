@@ -1,51 +1,63 @@
 %%{init: {'theme': 'base', 'themeVariables': { 'primaryColor': '#5ad1f5', 'primaryTextColor': '#04222e', 'primaryBorderColor': '#04222e', 'lineColor': '#5ad1f5', 'secondaryColor': '#f59e0b', 'tertiaryColor': '#3b82f6'}}}%%
 
-%% 4.1 主题切换全局同步时序
 sequenceDiagram
     autonumber
     participant User as 用户
-    participant SettingsPage as 设置页 (ThemeProvider)
-    participant IPC as api.saveSettings
-    participant Main as 主进程 (settings store)
-    participant Broadcast as api.onSettingsChanged 广播
-    participant MainWin as 主窗口 (ThemeProvider)
-    participant FloatBall as 悬浮球 ball/panel/menu (3 document)
-    participant Onboarding as 引导页 (.ob-modal)
-    participant FloatPanel as 浮层 (Tooltip/Hint/Popover)
+    participant Settings as 设置页 (Settings.tsx)
+    participant IPC as api (src/ipc.ts)
+    participant Main as 主进程 (electron/main.ts)
+    participant DM as DataManager (electron/db.ts)
+    participant MS as MemoryService (electron/memoryService.ts)
+    participant VI as VectorIndex (electron/vectorIndex.ts)
+    participant Store as store.json / settings.json
 
-    User->>SettingsPage: 选择新主题
-    SettingsPage->>IPC: saveSettings({ theme: newTheme })
-    IPC->>Main: 持久化 settings.theme
-    Main->>Broadcast: 发送 settings:changed 事件
-    Broadcast->>MainWin: 监听器触发
-    MainWin->>MainWin: getSettings() → setThemeState → set data-theme
-    MainWin->>MainWin: 写入 --aura-accent / --color-primary 等内联变量
-    Broadcast->>FloatBall: 3 个 document 各自监听器触发
-    FloatBall->>FloatBall: refreshTheme() → applyTheme(data-theme) + applyGlass + applyAnim
-    Broadcast->>Onboarding: 监听器触发
-    Onboarding->>Onboarding: 刷新 data-theme，首次打开直接呈现当前主题
-    Broadcast->>FloatPanel: 浮层组件订阅 settings:changed
-    FloatPanel->>FloatPanel: 立即刷新 data-theme / 内联变量，不等 hover/click
+    %% 4.1 主题切换全局同步
+    note over User, Store: 4.1 主题切换全局同步（无闪变）
+    User->>Settings: 选择新主题
+    Settings->>IPC: saveSettings({ theme: newTheme })
+    IPC->>DM: saveSettings(patch)
+    DM->>Store: 写入 settings.json
+    DM-->>IPC: 返回新 settings
+    IPC->>Main: 广播 settings:changed 事件
+    Main->>MainWin: 主窗口 ThemeProvider 监听器触发
+    MainWin->>MainWin: setThemeState → data-theme = newTheme
+    Main->>MiniChat: 小窗 ThemeProvider 监听器触发
+    MiniChat->>MiniChat: 首帧直接用最新主题，无闪变
+    Main->>FloatBall: 悬浮球 3 个 document 各自监听器触发
+    FloatBall->>FloatBall: 刷新 data-theme，首帧无默认主题过渡
+    Main->>Splash: 启动页若仍展示，保持当前主题，不闪变
 
-%% 4.2 Tooltip 显示定位时序
-sequenceDiagram
-    autonumber
-    participant User as 用户
-    participant DOM as DOM 元素 [data-custom-title]
-    participant TTH as TitleTooltipHost
-    participant CP as computeTooltipPosition
-    participant Portal as React Portal (document.body)
-    participant CSS as .theme-tooltip 样式
+    %% 4.2 记忆检索与注入
+    note over User, Store: 4.2 记忆检索与注入（混合检索 + Token 预算）
+    User->>MainWin: 发送聊天消息
+    MainWin->>MS: buildMemoryContext(chatId, tokenBudget)
+    MS->>VI: hybridSearch(query, {worldId, memoryLevel, scope, importance})
+    VI->>VI: 关键词匹配 + 向量相似度 + 时间 + 重要性 + 范围过滤
+    VI-->>MS: 返回带来源说明的记忆条目
+    MS->>MS: 按 Token 预算与优先级剪切，防止无关记忆塞进上下文
+    MS-->>MainWin: 返回注入片段字符串
+    MainWin->>AI: 构造提示词（总结记忆提示词 + 注入记忆提示词）发送给模型
 
-    User->>DOM: mouseover / focusin
-    DOM->>TTH: 事件委托捕获
-    TTH->>TTH: clearTimer + setTimer(SHOW_DELAY_MS=320ms)
-    User->>DOM: 鼠标持续停留 (未移出)
-    TTH->>TTH: 超时触发，读取 anchor.getBoundingClientRect()
-    TTH->>CP: computeTooltipPosition(anchor, tipW, tipH, viewW, viewH, obstacles, zone)
-    CP-->>TTH: 返回 {x, y, placement}
-    TTH->>Portal: 渲染 .theme-tooltip 到 body，style.left/top = x/y
-    Portal->>CSS: 应用 圆角/背景/边框/阴影/箭头/淡入动画
-    User->>DOM: mouseout / focusout / Escape / scroll
-    DOM->>TTH: hide()
-    TTH->>TTH: setTip(null), setPos(null), 淡出动画后卸载
+    %% 4.3 聊天双向拖拽
+    note over User, Store: 4.3 聊天双向拖拽（拖出拖入、拖到哪里排在哪里）
+    User->>ChatList: 拖动聊天条目
+    ChatList->>DragDropManager: onDragStart(sourceChat)
+    User->>ChatList: 拖入不常用文件夹或拖回正常列表
+    ChatList->>DragDropManager: onDrop(targetFolder, targetIndex)
+    DragDropManager->>DragDropManager: 计算新 order 字段
+    DragDropManager->>DM: 更新 ChatSession.folderId / order
+    DM->>Store: 写入 store.json（持久化）
+    DM-->>ChatList: 列表顺序即时生效
+    User->>App: 关闭再打开应用
+    ChatList->>DM: listChatSessions()
+    DM-->>ChatList: 按 order 字段排序，顺序与拖拽前一致
+
+    %% 4.4 主窗口与小窗聊天同步跳转
+    note over User, Store: 4.4 主窗口与小窗聊天同步跳转
+    User->>MainWin: 点击小窗按钮
+    MainWin->>IPC: ipc.send('mini-window:sync-chat', { chatId })
+    IPC->>Main: 处理 mini-window:sync-chat
+    Main->>Main: 查找或创建小窗 BrowserWindow (#mini 路由)
+    Main->>MiniChat: 通过 IPC 发送 currentChatId
+    MiniChat->>MiniChat: 若未打开则打开，已打开则切换，已是当前则不重复创建
+    MiniChat-->>MainWin: 确认同步完成

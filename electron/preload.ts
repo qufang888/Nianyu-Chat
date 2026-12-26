@@ -233,6 +233,16 @@ export interface NianyuAPI {
   aiAction: (p: { chatType: string; chatId: string; action: 'continue' | 'rewrite' | 'replyForUser' }) => Promise<{ ok: boolean; content?: string; error?: string; message?: any }>;
   addQuickMemory: (p: { roleId: string; content: string }) => Promise<any>;
 
+  // ===== v3.0.60 记忆混合检索与向量模型 =====
+  searchMemories: (p: {
+    query: string; roleId?: string; chatId?: string; worldId?: string;
+    memoryLevel?: string; scope?: string; topK?: number;
+  }) => Promise<any[]>;
+  listVectorModels: () => Promise<any[]>;
+  saveVectorModels: (patch: { vectorModels: any[]; activeVectorModelId?: string }) => Promise<{ ok: boolean }>;
+  toggleVectorModel: (id: string, enabled: boolean) => Promise<{ ok: boolean }>;
+  onMiniWindowSyncChat: (cb: (data: { chatType: string; chatId: string; name?: string }) => void) => () => void;
+
   onStreamChunk: (cb: (e: any, data: any) => void) => () => void;
   offStreamChunk: (cb: (e: any, data: any) => void) => void;
   onStreamStart: (cb: (e: any, data: any) => void) => () => void;
@@ -1409,6 +1419,18 @@ const api: NianyuAPI = {
   deleteMemory: (id) => ipcRenderer.invoke('memories:delete', id),
   extractMemories: (chatType, chatId) => ipcRenderer.invoke('memories:extract', chatType, chatId),
   summarizeMemories: (chatType, chatId) => ipcRenderer.invoke('memories:summarize', chatType, chatId),
+
+  // ===== v3.0.60 记忆混合检索与向量模型 =====
+  searchMemories: (p) => ipcRenderer.invoke('memories:search', p),
+  listVectorModels: () => ipcRenderer.invoke('vectorModels:list'),
+  saveVectorModels: (patch) => ipcRenderer.invoke('vectorModels:save', patch),
+  toggleVectorModel: (id, enabled) => ipcRenderer.invoke('vectorModels:toggle', id, enabled),
+  onMiniWindowSyncChat: (cb) => {
+    const listener = (_e: any, data: any) => cb(data);
+    ipcRenderer.on('mini-window:sync-chat', listener);
+    return () => ipcRenderer.removeListener('mini-window:sync-chat', listener);
+  },
+
   markChatRead: (chatType, chatId, lastId) => ipcRenderer.invoke('chats:markRead', chatType, chatId, lastId),
   onChatReadUpdated: (cb) => {
     const listener = (_e: any, data: any) => cb(data);

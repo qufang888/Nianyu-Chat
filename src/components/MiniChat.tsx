@@ -1258,6 +1258,32 @@ export const MiniChat: React.FC = () => {
     return off;
   }, [current]);
 
+  // v3.0.60：小窗聊天同步跳转（mini-window:sync-chat）。主窗选中聊天后广播，
+  // 小窗据此切换/打开对应会话；已是当前则不重复创建，避免异步竞争。
+  useEffect(() => {
+    const lastSynced = useRef<string | null>(null);
+    const off = api.onMiniWindowSyncChat((data) => {
+      if (!data || !data.chatId) return;
+      const key = `${data.chatType}:${data.chatId}`;
+      if (lastSynced.current === key) return; // 去重：已是当前则不重复处理
+      let hit = chats.find((c) => c.chat_type === data.chatType && c.chat_id === data.chatId);
+      if (!hit) {
+        hit = {
+          chat_type: data.chatType,
+          chat_id: data.chatId,
+          name: data.name || data.chatId,
+        } as ChatListItem;
+      }
+      lastSynced.current = key;
+      setCurrent(hit);
+    });
+    return () => {
+      off();
+      lastSynced.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // 窗口间同步：背景变更
   useEffect(() => {
     const off = api.onSettingsChanged(async (_e: any, patch: Record<string, any>) => {

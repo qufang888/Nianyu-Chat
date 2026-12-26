@@ -204,6 +204,14 @@ export interface MemoryEntry {
   id: string;
   roleId: string;
   chatId?: string; // 记忆归属的聊天 id（记忆隔离开启时填写）；空=角色级共享记忆（跨聊天共享）
+  // ===== v3.0.60 记忆归属体系增量字段 =====
+  worldId?: string; // 世界/时间线 ID，空=默认世界；不同 worldId 的记忆不混合
+  memoryLevel?: 'role' | 'chat' | 'world' | 'group'; // 记忆层级：角色基础/独立聊天/世界共享/群聊
+  scope?: 'private' | 'shared'; // 作用域：private=私人，shared=共享
+  importance?: number; // 重要性评分 0~1，用于检索排序与注入剪切
+  version?: number; // 版本号，冲突时保留历史版本，递增
+  isProtected?: boolean; // 手动记忆保护，不被自动提炼覆盖或删除
+  // =====  end =====
   content: string;
   source: 'manual' | 'auto'; // 手动添加 / AI 自动提炼
   sourceMsgId?: number; // 来源消息 ID（自动记忆关联，用于回滚/撤回时精准删除）
@@ -211,6 +219,19 @@ export interface MemoryEntry {
   image_path?: string; // 图片记忆：存一张图片（手动保存图片入记忆时使用）
   created_at: string;
   updated_at: string;
+}
+
+/** 向量模型配置：本地轻量模型或云端 Embedding API，统一放在“模型管理”设置中。 */
+export interface VectorModelConfig {
+  id: string;
+  name: string;
+  type: 'local' | 'cloud';
+  provider: string; // 'onnx-transformers' | 'openai-compatible' 等
+  baseUrl?: string; // 云端 API 基础 URL
+  apiKey?: string; // 云端 API Key（仅在内存中使用，不写入日志）
+  model: string; // 模型名称/ID
+  enabled: boolean;
+  dimensions?: number; // 向量维度
 }
 
 export type ChatType = 'single' | 'group';
@@ -1183,8 +1204,11 @@ export interface AppSettings {
   favoriteFood?: string;
   sharedRuleIds: string[]; // 共用规则（所有对话/模型遵守）
   enableAutoMemory: boolean; // AI 自动提炼记忆（默认关）
-  memorySummarizePrompt?: string; // 总结记忆提示词（AI 自动提炼与手动「AI 总结记忆」共用；出厂默认见 src/utils/builtinPrompts.ts，清空保存时自动填回默认）
-  memoryInjectPrompt?: string; // 注入记忆提示词（构建角色 system prompt 时注入记忆用，{memories} 占位符替换为记忆列表；清空保存时自动填回默认）
+  memorySummarizePrompt?: string; // 总结记忆提示词
+  memoryInjectPrompt?: string; // 注入记忆提示词
+  // ===== 向量模型设置（本地+云端，统一在“模型管理”中）=====
+  vectorModels: VectorModelConfig[]; // 向量模型列表（本地 local / 云端 cloud）
+  activeVectorModelId?: string; // 当前启用的向量模型 id
   longMemory: Record<string, boolean>; // 长记忆独立开关：key="single:roleId"/"group:groupId"，每聊天独立；开启后该聊天启用「手动让 AI 总结记忆」按钮（仅长记忆开时可用）
   readWatermark: Record<string, number>; // 已读水位线：key="single:roleId"/"group:groupId"，value=该聊天最后已读消息 id；消息 id 大于该值视为未读（未加入该 key=全部未读）
   autoMemRoundCount: Record<string, number>; // 长记忆自动提炼轮数计数器：key="single:roleId"/"group:groupId"，value=累计用户消息轮数；满 10 触发一次 10 轮自动提炼并归零
@@ -1753,6 +1777,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   enableAutoMemory: false,
   memorySummarizePrompt: DEFAULT_MEMORY_SUMMARIZE_PROMPT, // 总结记忆提示词出厂默认（可改，清空保存回默认）
   memoryInjectPrompt: DEFAULT_MEMORY_INJECT_PROMPT, // 注入记忆提示词出厂默认（可改，清空保存回默认）
+  // 向量模型：出厂不启用任何向量模型，检索回退纯关键词匹配
+  vectorModels: [],
+  activeVectorModelId: '',
   longMemory: {},
   readWatermark: {},
   autoMemRoundCount: {},

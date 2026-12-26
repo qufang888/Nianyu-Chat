@@ -1,15 +1,60 @@
 %%{init: {'theme': 'base', 'themeVariables': { 'primaryColor': '#5ad1f5', 'primaryTextColor': '#04222e', 'primaryBorderColor': '#04222e', 'lineColor': '#5ad1f5', 'secondaryColor': '#f59e0b', 'tertiaryColor': '#3b82f6'}}}%%
 
 classDiagram
+    %% ===== 数据模型 =====
+    class MemoryEntry {
+        <<interface>>
+        id: string
+        roleId: string
+        chatId?: string
+        worldId?: string
+        memoryLevel?: 'role' | 'chat' | 'world' | 'group'
+        scope?: 'private' | 'shared'
+        importance?: number
+        version?: number
+        isProtected?: boolean
+        content: string
+        source: 'manual' | 'auto'
+        sourceMsgId?: number
+        sourceMsgIds?: number[]
+        image_path?: string
+        created_at: string
+        updated_at: string
+    }
+
+    class VectorModelConfig {
+        <<interface>>
+        id: string
+        name: string
+        type: 'local' | 'cloud'
+        provider: string
+        baseUrl?: string
+        apiKey?: string
+        model: string
+        enabled: boolean
+        dimensions?: number
+    }
+
+    class ChatSession {
+        <<interface>>
+        chat_type: string
+        chat_id: string
+        last_time: string
+        chat_name?: string
+        role_id?: string
+        folderId?: string
+        order?: number
+    }
+
     class AppSettings {
         <<interface>>
         theme: ThemeName
+        inactiveChats: Record<string, boolean>
+        inactiveChatDays: number
+        vectorModels: VectorModelConfig[]
+        activeVectorModelId?: string
         animMode: 'all-on' | 'all-off' | 'custom'
-        animSpeed: number
         glassEffect: boolean
-        auraAccent: string
-        uiRadius: number
-        fontSize: number
     }
 
     class ThemeName {
@@ -17,114 +62,72 @@ classDiagram
         wechat, dark, vibrant, azure, galaxy, pine, ember, frost, rose, cyber, graphite, indigo, sand, aura
     }
 
-    class TooltipZone {
-        <<enum>>
-        LEFT_NAV, TOP_TOOLBAR, BOTTOM_TOOLBAR, RIGHT_PANEL, DEFAULT
+    %% ===== 服务类 =====
+    class DataManager {
+        <<singleton>>
+        store: Store
+        settings: AppSettings
+        saveStore(): void
+        saveSettings(patch): AppSettings
+        listMemories(roleId?, chatId?): MemoryEntry[]
+        addMemory(m): MemoryEntry
+        updateMemory(id, content): void
+        deleteMemory(id): void
+        migrate(): void
     }
 
-    class TooltipPlacement {
-        <<enum>>
-        top, bottom, left, right
+    class MemoryService {
+        refineMemory(messages): MemoryEntry[]
+        deduplicate(memories): MemoryEntry[]
+        injectMemory(chatId, tokenBudget): string[]
+        search(query, filters): MemoryEntry[]
     }
 
-    class AnchorRect {
-        left: number
-        top: number
-        bottom: number
-        width: number
-        height: number
+    class VectorIndex {
+        indexPath: string
+        build(entries: MemoryEntry[]): void
+        query(embedding: number[], topK: number): MemoryEntry[]
+        rebuild(): void
+        fallbackKeywordSearch(query): MemoryEntry[]
     }
 
-    class ObstacleRect {
-        left: number
-        top: number
-        right: number
-        bottom: number
-    }
-
-    class TipState {
-        text: string
-        anchor: AnchorRect
-    }
-
-    class ThemeProvider {
+    class ThemeContext {
         theme: ThemeName
         setTheme(t: ThemeName): void
         settings: AppSettings | null
         reloadSettings(): Promise<void>
     }
 
-    class TitleTooltipHost {
-        SHOW_DELAY_MS: number
-        TOOLTIP_GAP: number
-        TOOLTIP_EDGE: number
-        tip: TipState | null
-        pos: {x: number, y: number} | null
-        hide(): void
-        schedule(el: HTMLElement): void
+    class WindowManager {
+        <<singleton>>
+        hierarchy: 'floating-ball' | 'desktop-pet' | 'mini-chat' | 'main-window'
+        setAlwaysOnTop(window, level): void
+        syncChat(chatId): void
     }
 
-    class Hint {
-        text: React.ReactNode
-        label: string
-        anchor: {left, top?, bottom?} | null
-        show(): void
-        hide(): void
+    class TooltipManager {
+        computePosition(anchor, tipW, tipH, viewW, viewH, obstacles, zone): {x, y, placement}
+        obstacles: ObstacleRect[]
     }
 
-    class computeTooltipPosition {
-        <<function>>
-        anchor: AnchorRect
-        tipW: number
-        tipH: number
-        viewW: number
-        viewH: number
-        obstacles?: ObstacleRect[]
-        zone: TooltipZone
-        +compute(anchor, tipW, tipH, viewW, viewH, obstacles, zone): {x, y, placement}
+    class DragDropManager {
+        sourceChat: ChatSession
+        targetFolder: string
+        onDrop(source, target): void
+        persistOrder(): void
     }
 
-    class FloatingBallWindow {
-        role: 'ball' | 'panel' | 'menu'
-        setupTheme(): void
-        applyTheme(theme: string): void
-        applyGlass(settings): void
-        applyAnim(settings): void
-    }
-
-    class AnimControl {
-        <<utility>>
-        ANIM_GROUPS: AnimGroupDef[]
-        applyAnimControl(doc, settings, kind): void
-        getAnimMode(settings): AnimMode
-        isGroupEnabled(settings, groupId): boolean
-        readAnimSpeed(doc): number
-    }
-
-    class ChatWindow {
-        idleAwaitingSkipBtn: HTMLElement
-        skippingAwaiting: boolean
-        onSkipClick(): void
-    }
-
-    class OnboardingWizard {
-        dataTheme: string
-        applyTheme(theme: string): void
-    }
-
-    ThemeProvider --> AppSettings : reads/writes
-    ThemeProvider --> ThemeName : current theme
-    ThemeProvider --> AnimControl : applyAnimControl
-    TitleTooltipHost --> computeTooltipPosition : calls
-    TitleTooltipHost --> AnchorRect : uses
-    TitleTooltipHost --> ObstacleRect : uses
-    Hint --> AnchorRect : uses
-    FloatingBallWindow --> ThemeName : applies
-    FloatingBallWindow --> AppSettings : reads settings
-    FloatingBallWindow --> AnimControl : applyAnim
-    ChatWindow --> idleAwaitingSkipBtn : owns
-    OnboardingWizard --> ThemeName : applies
-    computeTooltipPosition --> TooltipZone : direction priority
-    computeTooltipPosition --> TooltipPlacement : returns
-    computeTooltipPosition --> AnchorRect : input
-    computeTooltipPosition --> ObstacleRect : optional input
+    %% ===== 关系 =====
+    DataManager --> MemoryEntry : manages
+    DataManager --> VectorIndex : uses
+    DataManager --> MemoryService : delegates
+    MemoryService --> MemoryEntry : creates/updates
+    MemoryService --> VectorIndex : queries
+    VectorIndex --> MemoryEntry : indexes
+    ThemeContext --> AppSettings : reads/writes
+    WindowManager --> ThemeContext : listens settings:changed
+    TooltipManager --> WindowManager : obstacle awareness
+    DragDropManager --> ChatSession : reads/writes
+    DragDropManager --> DataManager : persists order
+    MemoryEntry --> VectorModelConfig : embedding source
+    AppSettings --> VectorModelConfig : contains list

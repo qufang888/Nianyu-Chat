@@ -183,6 +183,7 @@ import type {
   MomentMediaStatusEvent,
   MediaApiConfig,
   VoiceListResult,
+  VectorModelConfig,
   // v2.3.97：快速导入预检的返回结构（QuickImportPreviewItem 等）
   QuickImportPreviewItem,
   QuickImportRoleField,
@@ -8829,6 +8830,46 @@ function registerIPC(): void {
   ipcMain.handle('memories:extract', async (_e, chatType: string, chatId: string) =>
     extractMemories(chatType, chatId)
   );
+
+  // ---------- v3.0.60 记忆混合检索 ----------
+  ipcMain.handle('memories:search', async (_e, p: {
+    query: string; roleId?: string; chatId?: string; worldId?: string;
+    memoryLevel?: string; scope?: string; topK?: number;
+  }) => {
+    const { searchMemory } = await import('./memoryService');
+    return searchMemory(p.query, {
+      roleId: p.roleId, chatId: p.chatId, worldId: p.worldId,
+      memoryLevel: p.memoryLevel, scope: p.scope, topK: p.topK,
+    });
+  });
+
+  // ---------- v3.0.60 向量模型设置（本地+云端，统一在“模型管理”中） ----------
+  ipcMain.handle('vectorModels:list', () => {
+    const s = dm.getSettings();
+    return (s.vectorModels || []).map(({ apiKey, ...rest }) => rest); // 不把 API Key 返回给前端
+  });
+  ipcMain.handle('vectorModels:save', (_e, patch: { vectorModels: VectorModelConfig[]; activeVectorModelId?: string }) => {
+    const next = dm.saveSettings({
+      vectorModels: patch.vectorModels,
+      ...(patch.activeVectorModelId !== undefined ? { activeVectorModelId: patch.activeVectorModelId } : {}),
+    });
+    broadcast('settings:changed', { vectorModels: next.vectorModels, activeVectorModelId: next.activeVectorModelId });
+    return { ok: true };
+  });
+  ipcMain.handle('vectorModels:toggle', (_e, id: string, enabled: boolean) => {
+    const s = dm.getSettings();
+    const list = (s.vectorModels || []).map((m) => (m.id === id ? { ...m, enabled } : m));
+    const next = dm.saveSettings({ vectorModels: list });
+    broadcast('settings:changed', { vectorModels: next.vectorModels });
+    return { ok: true };
+  });
+
+  // ---------- v3.0.60 小窗聊天同步跳转（mini-window:sync-chat）----------
+  ipcMain.handle('mini-window:sync-chat', (_e, payload: { chatType: string; chatId: string; name?: string }) => {
+    // 通知所有渲染窗口（含小窗）当前选中聊天已变更，小窗据此切换/打开对应会话
+    broadcast('mini-window:sync-chat', payload);
+    return { ok: true };
+  });
 
   // ---------- 插件导入 ----------
   ipcMain.handle('plugin:import', async (_e, content: string, name: string) =>

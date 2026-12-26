@@ -273,6 +273,19 @@ export const MemoryPanel: React.FC<{ roleId: string }> = ({ roleId }) => {
                 <span className={`badge ${m.source === 'auto' ? 'auto' : 'manual'}`}>
                   {highlight(m.source === 'auto' ? t('library.auto') : t('library.manual'))}
                 </span>
+                <span className={`badge level ${m.memoryLevel || 'role'}`} data-custom-title={t('memory.level', { level: m.memoryLevel || 'role' })}>
+                  {highlight(t('memory.levelShort', { level: m.memoryLevel || 'role' }))}
+                </span>
+                {m.worldId ? (
+                  <span className="badge world" data-custom-title={m.worldId}>
+                    {highlight(t('memory.world', { id: m.worldId }))}
+                  </span>
+                ) : null}
+                {m.isProtected ? (
+                  <span className="badge protected" data-custom-title={t('memory.protected')}>
+                    {highlight(t('memory.protectedShort'))}
+                  </span>
+                ) : null}
                 {m.chatId ? (
                   <span className="badge chat" data-custom-title={m.chatId}>
                     {highlight(t('memory.chatSpecific', { name: chatNames[m.chatId] || m.chatId }))}

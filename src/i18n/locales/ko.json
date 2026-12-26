@@ -2249,5 +2249,13 @@
   "datetimepicker.timeSelect": "시간 선택",
   "datetimepicker.now": "지금",
   "datetimepicker.done": "완료",
-  "datetimepicker.yearMonth": "{y}-{m}"
+  "datetimepicker.yearMonth": "{y}-{m}",
+  "settings.vectorModelTitle": "向量模型",
+  "settings.vectorModelDesc": "用于记忆语义检索的 Embedding 模型。本地模型完全在本机计算，不上传任何聊天记录；云端模型仅在显式选择且仅发送必要片段时调用 API。",
+  "settings.vectorModelCloud": "云端",
+  "settings.vectorModelLocal": "本地",
+  "settings.vectorModelName": "模型名称",
+  "settings.vectorModelAdd": "新增向量模型",
+  "settings.vectorModelSetActive": "设为启用",
+  "settings.vectorModelActive": "已启用"
 }

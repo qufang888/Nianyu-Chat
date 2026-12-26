@@ -91,6 +91,10 @@ interface ChatSession {
   chat_name?: string; // 聊天卡片自定义名称（重命名），覆盖角色/群名显示，不改动角色/群本身
   role_id?: string; // 复制出的单聊：chat_id 与 roleId 解绑，用此字段指向真实角色
   storyEnabled?: boolean; // 自适应故事线：本聊是否开启剧情节点标记
+  // ===== v3.0.60 双向拖拽：不常用聊天文件夹与排序 =====
+  folderId?: string; // 'normal' | 'infrequent' | 自定义文件夹 id；缺省='normal'
+  order?: number; // 显示顺序字段，按数值升序；缺省按 last_time 降序
+  // ===== end =====
 }
 
 // 剧情节点（自适应故事线）：用户手动标记或由 AI 在故事模式下自动标记
@@ -400,6 +404,8 @@ class DataManager {
   private store: Store;
   private settings: AppSettings;
   private errorSeq = 0;
+  // v3.0.60：向量索引独立存储（store.json 之外），可重建，失败回退关键词
+  private vectorIndexPath: string;
 
   constructor() {
     this.dataDir = resolveDataDir();
@@ -409,6 +415,7 @@ class DataManager {
     this.storePath = path.join(this.dataDir, 'store.json');
     this.settingsPath = path.join(this.dataDir, 'settings.json');
     this.errorLogPath = path.join(this.dataDir, 'errors.json');
+    this.vectorIndexPath = path.join(this.dataDir, 'vector-index.json');
     // v3.0.18：启动时透明迁移存量明文。密钥独立于 dataDir，不进备份。
     // 迁移失败保留原文件、status=failed，不阻断启动（secureStore 内部吞掉单文件异常）。
     initSecureStore(path.join(app.getPath('userData'), KEY_FILE_NAME));
@@ -580,6 +587,18 @@ class DataManager {
       }
       this.saveStore();
     }
+    // v3.0.60：旧记忆补全归属元数据（向下兼容，幂等，不丢失历史记录）
+    // memoryLevel 缺失 -> 'role'；scope 缺失 -> 'private'；worldId 缺失 -> ''（默认世界）
+    let memMigrated = false;
+    for (const m of this.store.memories) {
+      if (m.memoryLevel === undefined) { m.memoryLevel = 'role'; memMigrated = true; }
+      if (m.scope === undefined) { m.scope = 'private'; memMigrated = true; }
+      if (m.worldId === undefined) { m.worldId = ''; memMigrated = true; }
+      if (m.importance === undefined) { m.importance = 0.5; memMigrated = true; }
+      if (m.version === undefined) { m.version = 1; memMigrated = true; }
+      if (m.isProtected === undefined) { m.isProtected = m.source === 'manual'; memMigrated = true; }
+    }
+    if (memMigrated) this.saveStore();
     // 兼容老数据：moments 数组缺省时补齐
     if (!Array.isArray(this.store.moments)) {
       this.store.moments = [];
@@ -903,22 +922,37 @@ class DataManager {
   // ===================== 记忆 =====================
   // 记忆隔离：传入 chatId 时只返回「该聊天的记忆」+「角色级共享记忆(chatId 为空)」；
   // 仅传 roleId（不传 chatId）时返回该角色全部记忆（记忆面板用）。
-  listMemories(roleId?: string, chatId?: string): MemoryEntry[] {
+  // v3.0.60：新增 worldId/memoryLevel/scope 过滤，不同 World ID 记忆不混合。
+  listMemories(roleId?: string, chatId?: string, { worldId, memoryLevel, scope }: { worldId?: string; memoryLevel?: string; scope?: string } = {}): MemoryEntry[] {
     let list = roleId
       ? this.store.memories.filter((m) => m.roleId === roleId)
       : this.store.memories;
+    if (worldId !== undefined) list = list.filter((m) => (m.worldId || '') === worldId);
+    if (memoryLevel !== undefined) list = list.filter((m) => m.memoryLevel === memoryLevel);
+    if (scope !== undefined) list = list.filter((m) => m.scope === scope);
     if (roleId && chatId) {
       list = list.filter((m) => (m.chatId || '') === chatId || !m.chatId);
     }
     return [...list].sort((a, b) => (a.created_at || '').localeCompare(b.created_at || ''));
   }
 
-  addMemory(m: Omit<MemoryEntry, 'id' | 'created_at' | 'updated_at' | 'chatId'> & Partial<Pick<MemoryEntry, 'id' | 'created_at' | 'updated_at' | 'sourceMsgId' | 'sourceMsgIds' | 'chatId'>>): MemoryEntry {
+  /** 向量索引独立存储路径（供 memoryService / vectorIndex 使用） */
+  getVectorIndexPath(): string {
+    return this.vectorIndexPath;
+  }
+
+  addMemory(m: Omit<MemoryEntry, 'id' | 'created_at' | 'updated_at' | 'chatId'> & Partial<Pick<MemoryEntry, 'id' | 'created_at' | 'updated_at' | 'sourceMsgId' | 'sourceMsgIds' | 'chatId' | 'worldId' | 'memoryLevel' | 'scope' | 'importance' | 'version' | 'isProtected'>>): MemoryEntry {
     const now = new Date().toISOString();
     const full: MemoryEntry = {
       id: m.id || this.genId('mem'),
       roleId: m.roleId,
       chatId: (m as any).chatId,
+      worldId: (m as any).worldId || '',
+      memoryLevel: (m as any).memoryLevel || 'role',
+      scope: (m as any).scope || 'private',
+      importance: (m as any).importance ?? 0.5,
+      version: (m as any).version ?? 1,
+      isProtected: (m as any).isProtected ?? (m.source === 'manual'),
       content: m.content,
       source: m.source,
       sourceMsgId: (m as any).sourceMsgId,
@@ -936,6 +970,7 @@ class DataManager {
     const m = this.store.memories.find((x) => x.id === id);
     if (!m) return;
     m.content = content;
+    m.version = Number(m.version) + 1;
     m.updated_at = new Date().toISOString();
     this.saveStore();
   }

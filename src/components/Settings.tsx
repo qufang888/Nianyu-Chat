@@ -30,6 +30,7 @@ import {
   type Skill,
   type SkillScope,
   type ActiveBehaviorModelsConfig,
+  type VectorModelConfig,
   MODEL_GROUP_COLORS,
   MODEL_GROUP_NAME_MAX,
   MODEL_GROUP_MAX,
@@ -303,6 +304,8 @@ const SETTING_SEARCH_INDEX: SettingSearchItem[] = [
   // v3.0.44：原 sec-modelmanage 与主页 sec-models 标题重复（「模型管理」）；改为由规则⑥在二级页动态收录
   { id: 'sec-modeldetect', key: 'settings.modelCapability', sub: 'models', kw: ['能力', '检测', '探针', 'capability', 'detect', '视觉', '工具', 'json', 'nsfw', '上下文', '流式检测'] },
   { id: 'sec-mcp', key: 'settings.mcp', sub: 'models', kw: ['mcp', '服务器', '工具', 'tool', '协议', '扩展', 'function calling', '工具调用'] },
+  // v3.0.60：向量模型设置（本地+云端，统一在“模型管理”中；设置搜索须能检索到）
+  { id: 'sec-vector-models', key: 'settings.vectorModelTitle', sub: 'models', kw: ['向量模型', '向量', 'embedding', 'Embedding', '本地向量', '云端向量', 'vector model', 'vector', 'local', 'cloud', '模型管理'] },
   // ===== TTS / ASR / 生图 / 生视频（v2.3.94 需求 7：由「生成」分类移入模型管理页）=====
   { id: 'sec-voice', key: 'settings.voice', sub: 'models', kw: ['语音', 'voice', 'tts', '朗读', '播报', 'asr', '识别', '语音输入'] },
   { id: 'sec-tts', key: 'settings.mcfg.ttsTitle', sub: 'models', kw: ['tts', '文本转语音', '语音合成', '播报', '音色', 'voice', '语速', '音调', '多配置', 'api 配置'] },
@@ -578,6 +581,11 @@ export const Settings: React.FC<{
   useEffect(() => {
     setVisionQuery('');
   }, [draft?.visionModelId]);
+
+  // v3.0.60：向量模型新建表单的临时状态
+  const vectorNameRef = useRef<HTMLInputElement>(null);
+  const [vectorNewName, setVectorNewName] = useState('');
+  const [vectorNewType, setVectorNewType] = useState<'local' | 'cloud'>('local');
 
   // 一键检测所有模型能力：逐个发送探针请求，探测视觉/工具/JSON 支持与上下文窗口
   const detectAllModels = async (opts?: { images: boolean; tools: boolean; json: boolean; nsfw: boolean; thinkLevel: boolean }) => {
@@ -1450,6 +1458,43 @@ export const Settings: React.FC<{
       animControlMode: 'single',
       animGroups: { ...(draft?.animGroups || {}), [groupId]: !cur },
     });
+  };
+
+  // ===== v3.0.60：向量模型设置（本地+云端）=====
+  const toggleVectorModel = async (id: string, enabled: boolean) => {
+    await api.toggleVectorModel(id, enabled);
+    setDraft((d) => {
+      const nd = d as AppSettings;
+      nd.vectorModels = (nd.vectorModels || []).map((m) => (m.id === id ? { ...m, enabled } : m));
+      return nd;
+    });
+    reloadSettings();
+  };
+  const setActiveVectorModel = async (id: string) => {
+    await api.saveVectorModels({
+      vectorModels: (draft?.vectorModels || []).map((m) => ({ ...m })),
+      activeVectorModelId: id,
+    });
+    setDraft((d) => { const nd = d as AppSettings; nd.activeVectorModelId = id; return nd; });
+    reloadSettings();
+  };
+  const addVectorModel = async () => {
+    const name = vectorNewName.trim();
+    if (!name) return;
+    const vm: VectorModelConfig = {
+      id: `vm_${Date.now().toString(36)}`,
+      name,
+      type: vectorNewType,
+      provider: vectorNewType === 'cloud' ? 'openai-compatible' : 'onnx-transformers',
+      model: '',
+      enabled: true,
+    };
+    const next = [...(draft?.vectorModels || []), vm];
+    await api.saveVectorModels({ vectorModels: next, activeVectorModelId: draft?.activeVectorModelId });
+    setDraft((d) => { const nd = d as AppSettings; nd.vectorModels = next; return nd; });
+    setVectorNewName('');
+    if (vectorNameRef.current) vectorNameRef.current.focus();
+    reloadSettings();
   };
 
   // ===== 桌宠动画细调（v3.0.3）=====
@@ -4327,6 +4372,90 @@ export const Settings: React.FC<{
               {t('settings.visionModelClear')}
             </button>
           )}
+        </div>
+
+        {/* ===== v3.0.60 向量模型设置（本地+云端，统一在“模型管理”中） ===== */}
+        <div
+          id="sec-vector-models"
+          className="section-title"
+          style={{ marginTop: 18 }}
+        >
+          {t('settings.vectorModelTitle')}
+          <Hint text={t('settings.vectorModelDesc')} />
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+          {(draft?.vectorModels || []).map((vm) => (
+            <div
+              key={vm.id}
+              style={{
+                display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8,
+                border: '1px solid var(--color-border)', borderRadius: 8,
+                padding: '8px 10px', background: 'var(--color-input-bg)',
+              }}
+            >
+              <span style={{ fontWeight: 600, fontSize: 13, minWidth: 150 }}>{vm.name}</span>
+              <span
+                style={{
+                  fontSize: 11, borderRadius: 4, padding: '1px 6px',
+                  background: vm.type === 'cloud' ? 'var(--color-primary)' : 'var(--color-hover)',
+                  color: vm.type === 'cloud' ? 'var(--color-primary-text)' : 'var(--color-text)',
+                }}
+              >
+                {vm.type === 'cloud' ? t('settings.vectorModelCloud') : t('settings.vectorModelLocal')}
+              </span>
+              <span style={{ fontSize: 12, color: 'var(--color-text-secondary)', minWidth: 120 }}>{vm.provider}</span>
+              <span style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>{vm.model}</span>
+              <label
+                style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto', cursor: 'pointer', fontSize: 12 }}
+                onClick={() => toggleVectorModel(vm.id, !vm.enabled)}
+              >
+                <input
+                  type="checkbox"
+                  defaultChecked={vm.enabled !== false}
+                  readOnly
+                />
+                {vm.enabled !== false ? t('settings.enabled') : t('settings.disabled')}
+              </label>
+              {vm.id === (draft?.activeVectorModelId || '') ? (
+                <span style={{ fontSize: 11, color: 'var(--color-success)', marginLeft: 8 }}>{t('settings.vectorModelActive')}</span>
+              ) : (
+                <button
+                  className="btn-ghost"
+                  style={{ padding: '2px 8px', fontSize: 11 }}
+                  onClick={() => setActiveVectorModel(vm.id)}
+                >
+                  {t('settings.vectorModelSetActive')}
+                </button>
+              )}
+            </div>
+          ))}
+          <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+            <input
+              id="vector-model-name"
+              ref={vectorNameRef}
+              type="text"
+              placeholder={t('settings.vectorModelName')}
+              value={vectorNewName}
+              onChange={(e) => setVectorNewName(e.target.value)}
+              style={{ flex: 1, padding: '6px 8px', borderRadius: 8, border: '1px solid var(--color-border)', background: 'var(--color-input-bg)', color: 'var(--color-text)' }}
+            />
+            <select
+              value={vectorNewType}
+              onChange={(e) => setVectorNewType(e.target.value as 'local' | 'cloud')}
+              style={{ padding: '6px 8px', borderRadius: 8, border: '1px solid var(--color-border)', background: 'var(--color-input-bg)', color: 'var(--color-text)', fontSize: 12 }}
+            >
+              <option value="local">{t('settings.vectorModelLocal')}</option>
+              <option value="cloud">{t('settings.vectorModelCloud')}</option>
+            </select>
+            <button
+              className="btn-primary"
+              disabled={!vectorNewName.trim()}
+              onClick={addVectorModel}
+              style={{ padding: '6px 12px', fontSize: 12 }}
+            >
+              {t('settings.vectorModelAdd')}
+            </button>
+          </div>
         </div>
 
         {/* 模型筛选：能力维度（视觉/工具/JSON/推理/NSFW）+ 分类维度（分组/标签），组内 OR、维度间 AND */}
