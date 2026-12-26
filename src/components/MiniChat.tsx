@@ -5,7 +5,7 @@ import { api } from '../ipc';
 import { TUTOR_ROLE_ID } from '../builtinIds';
 import { useI18n } from '../i18n/I18nContext';
 import { useTheme } from '../theme/ThemeContext';
-import type { ChatListItem, ChatMessage, ChatType, Role, SelfRole, UsageSource, WorldBook } from '../types';
+import type { AppSettings, ChatListItem, ChatMessage, ChatType, Role, SelfRole, UsageSource, WorldBook } from '../types';
 // v3.0.38：小窗与主窗同口径的逐消息来源标识 + 三态单位（纯函数）
 import { formatTokenCount, formatUsageBadge, nextTokenMode, usageSourceLabel, type TokenDisplayMode } from '../utils/tokenFormat';
 // v3.0.30：微信式聊天时间显示统一纯函数（与主窗同口径，位置/视觉不变）
@@ -582,7 +582,15 @@ export const MiniChat: React.FC = () => {
 
   // 拉取模型/头像/voice/全局token/自我身份等辅助数据（与 ChatWindow.load 对齐）
   const loadAux = async () => {
-    const [roles, settings] = await Promise.all([api.getRoles(), api.getSettings()]);
+    let roles: Role[] = [];
+    let settings: AppSettings | null = null;
+    try {
+      [roles, settings] = await Promise.all([api.getRoles(), api.getSettings()]);
+    } catch {
+      roles = [];
+      settings = null;
+    }
+    if (!settings) return;
     const avatars: Record<string, string> = {};
     for (const r of roles) {
       if (r.avatar_path) avatars[r.name] = r.avatar_path;
@@ -764,14 +772,18 @@ export const MiniChat: React.FC = () => {
       setMembers([]);
       return;
     }
-    const g = await api.getGroup(c.chat_id);
-    if (!g) {
+    try {
+      const g = await api.getGroup(c.chat_id);
+      if (!g) {
+        setMembers([]);
+        return;
+      }
+      const ids = g.member_ids.split(',').map((s) => s.trim()).filter(Boolean);
+      const all = await api.getRoles();
+      setMembers(all.filter((r) => ids.includes(r.id)));
+    } catch {
       setMembers([]);
-      return;
     }
-    const ids = g.member_ids.split(',').map((s) => s.trim()).filter(Boolean);
-    const all = await api.getRoles();
-    setMembers(all.filter((r) => ids.includes(r.id)));
   };
 
   useEffect(() => {
@@ -804,23 +816,27 @@ export const MiniChat: React.FC = () => {
       initialScrollPhaseRef.current = true;
       // 检测角色/成员删除、群聊转单聊
       (async () => {
-        if (current.chat_type === 'single') {
-          const rid = await api.resolveRoleId(current.chat_type, current.chat_id);
-          const r = await api.getRole(rid);
-          setRoleMissing(!r);
-          setRoleMood(r?.mood || '');
-        } else if (current.chat_type === 'group') {
-          const g = await api.getGroup(current.chat_id);
-          const all = await api.getRoles();
-          const existingIds = new Set(all.map((r) => r.id));
-          if (g) {
-            const ids = g.member_ids.split(',').map((s) => s.trim()).filter(Boolean);
-            const missing = ids.filter((id) => !existingIds.has(id)).length;
-            setMembersMissing(missing);
-            const ignored = !!(g && g.ignoreConvert);
-            const existingCount = ids.filter((id) => existingIds.has(id)).length;
-            setConvertPrompt(existingCount === 1 && ids.length >= 1 && !ignored);
+        try {
+          if (current.chat_type === 'single') {
+            const rid = await api.resolveRoleId(current.chat_type, current.chat_id);
+            const r = await api.getRole(rid);
+            setRoleMissing(!r);
+            setRoleMood(r?.mood || '');
+          } else if (current.chat_type === 'group') {
+            const g = await api.getGroup(current.chat_id);
+            const all = await api.getRoles();
+            const existingIds = new Set(all.map((r) => r.id));
+            if (g) {
+              const ids = g.member_ids.split(',').map((s) => s.trim()).filter(Boolean);
+              const missing = ids.filter((id) => !existingIds.has(id)).length;
+              setMembersMissing(missing);
+              const ignored = !!(g && g.ignoreConvert);
+              const existingCount = ids.filter((id) => existingIds.has(id)).length;
+              setConvertPrompt(existingCount === 1 && ids.length >= 1 && !ignored);
+            }
           }
+        } catch {
+          /* 查询失败时保持原有状态，不阻塞会话切换 */
         }
       })();
       // 载入自我身份列表与当前对话的身份覆盖
