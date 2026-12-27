@@ -5255,8 +5255,6 @@ export const ChatWindow: React.FC<{
 
               style={{ padding: '3px 10px', fontSize: 12 }}
 
-              data-custom-title={t('bond.title')}
-
               onClick={() => setBondOpen(true)}
 
             >
@@ -5323,7 +5321,7 @@ export const ChatWindow: React.FC<{
 
                 <>
 
-                  <span className="observer-badge" data-custom-title={t('observer.active')}>
+                  <span className="observer-badge">
 
                     🔭 {t('observer.active')}
 
@@ -5566,8 +5564,6 @@ export const ChatWindow: React.FC<{
             className="btn-ghost"
 
             style={{ padding: '3px 10px', fontSize: 12 }}
-
-            data-custom-title={t('chat.openMini')}
 
             onClick={openMini}
 

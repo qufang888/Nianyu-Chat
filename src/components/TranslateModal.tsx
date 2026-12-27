@@ -267,7 +267,6 @@ export const TranslateModal: React.FC<Props> = ({ source, roleId, onClose }) => 
               onClick={() => speak('source', sourceText, true)}
               disabled={busy || !sourceText.trim()}
               aria-label={t('msg.trRegenSource')}
-              data-custom-title={t('msg.trRegenSource')}
             >
               <span aria-hidden="true">↻</span>
               <span className="tr-btn-text">{t('msg.trRegenSource')}</span>
@@ -321,7 +320,6 @@ export const TranslateModal: React.FC<Props> = ({ source, roleId, onClose }) => 
               disabled={busy || !result.trim()}
               aria-pressed={speaking === 'target'}
               aria-label={t('msg.trSpeakTarget')}
-              data-custom-title={t('msg.trSpeakTarget')}
             >
               <span aria-hidden="true">🔊</span>
               <span className="tr-btn-text">{t('msg.trSpeakTarget')}</span>
@@ -331,7 +329,6 @@ export const TranslateModal: React.FC<Props> = ({ source, roleId, onClose }) => 
               onClick={() => speak('target', result, true)}
               disabled={busy || !result.trim()}
               aria-label={t('msg.trRegenTarget')}
-              data-custom-title={t('msg.trRegenTarget')}
             >
               <span aria-hidden="true">↻</span>
               <span className="tr-btn-text">{t('msg.trRegenTarget')}</span>

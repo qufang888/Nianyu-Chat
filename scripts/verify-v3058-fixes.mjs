@@ -3,7 +3,7 @@
  * verify-v3058-fixes.mjs — v3.0.58 三 Bug 修复行为闸门。
  *
  *   A. 初始设置向导主题切换双缓动清理（.ob-modal 元素级 background/border-color 过渡删除，
- *      :root --theme-transition 0.5s linear 单层插值为唯一主题色动画层；与设置页同速）。
+ *      :root --theme-transition 0.3s linear 单层插值为唯一主题色动画层；与设置页同速）。
  *   B. 桌宠眼神 60fps：主进程 dc:cursor 采样 33ms(30Hz)→16ms(60Hz)；
  *      渲染层 rAF 帧界合并（同帧多样本只提交最新值），K21 冻结公式与结构保持。
  *   C. 气泡障碍避让回归标记（computeTooltipPosition 右侧候选不再引用不存在的 anchor.right，
@@ -29,7 +29,7 @@ const ok = (name, cond, extra = '') => {
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-console.log('=== A. 初始设置向导主题切换 0.5s 同速（双缓动清理） ===');
+console.log('=== A. 初始设置向导主题切换 0.3s 同速（双缓动清理） ===');
 
 // 提取所有选择器含 .ob-modal 的规则块，检查其 transition 声明
 const obModalRules = [];
@@ -63,9 +63,9 @@ ok('v3.0.31 旧整块过渡选择器（.ob-modal .modal-body .theme-card 等）�
   !/\.ob-modal \.modal-body \.theme-card/.test(cssSrc) &&
   !/\.ob-modal \.modal-body \.hint-icon/.test(cssSrc));
 
-// A4: :root 0.5s linear 单层主题过渡契约未被破坏（设置页/向导页共同的速度基准）
-ok('variables.css 仍定义 --theme-transition: calc(0.5s * var(--anim-speed, 1)) linear',
-  /--theme-transition: calc\(0\.5s \* var\(--anim-speed, 1\)\) linear;/.test(varSrc));
+// A4: :root 0.3s linear 单层主题过渡契约未被破坏（设置页/向导页共同的速度基准）
+ok('variables.css 仍定义 --theme-transition: calc(0.3s * var(--anim-speed, 1)) linear',
+  /--theme-transition: calc\(0\.3s \* var\(--anim-speed, 1\)\) linear;/.test(varSrc));
 ok(':root 主题色 token 仍统一走 var(--theme-transition)（唯一动画层契约）',
   (varSrc.match(/var\(--theme-transition\)/g) || []).length >= 40);
 

@@ -160,12 +160,13 @@
   --line-height: 1.6;
   /* v2.3.97：跟随全局动画速度倍率（--anim-speed 由 animControl.applyAnimControl 写入各 document） */
   --transition: calc(0.3s * var(--anim-speed, 1)) ease;
-  /* v3.0.60：主题过渡正式默认 0.5s linear（唯一动画层契约）；采用 linear 使每帧色差均匀。
+  /* v3.0.62：主题过渡全局统一 0.3s linear（唯一动画层契约，永久生效不可回退）；
+     主窗、小窗、悬浮球四窗、通知窗、设置、弹层、按钮与全部 @property 注册主题色令牌同速。
      仅作用于 :root 的 @property 已注册 token；元素级 hover/focus 仍走 --transition 原值不受影响，
      元素级**不得**再叠加 color/background/border-color 过渡，避免双缓动导致起止时间错位。 */
-  --theme-transition: calc(0.5s * var(--anim-speed, 1)) linear;
-  /* v3.0.32 A0 / v3.0.60：唯一主题色动画层。所有注册过的纯色 token 在 :root 统一
-     走 var(--theme-transition)（0.5s linear，逐帧色差均匀无陡坡断层）；
+  --theme-transition: calc(0.3s * var(--anim-speed, 1)) linear;
+  /* v3.0.32 A0 / v3.0.62：唯一主题色动画层。所有注册过的纯色 token 在 :root 统一
+     走 var(--theme-transition)（0.3s linear，逐帧色差均匀无陡坡断层）；
      元素层不再额外过渡 color，避免「变量过渡 + 元素过渡」双缓动。
      v2.3.122 三个模糊令牌没有后代二次过渡，保留 0.4s。 */
   transition:

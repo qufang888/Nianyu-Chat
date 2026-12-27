@@ -534,11 +534,7 @@ export interface NianyuAPI {
   panelIgnore: (ignore: boolean) => void;
   // hover 上报：球体 mouseenter/leave（主进程状态机据此展开/防抖收起面板）
   ballHoverBall: (v: boolean) => void;
-  // v3.0.60：球旁气泡窗（固定尺寸，独立于右键菜单状态）
-  ballTipText: (text: string) => void;
-  tipHideDone: () => void;
-  onTipShow: (cb: (data: { text: string }) => void) => () => void;
-  onTipHide: (cb: () => void) => () => void;
+  // v3.0.62：悬浮球气泡功能已取消，仅保留快捷聊天面板与右键菜单
   // hover 上报：面板 mouseenter/leave/mousemove（只参与收起判定，永不触发展开）
   panelHoverPanel: (v: boolean) => void;
   // 球右键：主进程计算异侧位置并弹出独立菜单窗（menuWindow）
@@ -559,6 +555,10 @@ export interface NianyuAPI {
   onMenuShow: (cb: () => void) => () => void;
   // 主进程推送：菜单窗收回（渲染端播 linear 缩入动画后回发 menuHideDone）
   onMenuHide: (cb: () => void) => () => void;
+  // v3.0.62：主进程推送：拖球顶边/遮球时菜单先播 linear 缩回（不回发 menuHideDone、不隐藏窗口）
+  onMenuReflow: (cb: () => void) => () => void;
+  // v3.0.62：主进程推送：菜单按 calcMenuRect() 重设 bounds 后重播 linear 弹出
+  onMenuLayout: (cb: () => void) => () => void;
   // 主进程推送：拖拽中 mouseup 丢失自愈（球贴边钳制时窗外 mouseup 穿透丢失），
   // 渲染端据此复位拖拽状态（dragging=false、移除 .dragging、解绑 window mouseup）
   onBallDragForceEnd: (cb: () => void) => () => void;
@@ -1280,18 +1280,6 @@ const api: NianyuAPI = {
   ballSetIgnore: (ignore) => ipcRenderer.send('ball:ignore', ignore),
   panelIgnore: (ignore) => ipcRenderer.send('panel:ignore', ignore),
   ballHoverBall: (v) => ipcRenderer.send('ball:hover-ball', v),
-  ballTipText: (text) => ipcRenderer.send('ball:tip-text', text),
-  tipHideDone: () => ipcRenderer.send('tip:hide-done'),
-  onTipShow: (cb) => {
-    const listener = (_e: any, data: { text: string }) => cb(data);
-    ipcRenderer.on('tip:show', listener);
-    return () => ipcRenderer.removeListener('tip:show', listener);
-  },
-  onTipHide: (cb) => {
-    const listener = () => cb();
-    ipcRenderer.on('tip:hide', listener);
-    return () => ipcRenderer.removeListener('tip:hide', listener);
-  },
   panelHoverPanel: (v) => ipcRenderer.send('panel:hover-panel', v),
   ballCtxMenu: () => ipcRenderer.send('ball:ctx-menu'),
   menuIgnore: (ignore) => ipcRenderer.send('menu:ignore', ignore),
@@ -1321,6 +1309,16 @@ const api: NianyuAPI = {
     const listener = () => cb();
     ipcRenderer.on('menu:hide', listener);
     return () => ipcRenderer.removeListener('menu:hide', listener);
+  },
+  onMenuReflow: (cb) => {
+    const listener = () => cb();
+    ipcRenderer.on('menu:reflow', listener);
+    return () => ipcRenderer.removeListener('menu:reflow', listener);
+  },
+  onMenuLayout: (cb) => {
+    const listener = () => cb();
+    ipcRenderer.on('menu:layout', listener);
+    return () => ipcRenderer.removeListener('menu:layout', listener);
   },
   onBallDragForceEnd: (cb) => {
     const listener = () => cb();

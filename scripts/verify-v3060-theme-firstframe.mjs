@@ -4,7 +4,7 @@
  *
  * 使用系统 Edge + CDP 逐帧步进真实 CSSTransition，验证：
  *   1. `.idle-awaiting-skip` 与 `:root` 主题色参照（.sidebar）t50/t90 同步 ≤25ms、
- *      逐帧进度极差 ≤0.06、中间色阶 ≥20（0.5s linear 单点插值，无双缓动）；
+ *      逐帧进度极差 ≤0.06、中间色阶 ≥15（0.3s/60Hz=18 帧物理上限，linear 单点插值，无双缓动）；
  *   2. `html.theme-snap` 挂起时同步切换 data-theme，首帧即目标主题颜色且无任何颜色过渡；
  *   3. all-off 档瞬时收敛。
  */
@@ -118,7 +118,7 @@ try {
     const anims = document.getAnimations().filter((a) => a.transitionProperty);
     for (const a of anims) { a.pause(); a.startTime = 0; }
     const frames = [];
-    for (let t = 0; t <= 560; t += 16) {
+    for (let t = 0; t <= 352; t += 16) {
       for (const a of anims) a.currentTime = t;
       frames.push([t, snap()]);
     }
@@ -142,8 +142,8 @@ try {
     const gridOf = (key) => r.frames.map(([t, s]) => [t, progress(r.start[key], s[key], r.end[key])]).filter(([, p]) => p !== null);
     const ref = gridOf('sidebar');
     const refT50 = tAt(ref, 0.5), refT90 = tAt(ref, 0.9);
-    ok(`[${from}→${to}] 参照过渡 0.5s linear（t50=${refT50}ms, t90=${refT90}ms）`,
-      refT50 >= 210 && refT50 <= 290 && refT90 >= 430 && refT90 <= 530);
+    ok(`[${from}→${to}] 参照过渡 0.3s linear（t50=${refT50}ms, t90=${refT90}ms）`,
+      refT50 >= 126 && refT50 <= 174 && refT90 >= 258 && refT90 <= 318);
     ok(`[${from}→${to}] 「我不回复」无元素级 transition`, r.skipTransition === 'none' || r.skipTransition === 'all',
       r.skipTransition);
     for (const key of ['skipColor', 'skipBg', 'skipBorder']) {
@@ -156,9 +156,9 @@ try {
       const d50 = Math.abs(t50 - refT50), d90 = Math.abs(t90 - refT90);
       let maxSpread = 0;
       for (let i = 0; i < Math.min(ref.length, g.length); i++) maxSpread = Math.max(maxSpread, Math.abs(ref[i][1] - g[i][1]));
-      const distinct = new Set(g.filter(([t]) => t > 0 && t < 500).map(([, p]) => Math.round(p * 100))).size;
+      const distinct = new Set(g.filter(([t]) => t > 0 && t < 300).map(([, p]) => Math.round(p * 100))).size;
       ok(`[${from}→${to}] ${key} 与全局主题同步（Δt50=${d50}ms, Δt90=${d90}ms, 极差=${maxSpread.toFixed(3)}, 色阶=${distinct}）`,
-        d50 <= 25 && d90 <= 25 && maxSpread <= 0.06 && distinct >= 20);
+        d50 <= 25 && d90 <= 25 && maxSpread <= 0.06 && distinct >= 15);
     }
     ok(`[${from}→${to}] theme-snap 首帧即目标主题（无颜色过渡动画）`,
       r.snapStart.sidebar === r.end.sidebar && r.snapStart.skipBg === r.end.skipBg && r.snapAnims === 0,

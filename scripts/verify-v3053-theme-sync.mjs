@@ -179,12 +179,12 @@ try {
         grid: valid,
         t50: tAt(valid, 0.5),
         t90: tAt(valid, 0.9),
-        distinct: new Set(valid.filter(([t, p]) => t > 0 && t < 500).map(([, p]) => Math.round(p * 100))).size,
+        distinct: new Set(valid.filter(([t, p]) => t > 0 && t < 300).map(([, p]) => Math.round(p * 100))).size,
       };
     }
     const ref = curves[REF];
     ok(`[${from}→${to}] 侧栏底色参照存在平滑过渡（t50=${ref.t50}ms, t90=${ref.t90}ms）`,
-      ref.t50 >= 180 && ref.t90 <= 520 && ref.distinct >= 20, `t50=${ref.t50} t90=${ref.t90} distinct=${ref.distinct}`);
+      ref.t50 >= 108 && ref.t90 <= 320 && ref.distinct >= 15, `t50=${ref.t50} t90=${ref.t90} distinct=${ref.distinct}`);
     for (const id of TARGETS) {
       const c = curves[id];
       const d50 = Math.abs(c.t50 - ref.t50), d90 = Math.abs(c.t90 - ref.t90);
@@ -194,13 +194,15 @@ try {
       ok(`[${from}→${to}] ${id} 与侧栏底色同步（Δt50=${d50}ms, Δt90=${d90}ms, 逐帧极差=${maxSpread.toFixed(3)}）`,
         d50 <= 25 && d90 <= 25 && maxSpread <= 0.06, `t50=${c.t50} t90=${c.t90}`);
       ok(`[${from}→${to}] ${id} 顺滑逐帧渐变非瞬跳（中间色阶=${c.distinct}）`,
-        c.distinct >= 20, `distinct=${c.distinct}`);
+        c.distinct >= 15, `distinct=${c.distinct}`);
       const first = r.offFrames[0][1][id], last = r.offFrames[r.offFrames.length - 1][1][id];
       ok(`[${from}→${to}] ${id} 受 all-off 总控（首帧即终态）`, first === last && last === r.end[id],
         `first=${first} last=${last} end=${r.end[id]}`);
     }
-    ok(`[${from}→${to}] 未选中项 hover 过渡保留（sidebar=${r.navIdleTrans}, settings=${r.setNavIdleTrans}）`,
-      r.navIdleTrans.includes('all') && r.setNavIdleTrans.includes('background'),
+    // v3.0.62：元素级主题色过渡全清（交由 :root 0.3s linear 唯一点插值），
+    // 保留非颜色交互过渡（opacity/transform/box-shadow）
+    ok(`[${from}→${to}] 未选中项无元素级主题色双缓动（sidebar=${r.navIdleTrans}, settings=${r.setNavIdleTrans}）`,
+      r.navIdleTrans.includes('all') && !/\b(background|background-color|color|border-color)\b/.test(r.setNavIdleTrans),
       `${r.navIdleTrans} | ${r.setNavIdleTrans}`);
     ok(`[${from}→${to}] 三处无元素级主题色双缓动（search=${r.searchTrans}, navActive=${r.navActiveTrans}, setNavActive=${r.setNavActiveTrans}）`,
       !/\b(background|border-color|color)\b/.test(r.searchTrans + ' ' + r.navActiveTrans + ' ' + r.setNavActiveTrans),

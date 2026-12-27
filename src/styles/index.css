@@ -35,8 +35,8 @@ body {
      见 variables.css glass / aura 块注释）。 */
   background: transparent;
   overflow: hidden;
-  /* v3.0.32 A0：color 过渡已上移到 :root 的 @property token 单点插值；body 不再叠加。 */
-  transition: background var(--transition);
+  /* v3.0.62：color/background 过渡已上移到 :root 的 @property token 0.3s linear
+     单点插值，body 不再叠加元素级背景过渡（杜绝双缓动）。 */
 }
 /* v3.0.32 A0：三档动画门禁。根层变量过渡在 all-off 或自定义档关闭 theme 组时瞬时归零。 */
 html.anim-off,
@@ -73,6 +73,99 @@ input::placeholder,
 textarea::placeholder {
   color: var(--color-text-secondary);
   opacity: 0.85;
+}
+
+/* v3.0.62 BUG-6：全局自绘复选框 / 单选框 / 滑块（appearance:none）。
+   彻底消除 OS 原生控件外观与原生 accent-color 依赖，14 套主题统一走主题变量；
+   下拉箭头由自绘 SelectMenu 承担，原生 select 已清零。无元素级颜色过渡（避免双缓动）。 */
+input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex-shrink: 0;
+  vertical-align: middle;
+  display: inline-grid;
+  place-content: center;
+  cursor: pointer;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: var(--color-input-bg);
+}
+input[type='checkbox']:checked {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+}
+input[type='checkbox']::after {
+  content: '';
+  width: 8px;
+  height: 4px;
+  border-left: 2px solid var(--color-primary-ink, var(--color-text));
+  border-bottom: 2px solid var(--color-primary-ink, var(--color-text));
+  transform: rotate(-45deg) translate(0.5px, -1px);
+  opacity: 0;
+}
+input[type='checkbox']:checked::after { opacity: 1; }
+input[type='checkbox']:disabled { opacity: 0.5; cursor: not-allowed; }
+input[type='radio'] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex-shrink: 0;
+  vertical-align: middle;
+  display: inline-grid;
+  place-content: center;
+  cursor: pointer;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-input-bg);
+}
+input[type='radio']::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-primary);
+  transform: scale(0);
+}
+input[type='radio']:checked::after { transform: scale(1); }
+input[type='range'] {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-border);
+  border: 1px solid var(--color-border);
+  cursor: pointer;
+  vertical-align: middle;
+}
+input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--color-primary);
+  border: 2px solid var(--color-panel);
+  box-shadow: 0 0 0 1px var(--color-border);
+  cursor: pointer;
+}
+input[type='range']::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--color-primary);
+  border: 2px solid var(--color-panel);
+  cursor: pointer;
+}
+input[type='checkbox']:focus-visible,
+input[type='radio']:focus-visible,
+input[type='range']:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 /* 输入框外观统一真源（v3.0.22）：聊天输入框与日记输入控件共用同一声明块，
@@ -433,7 +526,7 @@ input[type='range']::-moz-range-thumb {
   padding: 2px 4px;
   border-radius: 6px;
   opacity: 0;
-  transition: opacity var(--transition), background var(--transition);
+  transition: opacity var(--transition);
 }
 .list-item:hover .list-del {
   opacity: 1;
@@ -527,7 +620,7 @@ input[type='range']::-moz-range-thumb {
   padding: 2px 4px;
   border-radius: 6px;
   opacity: 0;
-  transition: opacity var(--transition), background var(--transition);
+  transition: opacity var(--transition);
 }
 .list-item:hover .list-more {
   opacity: 1;
@@ -913,6 +1006,32 @@ input[type='range']::-moz-range-thumb {
 .tts-prov-badge.on {
   color: var(--color-primary-ink);
   border-color: var(--color-primary);
+}
+/* v3.0.62 BUG-5：Hint 气泡补上与锚点对应的箭头（::before，linear 可见、随 placement 指向） */
+.hint-tip::before {
+  content: '';
+  position: absolute;
+  width: 0; height: 0;
+  border-width: 6px;
+  border-style: solid;
+  border-color: transparent;
+  display: block;
+}
+.hint-tip[data-placement='bottom']::before {
+  top: -12px; left: 50%; transform: translateX(-50%);
+  border-bottom-color: var(--color-border); border-top-width: 0;
+}
+.hint-tip[data-placement='top']::before {
+  bottom: -12px; left: 50%; transform: translateX(-50%);
+  border-top-color: var(--color-border); border-bottom-width: 0;
+}
+.hint-tip[data-placement='left']::before {
+  right: -12px; top: 50%; transform: translateY(-50%);
+  border-left-color: var(--color-border); border-right-width: 0;
+}
+.hint-tip[data-placement='right']::before {
+  left: -12px; top: 50%; transform: translateY(-50%);
+  border-right-color: var(--color-border); border-left-width: 0;
 }
 .hint-tip {
   position: fixed;
@@ -1559,9 +1678,9 @@ input[type='range']::-moz-range-thumb {
   background: var(--color-panel);
   border: 1px solid var(--color-border);
   cursor: pointer;
-  /* v3.0.60：删除元素级 `transition: var(--theme-transition)`（all 0.5s linear）。
-     主题色由 :root 的 @property token 0.5s linear 单点插值，元素层再过渡 all 会形成
-     双缓动（起止时间落后约 0.5s，别的都变完了它才开始变）。 */
+  /* v3.0.62：删除元素级 `transition: var(--theme-transition)`（all 0.3s linear）。
+     主题色由 :root 的 @property token 0.3s linear 单点插值，元素层再过渡 all 会形成
+     双缓动（起止时间落后约 0.3s，别的都变完了它才开始变）。 */
 }
 .idle-awaiting-skip:hover:not(:disabled) {
   background: var(--color-hover);
@@ -1763,9 +1882,9 @@ input[type='range']::-moz-range-thumb {
 /* v3.0.58 双缓动清理（同 v3.0.53 对 .sidebar .nav-item.active / .settings-cat-btn 的处理）。
    本块原为 v3.0.31 所加：当时 :root 注册变量未全量插值，需元素级 0.3s 过渡兜底，
    否则「一部分文字瞬间变色」。v3.0.53~55 重构后，:root 已对全部注册主题色 token 统一
-   走 --theme-transition（柔和 0.5s linear，见 theme/variables.css），是唯一主题色动画层；
-   元素级再叠 background/border-color 过渡会形成「变量 0.5s + 元素 0.3s」双缓动追赶长尾——
-   初始设置向导切主题因此显得 0.7~1s 慢，与设置页（纯 token 插值 0.5s）速度不一致。
+   走 --theme-transition（全局统一 0.3s linear，见 theme/variables.css），是唯一主题色动画层；
+   元素级再叠 background/border-color 过渡会形成「变量 0.3s + 元素 0.3s」双缓动追赶长尾——
+   初始设置向导切主题因此显得滞后，与设置页（纯 token 插值 0.3s）速度不一致。
    现删除元素级主题色过渡（向导内所有变色属性均为已注册 token，由 :root 单层插值），
    仅保留按钮 disabled 态的 opacity 过渡。 */
 .ob-modal .modal-body button,
@@ -2189,7 +2308,6 @@ input[type='range']::-moz-range-thumb {
   cursor: pointer;
   padding: 0 1px;
   border-radius: 3px;
-  transition: background var(--transition);
 }
 .cite-badge:hover {
   background: rgba(128, 128, 128, 0.18);
@@ -3101,7 +3219,6 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   border: none;
   border-radius: 6px;
   cursor: pointer;
-  transition: background var(--transition);
 }
 .event-modal .event-close-top:hover {
   background: rgba(0,0,0,0.08);
@@ -3495,7 +3612,6 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   cursor: pointer;
   color: var(--titlebar-icon);
   border-radius: 6px;
-  transition: background var(--transition);
   font-size: 14px;
 }
 .ctb-btn:hover {
@@ -3658,7 +3774,6 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
 .role-tts-param input[type='range'] {
   flex: 1 1 90px;
   min-width: 80px;
-  accent-color: var(--color-primary);
 }
 /* 数值 / 「全局」占位：用等宽数字避免滑块拖动时文字宽度跳动 */
 .role-tts-num {
@@ -4177,7 +4292,6 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   padding: 6px 8px;
   border-radius: 6px;
   cursor: pointer;
-  transition: background var(--transition);
 }
 .story-node:hover {
   background: var(--color-hover);
@@ -4555,7 +4669,6 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   color: var(--color-text, #222);
   font-size: 13px;
   cursor: pointer;
-  transition: background var(--transition);
 }
 .settings-nav-item:hover {
   background: var(--color-hover, rgba(127, 127, 127, 0.12));
@@ -4651,7 +4764,6 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   color: var(--color-text, #1a1d24);
   border-radius: 8px;
   cursor: pointer;
-  transition: background var(--transition);
 }
 .settings-suggest-item:hover { background: var(--color-hover, rgba(255, 255, 255, 0.18)); }
 .settings-suggest-empty { padding: 10px 12px; font-size: 12.5px; color: var(--color-text-secondary, #888); }
@@ -4690,7 +4802,6 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: background var(--transition);
 }
 .search-suggest-item.active {
   /* v3.0.26 QA Round 1：裸主色底 + primary-text 在 12/14 主题只有 2.38~4.49:1。
@@ -4796,7 +4907,6 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   gap: 6px;
   padding: 8px 12px;
   border-bottom: 1px solid var(--color-border);
-  transition: background var(--transition);
 }
 .list-search-icon { font-size: 13px; opacity: 0.75; flex-shrink: 0; }
 .list-search-input {
@@ -4820,7 +4930,6 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   line-height: 1;
   padding: 3px 5px;
   border-radius: var(--radius-sm);
-  transition: background var(--transition);
 }
 .list-search-clear:hover { background: var(--color-hover); color: var(--color-text); }
 .list-search-rowline { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -5838,8 +5947,7 @@ body.ny-drop-chat .quick-import-overlay {
   transform: translateY(4px);
   transition: 
     opacity calc(0.18s * var(--anim-speed, 1)) linear,
-    transform calc(0.18s * var(--anim-speed, 1)) linear,
-    border-color var(--transition);
+    transform calc(0.18s * var(--anim-speed, 1)) linear
 }
 .qip-item.is-in {
   opacity: 1;
@@ -6138,7 +6246,7 @@ html[data-anim-off~='panel'] .msg-action-divider {
   border-radius: 6px;
   color: var(--color-text);
   opacity: 0.7;
-  transition: opacity calc(0.15s * var(--anim-speed, 1)) linear, background var(--transition);
+  transition: opacity calc(0.15s * var(--anim-speed, 1)) linear;
 }
 .msg-ai-action-btn:hover:not(:disabled) {
   background: var(--color-hover);
@@ -6353,7 +6461,6 @@ html[data-anim-off~='panel'] .msg-action-divider {
    两处动效均已登记到 src/utils/animControl.ts 的 `theme` 分组（.media-cfg-card /
    .media-cfg-body），受三档动效开关统一管控 —— 此处不得再出现裸 inline transition。*/
 .media-cfg-card {
-  transition: border-color var(--transition), background var(--transition);
 }
 .media-cfg-body {
   animation: mediaCfgBodyIn calc(0.16s * var(--anim-speed, 1)) linear;
@@ -6534,7 +6641,6 @@ html[data-anim-off~='panel'] .msg-action-divider {
   font-size: 12px;
   color: var(--color-text);
   cursor: pointer;
-  transition: background var(--transition);
 }
 .stats-legend-row:hover {
   background: var(--color-hover);
@@ -7010,7 +7116,6 @@ html[data-anim-off~='panel'] .msg-action-divider {
   text-align: left;
   width: 100%;
   color: var(--color-text);
-  transition: background var(--transition);
 }
 /* 头像不参与弹性压缩，保证 42px 行高内不被压扁 */
 .stats-role-pick-item .avatar {
@@ -7080,7 +7185,6 @@ html[data-anim-off~='panel'] .msg-action-divider {
 .role-tts input[type='range'] {
   flex: 1;
   min-width: 90px;
-  accent-color: var(--color-primary);
   cursor: pointer;
 }
 .role-tts input[type='range']:focus-visible {
@@ -7193,7 +7297,6 @@ html[data-anim-off~='panel'] .msg-action-divider {
   font-size: 15px;
   line-height: 1;
   cursor: pointer;
-  transition: background var(--transition), border-color var(--transition);
 }
 .tr-seg-del:hover:not(:disabled) {
   color: var(--color-danger-ink);
@@ -7325,7 +7428,7 @@ html[data-anim-off~='panel'] .msg-action-divider {
   font-size: calc(13px * var(--font-scale));
   font-family: inherit;
   cursor: pointer;
-  transition: background-color var(--transition), border-color var(--transition), opacity calc(0.15s * var(--anim-speed, 1)) ease;
+  transition: opacity calc(0.15s * var(--anim-speed, 1)) ease;
 }
 .confirm-confirm-btn.is-normal {
   background: var(--color-primary);
@@ -7403,7 +7506,6 @@ html[data-anim-off~='panel'] .msg-action-divider {
   font-size: calc(12px * var(--font-scale));
   font-family: inherit;
   cursor: pointer;
-  transition: background-color var(--transition);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -7502,7 +7604,6 @@ html[data-anim-off~='panel'] .msg-action-divider {
   font-size: calc(12px * var(--font-scale));
   font-family: inherit;
   cursor: pointer;
-  transition: background-color var(--transition);
 }
 .filepicker-row:hover {
   background: var(--color-hover);
@@ -8323,7 +8424,7 @@ input[type='number'] { -moz-appearance: textfield; }
   min-width: 140px; padding: 5px 9px; font: inherit; font-size: 13px;
   color: var(--color-text); background: var(--color-input-bg);
   border: 1px solid var(--color-border); border-radius: var(--radius-sm);
-  cursor: pointer; transition: border-color var(--transition), background var(--transition);
+  cursor: pointer;
 }
 .dt-input-trigger:hover:not(:disabled) { background: var(--color-hover); }
 .dt-input-trigger:disabled { opacity: 0.55; cursor: not-allowed; }
@@ -8334,7 +8435,6 @@ input[type='number'] { -moz-appearance: textfield; }
   border: 1px solid var(--color-border); border-radius: var(--radius);
   box-shadow: 0 8px 24px var(--color-flash-bg);
   animation: popupLinearIn calc(0.16s * var(--anim-speed, 1)) linear;
-  transition: background var(--transition), border-color var(--transition);
 }
 .dt-picker-panel.leaving { animation: popupLinearOut calc(0.15s * var(--anim-speed, 1)) linear forwards; pointer-events: none; }
 .dt-cal-head { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
@@ -8343,7 +8443,6 @@ input[type='number'] { -moz-appearance: textfield; }
 .dt-cal-day {
   border: 1px solid transparent; background: transparent; color: var(--color-text);
   border-radius: var(--radius-sm); padding: 4px 0; font-size: 12px; cursor: pointer;
-  transition: background var(--transition), color var(--transition);
 }
 .dt-cal-day:hover { background: var(--color-hover); }
 .dt-cal-day.today { border-color: var(--color-primary); }
@@ -8352,7 +8451,6 @@ input[type='number'] { -moz-appearance: textfield; }
 .dt-mini-btn, .dt-nav-btn {
   border: 1px solid var(--color-border); background: var(--color-panel-alt); color: var(--color-text);
   border-radius: var(--radius-sm); padding: 2px 8px; font-size: 12px; cursor: pointer;
-  transition: background var(--transition);
 }
 .dt-mini-btn:hover, .dt-nav-btn:hover { background: var(--color-hover); }
 .dt-time { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--color-border); }
@@ -8364,14 +8462,12 @@ input[type='number'] { -moz-appearance: textfield; }
   border: 1px solid var(--color-border); border-radius: var(--radius-sm);
 }
 .dt-time-sep { color: var(--color-text-secondary); font-weight: 600; }
-.dt-time-slider { width: 100%; margin-top: 8px; accent-color: var(--color-primary); }
 
 /* 自绘颜色选择器 */
 .color-picker-trigger {
   display: inline-flex; align-items: center; gap: 8px; padding: 4px 8px; font: inherit; font-size: 12px;
   color: var(--color-text); background: var(--color-input-bg);
   border: 1px solid var(--color-border); border-radius: var(--radius-sm); cursor: pointer;
-  transition: background var(--transition), border-color var(--transition);
 }
 .color-picker-trigger:hover:not(:disabled) { background: var(--color-hover); }
 .color-picker-swatch { width: 18px; height: 18px; border-radius: var(--radius-sm); border: 1px solid var(--color-border); display: inline-block; }
@@ -8404,13 +8500,12 @@ input[type='number'] { -moz-appearance: textfield; }
 .theme-video-controls {
   display: flex; align-items: center; gap: 8px; padding: 6px 10px;
   color: var(--color-text); background: var(--color-panel); border-top: 1px solid var(--color-border);
-  opacity: 0; transition: opacity var(--transition), background var(--transition);
+  opacity: 0; transition: opacity var(--transition);
 }
 .theme-video-controls.visible { opacity: 1; }
-.theme-video-btn { border: none; background: transparent; color: var(--color-text); cursor: pointer; font-size: 14px; padding: 2px 6px; border-radius: var(--radius-sm); transition: background var(--transition); }
+.theme-video-btn { border: none; background: transparent; color: var(--color-text); cursor: pointer; font-size: 14px; padding: 2px 6px; border-radius: var(--radius-sm); }
 .theme-video-btn:hover { background: var(--color-hover); }
 .theme-video-time { font-size: 11px; color: var(--color-text-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.theme-video-seek { flex: 1; min-width: 60px; accent-color: var(--color-primary); }
 
 /* 全局自绘悬浮提示 */
 /* v3.0.60：隐藏窗口主题瞬时收敛（弹出前已是目标主题 B，绝不首帧旧主题闪变）。
@@ -8451,17 +8546,20 @@ html.theme-snap *, html.theme-snap *::before, html.theme-snap *::after {
   border-top-color: var(--color-border);
   border-bottom-width: 0;
 }
+/* v3.0.62 BUG-5：左/右箭头不再 rotate —— 原 rotate(∓90deg) 会把水平指向的三角形
+   转成朝上/朝下，导致箭头与气泡-锚点实际方位相反。border-left-color 三角形本身
+   即指向右（气泡在锚点左侧时用），border-right-color 三角形指向左（气泡在锚点右侧时用）。 */
 .theme-tooltip[data-placement="left"] .theme-tooltip-arrow {
   right: -12px;
   top: 50%;
-  transform: translateY(-50%) rotate(-90deg);
+  transform: translateY(-50%);
   border-left-color: var(--color-border);
   border-right-width: 0;
 }
 .theme-tooltip[data-placement="right"] .theme-tooltip-arrow {
   left: -12px;
   top: 50%;
-  transform: translateY(-50%) rotate(90deg);
+  transform: translateY(-50%);
   border-right-color: var(--color-border);
   border-left-width: 0;
 }

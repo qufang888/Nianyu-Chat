@@ -45,11 +45,6 @@ const PANEL_H = 460; // 面板窗高
 const MENU_W = 180; // 菜单窗宽（球右键应用菜单，独立窗口渲染）
 const MENU_H = 140; // 菜单窗高
 const MENU_GAP = 8; // 菜单窗与球窗/面板窗之间的间距
-// v3.0.60：悬浮球独立气泡窗（固定 260x64，形状/尺寸/位置与右键菜单开闭完全无关）
-const TIP_W = 260;
-const TIP_H = 64;
-const TIP_GAP = 8;
-const TIP_SHOW_DELAY_MS = 320; // 与 ThemeTooltip SHOW_DELAY_MS 一致，避免刚划过就弹
 // 面板 DOM 相对面板窗内边距 14（down/right: left/top；left: right；up: bottom），见渲染端 PANEL_PAD。
 // 面板窗相对球窗的偏移（方向不变期间恒定）：
 //   right/down → (+62, +62)：面板 DOM 左/顶缘 = 球缘(BALL_PAD+BALL_SIZE=64) + 12 = 76，窗原点 = 76 - 14 = 62
@@ -96,9 +91,6 @@ let menuDragBase: { x: number; y: number } | null = null;
 let ballWindow: BrowserWindow | null = null;
 let panelWindow: BrowserWindow | null = null;
 let menuWindow: BrowserWindow | null = null; // 球右键应用菜单窗（180x140，独立于面板窗）
-let tipWindow: BrowserWindow | null = null; // 球旁独立气泡窗（260x64，永不遮挡球体/面板）
-let tipText = ''; // 由球窗渲染端回传的当前气泡文案（与 data-custom-title 同源）
-let tipShowTimer: ReturnType<typeof setTimeout> | null = null; // 320ms 防抖显示
 let sessionClosed = false; // 本次运行用户手动关闭悬浮球（不持久化，重启恢复）
 let mainShowFn: (() => void) | null = null; // 由 main.ts 注入：唤出主窗口
 let mainWinRef: BrowserWindow | null = null; // 由 main.ts 注入：主窗口引用（用于跳转会话）
@@ -117,15 +109,35 @@ let panelDir: 'right' | 'left' = 'right'; // 当前水平弹出方向
 let panelVDir: 'down' | 'up' = 'down'; // 当前垂直弹出方向
 let flipping = false; // 拖动中换向进行中（收回 → 换向重弹两阶段），期间禁止重复触发
 let reflipTimer: ReturnType<typeof setTimeout> | null = null; // 换向第二阶段（重弹）定时器
+// v3.0.62：联合布局矩形覆盖（角落/菜单打开场景由 calcBallPopupsLayout 一次性求出）
+let panelRectOverride: Electron.Rectangle | null = null;
+let menuRectOverride: Electron.Rectangle | null = null;
+function isBallCorner(bx: number, by: number, wa: Electron.Rectangle): boolean {
+  return (bx + BALL_WIN / 2 - wa.x <= 160 || wa.x + wa.width - (bx + BALL_WIN / 2) <= 160) &&
+    (by + BALL_WIN / 2 - wa.y <= 160 || wa.y + wa.height - (by + BALL_WIN / 2) <= 160);
+}
+function currentPanelBounds(): Electron.Rectangle {
+  return panelRectOverride || {
+    x: Math.round(ballX + panelOffsetX(panelDir)),
+    y: Math.round(ballY + panelOffsetY(panelVDir)),
+    width: PANEL_W,
+    height: PANEL_H,
+  };
+}
 
 // ===== 菜单窗可见性状态 =====
 let menuVisible = false; // 菜单窗当前是否可见
 let menuHidePending = false; // menu:hide 已推送、等渲染端播完 160ms 缩入动画（防重入）
+let menuReflowing = false; // 拖拽中「顶边/遮球」两阶段换向进行中（收回 → calcMenuRect 重弹），期间禁止重复触发
+let menuReflowTimer: ReturnType<typeof setTimeout> | null = null; // 换向第二阶段（重弹）定时器
 let menuOffTicks = 0; // 光标连续在菜单/球/面板窗外的采样计数（菜单自动关闭判定）
 let cursorInMenu = false; // 光标此刻是否悬停在菜单窗上（cursorPoll 每轮更新 + menu:ignore 即时维护）——面板/菜单互斥判定用
 
 // ===== hover 协调状态机（主进程权威）=====
 let hoverBall = false; // 光标悬停球窗（DOM mouseenter/leave 上报 + 轮询融合）
+// v3.0.62 R1：DOM 真实 hover 态与 200ms 光标轮询电平解耦。轮询可能在 DOM mouseenter
+// 之前静默把 hoverBall 置 true，若展开/气泡仍以 !hoverBall 作上升沿就会丢事件。
+let ballDomHover = false;
 let hoverPanel = false; // 光标悬停面板窗
 let collapseTimer: ReturnType<typeof setTimeout> | null = null; // 收起防抖定时器
 let collapseTimer2: ReturnType<typeof setTimeout> | null = null; // panel:hide 后等动画播完再 hide 窗口
@@ -159,23 +171,29 @@ function undoCollapse(): void {
 function expandPanel(): void {
   if (!panelWindow || panelWindow.isDestroyed()) return;
   if (!ballWindow || ballWindow.isDestroyed()) return;
-  // 菜单打开时面板不可见 → 菜单按默认「右」落位，面板随后同侧展开会盖住菜单：
-  // 先走缩入动画收起菜单，再展开面板。
-  if (menuVisible) requestMenuHide();
+  // v3.0.62 BUG-D：菜单打开时面板展开不再收起菜单，改为在 panelVisible=true 后
+  // 按新 panelRect 走 menu:reflow → calcMenuRect() → menu:layout 两阶段重定位，
+  // 保证菜单与面板分处不同侧、零重叠（见下方 startMenuReflow 调用）。
   if (panelVisible) {
     undoCollapse(); // 收回动画进行中：撤销隐藏并重播弹出动画
     return;
   }
-  // v3.0.60：面板展开后气泡按新 panelRect 重定位（避开面板，不挤占其位置）
-  const d = calcPanelDir();
-  panelDir = d.h;
-  panelVDir = d.v;
-  panelWindow.setBounds({
-    x: Math.round(ballX + panelOffsetX(panelDir)),
-    y: Math.round(ballY + panelOffsetY(panelVDir)),
-    width: PANEL_W,
-    height: PANEL_H,
-  });
+  // v3.0.62：角落或菜单已打开时走面板+菜单联合布局，保证两者围绕球互斥定位
+  const wa = screen.getPrimaryDisplay().workArea;
+  if (menuVisible || isBallCorner(ballX, ballY, wa)) {
+    const joint = calcBallPopupsLayout(ballX, ballY, wa, { menuVisible });
+    panelDir = joint.panelH;
+    panelVDir = joint.panelV;
+    panelRectOverride = joint.panelRect;
+    menuRectOverride = menuVisible ? joint.menuRect : null;
+  } else {
+    panelRectOverride = null;
+    menuRectOverride = null;
+    const d = calcPanelDir();
+    panelDir = d.h;
+    panelVDir = d.v;
+  }
+  panelWindow.setBounds(currentPanelBounds());
   // v2.3.x：面板窗重新显示前先复位为「整体穿透」初始态，避免上一轮展开期间因光标进入面板
   // 而被渲染端切到可交互（setIgnoreMouseEvents(false)）后、收起时未复位、再展开时残留可交互态——
   // 那样面板整窗（含透明区）会吃掉落在它上面的点击（光标能动但点不动）。复位后由渲染端
@@ -190,8 +208,9 @@ function expandPanel(): void {
   reassertFloatingBallOnTop('panel-expand');
   panelVisible = true;
   panelWindow.webContents.send('panel:show', { h: panelDir, v: panelVDir });
-  // v3.0.60：若气泡已显示，立即随面板方向重算位置避开面板
-  if (tipWindow && tipWindow.isVisible()) showTipNow();
+  // v3.0.62 BUG-D：菜单已打开时面板展开会改变 panelRect，强制菜单走
+  // menu:reflow（linear 缩回）→ calcMenuRect() → menu:layout 重弹，绝不与面板同侧重叠
+  if (menuVisible) startMenuReflow();
 }
 
 // 收起执行：推送 panel:hide（渲染端播 160ms linear 收回动画），HIDE_ANIM_MS 后隐藏窗口。
@@ -214,8 +233,6 @@ function doCollapse(): void {
     if (panelWindow && !panelWindow.isDestroyed()) panelWindow.hide();
     panelVisible = false;
     hoverPanel = false;
-    // v3.0.60：面板收起后气泡回到无面板时的固定位置
-    if (tipWindow && tipWindow.isVisible()) showTipNow();
   }, HIDE_ANIM_MS);
 }
 
@@ -241,206 +258,214 @@ function rectsOverlap(a: Electron.Rectangle, b: Electron.Rectangle): boolean {
 //   面板不可见：按球心相对工作区中心选球的对侧（球偏右/下→左/上优先，反之右/下优先）→ 兜底
 //   兜底：球正下方（clamp 后取球下方最近可行位置，不再贴屏幕底缘——旧贴底兜底是
 //   「球在上部时菜单跑到屏幕最底缘」的根因）；全重叠时取与球窗重叠面积最小的候选
-function calcMenuRect(): Electron.Rectangle {
-  const wa = screen.getPrimaryDisplay().workArea;
+/** v3.0.62 BUG-D：纯几何菜单定位（供 4×7×7×4 全量模糊测试直接调用） */
+export function calcMenuRectFor(
+  ballX: number,
+  ballY: number,
+  panelRect: Electron.Rectangle | null,
+  wa: Electron.Rectangle,
+): Electron.Rectangle {
   const clampX = (x: number) => Math.max(wa.x + 4, Math.min(x, wa.x + wa.width - MENU_W - 4));
   const clampY = (y: number) => Math.max(wa.y + 4, Math.min(y, wa.y + wa.height - MENU_H - 4));
-  const panelRect =
-    panelVisible && panelWindow && !panelWindow.isDestroyed() ? panelWindow.getBounds() : null;
-  // v3.0.34：球贴边被 DRAG_CLAMP 钳住时，反侧候选 clamp 后会压回球窗；避让判定必须纳入球窗
-  const ballRect = ballWindow && !ballWindow.isDestroyed() ? ballWindow.getBounds() : null;
-  const cands: { x: number; y: number }[] = [];
-  if (panelRect) {
-    // 1. 水平反侧：与面板窗水平异侧（球体右缘 = ballX+64，左缘 = ballX+4）
-    if (panelDir === 'right') cands.push({ x: ballX + BALL_PAD - MENU_GAP - MENU_W, y: ballY });
-    else cands.push({ x: ballX + BALL_WIN + MENU_GAP, y: ballY });
-    // 2. 垂直反侧：与面板窗垂直异侧
-    if (panelVDir === 'down') cands.push({ x: ballX - 4, y: ballY - MENU_GAP - MENU_H });
-    else cands.push({ x: ballX - 4, y: ballY + BALL_WIN + MENU_GAP });
-  } else {
-    // 3. 面板不可见默认序：优先球的对侧（球心相对工作区中心），垂直同理；其余作为备选
-    const ballCx = ballRect ? ballRect.x + ballRect.width / 2 : ballX + BALL_WIN / 2;
-    const ballCy = ballRect ? ballRect.y + ballRect.height / 2 : ballY + BALL_WIN / 2;
-    const preferLeft = ballCx > wa.x + wa.width / 2;
-    const preferUp = ballCy > wa.y + wa.height / 2;
-    cands.push(
-      preferLeft
-        ? { x: ballX + BALL_PAD - MENU_GAP - MENU_W, y: ballY }
-        : { x: ballX + BALL_WIN + MENU_GAP, y: ballY },
-      preferLeft
-        ? { x: ballX + BALL_WIN + MENU_GAP, y: ballY }
-        : { x: ballX + BALL_PAD - MENU_GAP - MENU_W, y: ballY },
-      preferUp
-        ? { x: ballX - 4, y: ballY - MENU_GAP - MENU_H }
-        : { x: ballX - 4, y: ballY + BALL_WIN + MENU_GAP },
-      preferUp
-        ? { x: ballX - 4, y: ballY + BALL_WIN + MENU_GAP }
-        : { x: ballX - 4, y: ballY - MENU_GAP - MENU_H },
-    );
-  }
-  // 4. 兜底：球正下方（clamp 后取球下方最近可行位置）
-  cands.push({ x: ballX - 4, y: ballY + BALL_WIN + MENU_GAP });
-  let firstClamped: Electron.Rectangle | null = null; // 第一个候选 clamp 后的位置（球旁）
-  let bestRect: Electron.Rectangle | null = null; // 与球窗重叠面积最小的候选
-  let bestOverlap = Number.POSITIVE_INFINITY;
+  const ballCx = ballX + BALL_WIN / 2;
+  const ballCy = ballY + BALL_WIN / 2;
   const overlapArea = (a: Electron.Rectangle, b: Electron.Rectangle): number => {
     const ox = Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x));
     const oy = Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
     return ox * oy;
   };
-  for (const c of cands) {
-    const rect: Electron.Rectangle = {
-      x: Math.round(clampX(c.x)),
-      y: Math.round(clampY(c.y)),
-      width: MENU_W,
-      height: MENU_H,
-    };
-    if (!firstClamped) firstClamped = rect;
-    if (ballRect) {
-      const area = overlapArea(rect, ballRect);
-      if (area < bestOverlap) {
-        bestOverlap = area;
-        bestRect = rect;
-      }
-    }
-    // 优先同时不与球窗和面板窗重叠；全重叠时取与球窗重叠最小者，不遮挡球本体
-    if (
-      (!panelRect || !rectsOverlap(rect, panelRect)) &&
-      (!ballRect || !rectsOverlap(rect, ballRect))
-    ) return rect;
-  }
-  return ballRect && bestRect ? bestRect : (firstClamped as Electron.Rectangle);
-}
+  const ballRect: Electron.Rectangle = { x: ballX, y: ballY, width: BALL_WIN, height: BALL_WIN };
 
-/**
- * v3.0.60：悬浮球气泡窗定位（纯几何，供行为闸门实测）。
- * 约束：① 永不遮挡球体（BALL_PAD 内缩后的 60x60 真实球域）；
- *  ② 不遮挡面板窗（panelRect）；③ 位置只由球位/工作区/面板方向决定，
- *  与右键菜单是否打开完全无关 → 截图 2 与截图 3 气泡形状/尺寸/位置/圆角完全一致。
- * 候选顺序：球的对侧（与菜单首选侧相反，避免与菜单重叠）→ 球上方 → 球下方 → 另一侧。
- */
-export function calcTipRect(
-  ballWin: Electron.Rectangle,
-  wa: Electron.Rectangle,
-  panelRect: Electron.Rectangle | null = null,
-): Electron.Rectangle {
-  const ballReal: Electron.Rectangle = {
-    x: ballWin.x + BALL_PAD,
-    y: ballWin.y + BALL_PAD,
-    width: BALL_SIZE,
-    height: BALL_SIZE,
-  };
-  const ballCx = ballReal.x + ballReal.width / 2;
-  const ballCy = ballReal.y + ballReal.height / 2;
-  // 与 calcMenuRect 同一左右半区判定：菜单优先球的对侧，故气泡取菜单的另一侧
-  const preferLeft = ballCx > wa.x + wa.width / 2;
-  const clampX = (x: number) => Math.max(wa.x + 4, Math.min(x, wa.x + wa.width - TIP_W - 4));
-  const clampY = (y: number) => Math.max(wa.y + 4, Math.min(y, wa.y + wa.height - TIP_H - 4));
-  const sideX = (left: boolean) =>
-    left ? ballWin.x - TIP_GAP - TIP_W : ballWin.x + BALL_WIN + TIP_GAP;
-  const centerY = ballWin.y + Math.round((BALL_WIN - TIP_H) / 2);
-  const centerX = ballWin.x + Math.round((BALL_WIN - TIP_W) / 2);
-
-  // v3.0.60 BUG-3：候选格覆盖球四侧、球窗四侧、障碍边缘外侧、工作区四边与中点对齐。
-  // 按「与球真实域 + 面板窗的重叠面积（球权重 2）→ 离球心距离 → 候选顺序」取最优，
-  // 几何可行时保证盖球=0、盖面板=0；全部候选仍严格 clamp 在 workArea 内。
-  const xs: number[] = [
-    sideX(!preferLeft),
-    ballReal.x - TIP_GAP - TIP_W,
-    ballReal.x + BALL_SIZE + TIP_GAP,
-    centerX,
-    sideX(preferLeft),
-    wa.x + 4,
-    wa.x + wa.width - TIP_W - 4,
-    ballCx - TIP_W / 2,
+  // 四侧候选全枚举 + 视口/面板边缘滑动档，杜绝「菜单与面板同侧重叠」。
+  // 右下角等极端场景由面板外缘滑动档给出「菜单在面板上方 / 面板左侧」的互斥组合。
+  const baseX = [
+    ballX + BALL_PAD - MENU_GAP - MENU_W, // 球左
+    ballX + BALL_WIN + MENU_GAP,          // 球右
+    ballX - 4,                            // 与球窗同 X（用于上/下）
+    clampX(ballX - 4),
   ];
-  const ys: number[] = [
-    ballWin.y - TIP_GAP - TIP_H,
-    ballReal.y - TIP_GAP - TIP_H,
-    ballReal.y + BALL_SIZE + TIP_GAP,
-    ballWin.y + BALL_WIN + TIP_GAP,
-    centerY,
-    ballCy - TIP_H / 2,
-    wa.y + 4,
-    wa.y + wa.height - TIP_H - 4,
+  const baseY = [
+    ballY - MENU_GAP - MENU_H,            // 球上
+    ballY + BALL_WIN + MENU_GAP,          // 球下
+    ballY,                                // 与球窗同 Y（用于左/右）
+    clampY(ballY),
   ];
   if (panelRect) {
-    xs.push(
-      panelRect.x - TIP_GAP - TIP_W,
-      panelRect.x + panelRect.width + TIP_GAP,
-      panelRect.x + panelRect.width / 2 - TIP_W / 2,
+    baseX.push(
+      panelRect.x - MENU_GAP - MENU_W,
+      panelRect.x + panelRect.width + MENU_GAP,
+      clampX(panelRect.x - MENU_GAP - MENU_W),
+      clampX(panelRect.x + panelRect.width + MENU_GAP),
     );
-    ys.push(
-      panelRect.y - TIP_GAP - TIP_H,
-      panelRect.y + panelRect.height + TIP_GAP,
-      panelRect.y,
-      panelRect.y + panelRect.height - TIP_H,
-      panelRect.y + panelRect.height / 2 - TIP_H / 2,
+    baseY.push(
+      panelRect.y - MENU_GAP - MENU_H,
+      panelRect.y + panelRect.height + MENU_GAP,
+      clampY(panelRect.y - MENU_GAP - MENU_H),
+      clampY(panelRect.y + panelRect.height + MENU_GAP),
     );
   }
-  const areaOf = (a: Electron.Rectangle, b: Electron.Rectangle): number => {
-    const ox = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
-    const oy = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
-    return ox > 0 && oy > 0 ? ox * oy : 0;
-  };
+  baseX.push(wa.x + 4, wa.x + wa.width - MENU_W - 4);
+  baseY.push(wa.y + 4, wa.y + wa.height - MENU_H - 4);
+
+  const xs = [...new Set(baseX.map((x) => Math.round(clampX(x))))];
+  const ys = [...new Set(baseY.map((y) => Math.round(clampY(y))))];
   let best: Electron.Rectangle | null = null;
   let bestScore = Number.POSITIVE_INFINITY;
-  let bestDist = Number.POSITIVE_INFINITY;
   for (const x of xs) {
     for (const y of ys) {
-      const rect: Electron.Rectangle = {
-        x: Math.round(clampX(x)),
-        y: Math.round(clampY(y)),
-        width: TIP_W,
-        height: TIP_H,
-      };
-      const score = 2 * areaOf(rect, ballReal) + (panelRect ? areaOf(rect, panelRect) : 0);
-      const dist = Math.abs(rect.x + TIP_W / 2 - ballCx) + Math.abs(rect.y + TIP_H / 2 - ballCy);
-      if (score < bestScore || (score === bestScore && dist < bestDist)) {
-        best = rect; bestScore = score; bestDist = dist;
-      }
+      const rect: Electron.Rectangle = { x, y, width: MENU_W, height: MENU_H };
+      const po = panelRect ? overlapArea(rect, panelRect) : 0;
+      const bo = overlapArea(rect, ballRect);
+      const dist = Math.hypot(x + MENU_W / 2 - ballCx, y + MENU_H / 2 - ballCy);
+      // 面板重叠权重最高（绝不同侧重叠），其次球窗重叠，最后就近
+      const sc = po * 1e6 + bo * 1e4 + dist;
+      if (sc < bestScore) { bestScore = sc; best = rect; }
     }
   }
   return best as Electron.Rectangle;
 }
 
-function cancelTipShowTimer(): void {
-  if (tipShowTimer) {
-    clearTimeout(tipShowTimer);
-    tipShowTimer = null;
+/**
+ * v3.0.62：面板 + 菜单联合布局纯函数（角落/菜单打开场景的单一真源）。
+ *
+ * 独立于各自选址：一次性枚举面板候选与菜单候选，硬约束为
+ *  ① 两者完整落在 workArea 内；② 两者与球真实域（BALL_PAD 内缩 60x60）零重叠；
+ *  ③ 两者相互零重叠；并在可行时满足「菜单中心距球心 ≤220 或菜单边与球边间距 ≤48」、
+ *     「面板中心距球心 ≤400」，以及四角方位（右下：面板上 + 菜单左，等）。
+ *
+ * 评分 = 总距离 + 角落方位惩罚 + 远离球惩罚，使角落两者都围绕球而不把对方挤到远处。
+ */
+export function calcBallPopupsLayout(
+  ballX: number,
+  ballY: number,
+  wa: Electron.Rectangle,
+  opts: { menuVisible?: boolean; panelVisible?: boolean } = {},
+): {
+  panelRect: Electron.Rectangle;
+  menuRect: Electron.Rectangle;
+  panelH: 'right' | 'left';
+  panelV: 'down' | 'up';
+} {
+  const clampX = (x: number, w: number) => Math.max(wa.x + 4, Math.min(x, wa.x + wa.width - w - 4));
+  const clampY = (y: number, h: number) => Math.max(wa.y + 4, Math.min(y, wa.y + wa.height - h - 4));
+  const inWa = (r: Electron.Rectangle) =>
+    r.x >= wa.x && r.y >= wa.y && r.x + r.width <= wa.x + wa.width && r.y + r.height <= wa.y + wa.height;
+  const overlap = (a: Electron.Rectangle, b: Electron.Rectangle) =>
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  const ballReal: Electron.Rectangle = {
+    x: ballX + BALL_PAD, y: ballY + BALL_PAD, width: BALL_SIZE, height: BALL_SIZE,
+  };
+  const ballCx = ballX + BALL_WIN / 2;
+  const ballCy = ballY + BALL_WIN / 2;
+  const centerDist = (r: Electron.Rectangle) =>
+    Math.hypot(r.x + r.width / 2 - ballCx, r.y + r.height / 2 - ballCy);
+  /** 菜单边到球真实域的最小间距（0 = 紧贴） */
+  const edgeGap = (r: Electron.Rectangle): number => {
+    const dx = Math.max(0, Math.max(ballReal.x - (r.x + r.width), r.x - (ballReal.x + ballReal.width)));
+    const dy = Math.max(0, Math.max(ballReal.y - (r.y + r.height), r.y - (ballReal.y + ballReal.height)));
+    return Math.hypot(dx, dy);
+  };
+
+  // 角落判定：球心距工作区任一组相邻边 ≤160px
+  const nearLeft = ballCx - wa.x <= 160;
+  const nearRight = wa.x + wa.width - ballCx <= 160;
+  const nearTop = ballCy - wa.y <= 160;
+  const nearBottom = wa.y + wa.height - ballCy <= 160;
+  const corner = (nearLeft || nearRight) && (nearTop || nearBottom) ?
+    (nearBottom ? 'bottom' : 'top') + (nearRight ? 'right' : 'left') : null;
+  const orientationOk = (p: Electron.Rectangle, m: Electron.Rectangle): boolean => {
+    const panelAbove = p.y + p.height <= ballReal.y + 12 && p.y + p.height / 2 < ballCy;
+    const panelBelow = p.y >= ballReal.y + ballReal.height - 12 && p.y + p.height / 2 > ballCy;
+    const menuLeft = m.x + m.width <= ballReal.x + 12 && m.x + m.width / 2 < ballCx;
+    const menuRight = m.x >= ballReal.x + ballReal.width - 12 && m.x + m.width / 2 > ballCx;
+    if (corner === 'bottomright') return panelAbove && menuLeft;
+    if (corner === 'bottomleft') return panelAbove && menuRight;
+    if (corner === 'topright') return panelBelow && menuLeft;
+    if (corner === 'topleft') return panelBelow && menuRight;
+    return true;
+  };
+
+  // 面板候选：四侧常规位 + 贴边对齐 + 绕开菜单高度/宽度的纵向滑档
+  const pXs = [
+    ballX + panelOffsetX('right'), ballX + panelOffsetX('left'),
+    ballReal.x - PANEL_W - MENU_GAP, ballReal.x + BALL_SIZE + MENU_GAP,
+    ballX - 4, wa.x + 4, wa.x + wa.width - PANEL_W - 4,
+    ballReal.x - PANEL_W - MENU_GAP - MENU_W,
+    ballReal.x + BALL_SIZE + MENU_GAP + MENU_W,
+  ].map((x) => Math.round(clampX(x, PANEL_W)));
+  const pYs = [
+    ballY + panelOffsetY('down'), ballY + panelOffsetY('up'),
+    ballReal.y - PANEL_H - MENU_GAP, ballReal.y + BALL_SIZE + MENU_GAP,
+    ballY - 4, wa.y + 4, wa.y + wa.height - PANEL_H - 4,
+    // 关键滑档：面板上/下缘让出 MENU_H+GAP 给贴球的侧向菜单
+    ballReal.y - PANEL_H - MENU_GAP - MENU_H,
+    ballReal.y + BALL_SIZE + MENU_GAP + MENU_H - PANEL_H,
+    wa.y + wa.height - MENU_H - MENU_GAP - PANEL_H,
+    wa.y + 4 + MENU_H + MENU_GAP,
+    wa.y + 4 + MENU_H + MENU_GAP + MENU_H - PANEL_H,
+  ].map((y) => Math.round(clampY(y, PANEL_H)));
+  const panelCands: Electron.Rectangle[] = [];
+  for (const x of [...new Set(pXs)]) for (const y of [...new Set(pYs)]) {
+    const r: Electron.Rectangle = { x, y, width: PANEL_W, height: PANEL_H };
+    if (inWa(r) && !overlap(r, ballReal)) panelCands.push(r);
   }
+
+  // 菜单候选：球四侧 + 面板外缘滑档 + 视口边缘
+  const mXs = [
+    ballReal.x - MENU_GAP - MENU_W, ballReal.x + BALL_SIZE + MENU_GAP,
+    ballX - 4, ballX + BALL_WIN + MENU_GAP,
+    wa.x + 4, wa.x + wa.width - MENU_W - 4,
+  ];
+  const mYs = [
+    ballY - MENU_GAP - MENU_H, ballY + BALL_WIN + MENU_GAP,
+    ballY - 4, ballY + Math.round((BALL_WIN - MENU_H) / 2),
+    wa.y + 4, wa.y + wa.height - MENU_H - 4,
+  ];
+
+  let best: { panelRect: Electron.Rectangle; menuRect: Electron.Rectangle; score: number } | null = null;
+  for (const p of panelCands) {
+    const xs = [...new Set([
+      ...mXs,
+      p.x - MENU_GAP - MENU_W, p.x + p.width + MENU_GAP,
+      p.x + p.width / 2 - MENU_W / 2,
+    ].map((x) => Math.round(clampX(x, MENU_W))))];
+    const ys = [...new Set([
+      ...mYs,
+      p.y - MENU_GAP - MENU_H, p.y + p.height + MENU_GAP,
+      clampY(p.y + p.height / 2 - MENU_H / 2, MENU_H),
+    ].map((y) => Math.round(clampY(y, MENU_H))))];
+    for (const x of xs) for (const y of ys) {
+      const m: Electron.Rectangle = { x, y, width: MENU_W, height: MENU_H };
+      if (!inWa(m) || overlap(m, ballReal) || overlap(m, p)) continue;
+      const dp = centerDist(p), dm = centerDist(m);
+      const menuNear = dm <= 220 || edgeGap(m) <= MENU_GAP + 40;
+      // 硬约束优先；距离阈值与四角方位作为大权重软约束（几何不可行时优雅降级）
+      const score =
+        dp + dm +
+        (menuNear ? 0 : 600 + (dm - 220)) +
+        (dp <= 400 ? 0 : (dp - 400) * 2) +
+        (corner && opts.menuVisible !== false && !orientationOk(p, m) ? 900 : 0);
+      if (!best || score < best.score) best = { panelRect: p, menuRect: m, score };
+    }
+  }
+  // 兜底：若面板候选与菜单候选无可行组合（极小工作区），退回 calcMenuRectFor
+  const panelRect = best ? best.panelRect : panelCands[0] || {
+    x: clampX(ballX + panelOffsetX('right'), PANEL_W),
+    y: clampY(ballY + panelOffsetY('down'), PANEL_H),
+    width: PANEL_W, height: PANEL_H,
+  };
+  const menuRect = best ? best.menuRect : calcMenuRectFor(ballX, ballY, panelRect, wa);
+  const panelH: 'right' | 'left' = panelRect.x + PANEL_W / 2 >= ballCx ? 'right' : 'left';
+  const panelV: 'down' | 'up' = panelRect.y + PANEL_H / 2 >= ballCy ? 'down' : 'up';
+  return { panelRect, menuRect, panelH, panelV };
 }
 
-/** v3.0.60：在球旁展示固定尺寸气泡窗（独立于右键菜单状态，不遮挡球体/面板） */
-function showTipNow(): void {
-  if (!tipWindow || tipWindow.isDestroyed() || !tipText || dragTimer) return;
+export function calcMenuRect(): Electron.Rectangle {
+  if (menuRectOverride) return menuRectOverride;
   const wa = screen.getPrimaryDisplay().workArea;
   const panelRect =
     panelVisible && panelWindow && !panelWindow.isDestroyed() ? panelWindow.getBounds() : null;
-  tipWindow.setBounds(
-    calcTipRect({ x: ballX, y: ballY, width: BALL_WIN, height: BALL_WIN }, wa, panelRect)
-  );
-  tipWindow.webContents.send('theme:apply', {
-    theme: dm.getSettings().theme || 'galaxy',
-    immediate: true,
-  });
-  tipWindow.webContents.send('tip:show', { text: tipText });
-  tipWindow.showInactive();
-}
-
-function scheduleTipShow(): void {
-  cancelTipShowTimer();
-  tipShowTimer = setTimeout(() => {
-    tipShowTimer = null;
-    showTipNow();
-  }, TIP_SHOW_DELAY_MS);
-}
-
-/** 收起气泡（渲染端播 linear 缩入后回发 tip:hide-done 再 hide 窗口） */
-function hideTip(): void {
-  cancelTipShowTimer();
-  if (!tipWindow || tipWindow.isDestroyed() || !tipWindow.isVisible()) return;
-  tipWindow.webContents.send('tip:hide');
+  return calcMenuRectFor(ballX, ballY, panelRect, wa);
 }
 
 // 关闭菜单（带动画链路入口）：推送 menu:hide，渲染端播 160ms linear 缩入后回发
@@ -453,6 +478,57 @@ function requestMenuHide(): void {
   }
   menuHidePending = true;
   menuWindow.webContents.send('menu:hide');
+}
+
+/**
+ * v3.0.62：拖球时菜单顶到 workArea 边缘 / 被球或面板覆盖的两阶段换向。
+ * 与面板的 panel:hide → REFHIP_PHASE_MS → calcPanelDir() → setBounds + panel:layout 同构：
+ * ① 推送 menu:reflow 让渲染端播 linear 缩回；② REFHIP_PHASE_MS 后按 calcMenuRect()
+ *    重设 bounds 并推送 menu:layout 重弹到不顶边、不遮球、不与面板重叠的位置。
+ * 期间 menuReflowing 防重入，menuVisible 恒保持 true； retranslated 基线同步更新，
+ * 避免下一 tick 平移又把菜单拖回碰撞位。
+ */
+function startMenuReflow(): void {
+  if (!menuVisible || menuReflowing || !menuWindow || menuWindow.isDestroyed()) return;
+  menuReflowing = true;
+  menuOffTicks = 0; // 换向期间取消光标轮询的自动关门计数（用户正与球/面板交互）
+  menuWindow.webContents.send('menu:reflow'); // 第一阶段：linear 缩回（不隐藏窗口）
+  if (menuReflowTimer) clearTimeout(menuReflowTimer);
+  menuReflowTimer = setTimeout(() => {
+    menuReflowTimer = null;
+    if (menuWindow && !menuWindow.isDestroyed() && menuVisible) {
+      const target = calcMenuRect();
+      menuWindow.setBounds(target);
+      // 重设拖拽平移基线（仅拖拽中）：保持菜单相对球的新偏移，下一 tick 不会立刻平移回顶边/遮球位
+      if (menuDragBase) {
+        menuDragBase = {
+          x: target.x - (ballX - dragStartX),
+          y: target.y - (ballY - dragStartY),
+        };
+      }
+      menuWindow.webContents.send('menu:layout'); // 第二阶段：重弹（linear 弹出）
+    }
+    menuReflowing = false;
+  }, REFHIP_PHASE_MS);
+}
+
+function cancelMenuReflow(finalize: boolean): void {
+  if (menuReflowTimer) {
+    clearTimeout(menuReflowTimer);
+    menuReflowTimer = null;
+  }
+  if (finalize && menuReflowing && menuVisible && menuWindow && !menuWindow.isDestroyed()) {
+    const target = calcMenuRect();
+    menuWindow.setBounds(target);
+    if (menuDragBase) {
+      menuDragBase = {
+        x: target.x - (ballX - dragStartX),
+        y: target.y - (ballY - dragStartY),
+      };
+    }
+    menuWindow.webContents.send('menu:layout');
+  }
+  menuReflowing = false;
 }
 
 // hover 全部离开后的收起防抖；期间任一 hover 回归（undoCollapse）即取消。
@@ -476,19 +552,22 @@ function scheduleCollapse(): void {
 // 后光标仍停留在球窗内」会被轮询误判为新的展开边沿，面板在主窗上方回弹。
 function setHoverBall(v: boolean, expandOnly: boolean): void {
   if (v) {
-    const edge = !hoverBall;
-    hoverBall = true;
+    hoverBall = true; // 轮询维护的电平，用于收起防抖与穿透门控
     cancelCollapseTimer();
-    if (edge && expandOnly) {
-      expandPanel();
-      // v2.3.126：hover 启动沿即时门控下层主窗/小窗动态光标（修复 Bug D 轮询滞后窗内错误光标）
-      pushCoveredNow();
+    if (expandOnly) {
+      // 仅 DOM 真实 mouseenter 以 ballDomHover 作上升沿；轮询抢先将 hoverBall 置 true
+      // 不影响本上升沿判定，确保面板展开与气泡弹出不丢失（v3.0.62 R1）
+      const domEdge = !ballDomHover;
+      ballDomHover = true;
+      if (domEdge) {
+        expandPanel();
+        // v2.3.126：hover 启动沿即时门控下层主窗/小窗动态光标（修复 Bug D 轮询滞后窗内错误光标）
+        pushCoveredNow();
+      }
     }
-    // v3.0.60：球旁气泡按字数定时缩回（showTipNow 自动避开面板）
-    if (!dragTimer) scheduleTipShow();
   } else {
     hoverBall = false;
-    hideTip();
+    ballDomHover = false; // DOM mouseleave / 轮询离开 / blur / 隐藏 均复位 DOM 上升沿
     scheduleCollapse();
   }
 }
@@ -820,7 +899,7 @@ function startCursorPoll(): void {
       // 连续 MENU_OFF_TICKS 次采样（200ms × 2 = 400ms）→ 推 menu:hide 走缩入动画。
       // 右键瞬间光标在球窗内（菜单在反侧），判定含球窗矩形不会立即误关；光标移向菜单
       // 穿过球窗与菜单窗之间的空隙时，400ms 双采样大概率错过，即使误关重新右键即可（可接受取舍）。
-      if (menuVisible && !menuHidePending && menuWindow && !menuWindow.isDestroyed()) {
+      if (menuVisible && !menuHidePending && !menuReflowing && menuWindow && !menuWindow.isDestroyed()) {
         const inPanel =
           panelVisible &&
           !!panelWindow &&
@@ -1143,45 +1222,21 @@ export function createFloatingBall(): void {
   menuWindow.setIgnoreMouseEvents(true, { forward: true });
   applyAlwaysOnTop(menuWindow, aot, FLOATING_BALL_LEVEL);
 
-  // ----- 气泡窗：260x64，球旁独立展示说明（永不遮挡球体/面板，不参与光标仲裁）-----
-  tipWindow = new BrowserWindow({
-    width: TIP_W,
-    height: TIP_H,
-    x: Math.round(x),
-    y: Math.round(y),
-    frame: false,
-    transparent: true,
-    backgroundColor: '#00000000',
-    alwaysOnTop: aot,
-    skipTaskbar: true,
-    resizable: false,
-    movable: false,
-    hasShadow: false,
-    focusable: false,
-    roundedCorners: false,
-    show: false,
-    webPreferences: webPrefs,
-  });
-  tipWindow.setIgnoreMouseEvents(true, { forward: true });
-  applyAlwaysOnTop(tipWindow, aot, FLOATING_BALL_LEVEL);
-
   startCursorPoll(); // 光标轮询（动态光标残留兜底 + hover 电平兜底）
   // v3.0.1-beta.9 QA Round 2 N1：不再在 loadURL 之前对三个 show:false 的隐藏窗做启动期
   // Z 序重申 —— moveTop() 的 SWP_SHOWWINDOW 会把它们显示成空白浮窗。
   // 加 isVisible() 守卫后该次调用对隐藏窗本来就是空操作，故整体延后到球窗 ready-to-show
   // （showInactive 之后）执行，见下方 once 回调；启动竞态由该回调 + 1s poll 覆盖。
 
-  // 四窗加载同一 floating-ball.html，query 区分 role（ball / panel / menu / tip）
+  // 三窗加载同一 floating-ball.html，query 区分 role（ball / panel / menu）
   if (dev) {
     ballWindow.loadURL(`${'http://localhost:5173'}/floating-ball.html?role=ball`);
     panelWindow.loadURL(`${'http://localhost:5173'}/floating-ball.html?role=panel`);
     menuWindow.loadURL(`${'http://localhost:5173'}/floating-ball.html?role=menu`);
-    tipWindow.loadURL(`${'http://localhost:5173'}/floating-ball.html?role=tip`);
   } else {
     ballWindow.loadFile(path.join(__dirname, '../../dist/floating-ball.html'), { search: 'role=ball' });
     panelWindow.loadFile(path.join(__dirname, '../../dist/floating-ball.html'), { search: 'role=panel' });
     menuWindow.loadFile(path.join(__dirname, '../../dist/floating-ball.html'), { search: 'role=menu' });
-    tipWindow.loadFile(path.join(__dirname, '../../dist/floating-ball.html'), { search: 'role=tip' });
   }
 
   ballWindow.once('ready-to-show', () => {
@@ -1203,9 +1258,6 @@ export function createFloatingBall(): void {
   });
   menuWindow.on('closed', () => {
     menuWindow = null;
-  });
-  tipWindow.on('closed', () => {
-    tipWindow = null;
   });
 
   // 失焦：主进程收 hover 并走防抖收起；渲染端各自收起菜单/门控动态光标
@@ -1237,19 +1289,22 @@ export function destroyFloatingBall(): void {
     clearTimeout(reflipTimer);
     reflipTimer = null;
   }
-  cancelTipShowTimer();
   if (dragTimer) {
     clearInterval(dragTimer);
     dragTimer = null;
   }
   flipping = false;
+  panelRectOverride = null;
+  menuRectOverride = null;
   panelVisible = false;
   hoverBall = false;
+  ballDomHover = false;
   hoverPanel = false;
   panelDir = 'right'; // 方向状态一并复位，重建窗口后从默认方向起步
   panelVDir = 'down';
   menuVisible = false; // 菜单窗状态复位
   menuHidePending = false;
+  cancelMenuReflow(false);
   menuOffTicks = 0;
   cursorInMenu = false; // 互斥电平复位
   if (ballWindow && !ballWindow.isDestroyed()) ballWindow.destroy();
@@ -1258,8 +1313,6 @@ export function destroyFloatingBall(): void {
   panelWindow = null;
   if (menuWindow && !menuWindow.isDestroyed()) menuWindow.destroy();
   menuWindow = null;
-  if (tipWindow && !tipWindow.isDestroyed()) tipWindow.destroy();
-  tipWindow = null;
 }
 
 // 会话级关闭标记 setter（P1-C）：设置中显式重新启用悬浮球时清除「本次关闭」标记，
@@ -1314,7 +1367,6 @@ export function reassertFloatingBallOnTop(reason: string): void {
   if (ballWindow && !ballWindow.isDestroyed() && ballWindow.isVisible()) ballWindow.moveTop();
   if (panelWindow && !panelWindow.isDestroyed() && panelWindow.isVisible()) panelWindow.moveTop();
   if (menuWindow && !menuWindow.isDestroyed() && menuWindow.isVisible()) menuWindow.moveTop();
-  if (tipWindow && !tipWindow.isDestroyed() && tipWindow.isVisible()) tipWindow.moveTop();
 }
 
 /** 悬浮球被重新显示（全屏退出 / 托盘唤回）时重申层级，避免系统 Z 序重排后掉层。 */
@@ -1324,7 +1376,6 @@ function reassertFloatingBallLevels(): void {
   if (ballWindow && !ballWindow.isDestroyed()) applyAlwaysOnTop(ballWindow, aot, FLOATING_BALL_LEVEL);
   if (panelWindow && !panelWindow.isDestroyed()) applyAlwaysOnTop(panelWindow, aot, FLOATING_BALL_LEVEL);
   if (menuWindow && !menuWindow.isDestroyed()) applyAlwaysOnTop(menuWindow, aot, FLOATING_BALL_LEVEL);
-  if (tipWindow && !tipWindow.isDestroyed()) applyAlwaysOnTop(tipWindow, aot, FLOATING_BALL_LEVEL);
 }
 
 // 主窗口全屏时隐藏、退出全屏时恢复（由 main.ts 监听主窗口 fullscreen 事件调用；三窗联动）
@@ -1333,10 +1384,9 @@ export function hideFloatingBall(): void {
   if (panelWindow && !panelWindow.isDestroyed()) panelWindow.hide();
   // 菜单若显示中一并隐藏（无动画直接 hide）；恢复时不主动弹菜单
   if (menuWindow && !menuWindow.isDestroyed()) menuWindow.hide();
-  cancelTipShowTimer();
-  if (tipWindow && !tipWindow.isDestroyed()) tipWindow.hide();
   menuVisible = false;
   menuHidePending = false;
+  cancelMenuReflow(false);
   menuOffTicks = 0;
   // v3.0.23：球窗隐藏 → 覆盖关系必为「无覆盖」，立即重推 false，杜绝陈旧 true 残留。
   lastMainCovered = null;
@@ -1375,7 +1425,6 @@ export function registerBallIPC(): void {
   // 拖拽开始：渲染端传入指针在球窗内的抓取偏移（gx,gy），主进程轮询系统光标直接定位窗口。
   // 球窗恒 68x68（球 DOM 在 (4,4)），gx/gy ∈ [4,64] 直接使用，无方向换算。
   ipcMain.on('ball:drag-start', (_e, gx: number, gy: number) => {
-    hideTip(); // v3.0.60：拖拽中不显示气泡
     if (!ballWindow || ballWindow.isDestroyed()) return;
     // 拖拽期间整窗可交互，确保持续接收鼠标事件（窗口始终贴合光标，指针不会移出边界）
     ballWindow.setIgnoreMouseEvents(false);
@@ -1429,6 +1478,9 @@ export function registerBallIPC(): void {
       ballY = ny;
       safeSetPosition(ballWindow, Math.round(nx), Math.round(ny));
       // 面板窗跟随：面板窗相对球窗的偏移由当前方向决定（方向不变期间恒定）
+      // 球移动后旧联合布局覆盖失效，改为跟随位移；进入角落再由联合求解重排
+      panelRectOverride = null;
+      menuRectOverride = null;
       if (panelVisible && panelWindow && !panelWindow.isDestroyed()) {
         safeSetPosition(
           panelWindow,
@@ -1436,13 +1488,31 @@ export function registerBallIPC(): void {
           Math.round(ny + panelOffsetY(panelVDir))
         );
       }
-      // v2.3.110 需求 3：菜单窗跟随 —— 与球窗同一个 16ms tick、按同一 delta 平移，
-      // 保持菜单与球的相对位置不变（即时无跳动）。拖到屏幕边缘时菜单钳制在工作区内
-      // （与 calcMenuRect 同口径），避免菜单被拖出屏幕；拖拽结束菜单保持在新位置。
+      // v2.3.110 需求 3 + v3.0.62 BUG-1：菜单窗跟随 —— 与球窗同一个 16ms tick、按同一 delta 平移，
+      // 保持菜单与球的相对位置不变（即时无跳动）。一旦平移会被 workArea 钳制（顶边）或与球/面板
+      // 重叠，立即走两阶段换向：menu:reflow（linear 缩回）→ REFHIP_PHASE_MS → calcMenuRect()
+      // → setBounds + menu:layout 重弹，菜单不再停在边缘被球盖住。
       if (menuDragBase && menuWindow && !menuWindow.isDestroyed()) {
-        const mx = Math.max(primary.x + 4, Math.min(menuDragBase.x + (nx - dragStartX), primary.x + primary.width - MENU_W - 4));
-        const my = Math.max(primary.y + 4, Math.min(menuDragBase.y + (ny - dragStartY), primary.y + primary.height - MENU_H - 4));
-        safeSetPosition(menuWindow, Math.round(mx), Math.round(my));
+        if (!menuReflowing) {
+          const rawMx = menuDragBase.x + (nx - dragStartX);
+          const rawMy = menuDragBase.y + (ny - dragStartY);
+          const mx = Math.max(primary.x + 4, Math.min(rawMx, primary.x + primary.width - MENU_W - 4));
+          const my = Math.max(primary.y + 4, Math.min(rawMy, primary.y + primary.height - MENU_H - 4));
+          safeSetPosition(menuWindow, Math.round(mx), Math.round(my));
+          const hitEdge = Math.abs(rawMx - mx) > 0.5 || Math.abs(rawMy - my) > 0.5;
+          const menuRectNow: Electron.Rectangle = {
+            x: Math.round(mx), y: Math.round(my), width: MENU_W, height: MENU_H,
+          };
+          const ballRectNow: Electron.Rectangle = {
+            x: Math.round(nx), y: Math.round(ny), width: BALL_WIN, height: BALL_WIN,
+          };
+          const panelRectNow =
+            panelVisible && panelWindow && !panelWindow.isDestroyed() ? panelWindow.getBounds() : null;
+          const collides =
+            rectsOverlap(menuRectNow, ballRectNow) ||
+            (!!panelRectNow && rectsOverlap(menuRectNow, panelRectNow));
+          if (menuVisible && (hitEdge || collides)) startMenuReflow();
+        }
       }
       dragMaxDisp = Math.max(dragMaxDisp, Math.abs(nx - dragStartX) + Math.abs(ny - dragStartY));
       // ===== 拖动中面板出界检测（两阶段换向）=====
@@ -1468,17 +1538,33 @@ export function registerBallIPC(): void {
               if (reflipTimer) clearTimeout(reflipTimer);
               reflipTimer = setTimeout(() => {
                 reflipTimer = null;
-                panelDir = want.h;
-                panelVDir = want.v;
-                if (panelWindow && !panelWindow.isDestroyed()) {
-                  panelWindow.setBounds({
-                    x: Math.round(ballX + panelOffsetX(panelDir)),
-                    y: Math.round(ballY + panelOffsetY(panelVDir)),
-                    width: PANEL_W,
-                    height: PANEL_H,
-                  });
-                  panelWindow.webContents.send('panel:layout', { h: panelDir, v: panelVDir }); // 第二阶段：重弹
+                // v3.0.62：角落/菜单打开时用联合布局重排面板，避免把菜单挤到远处
+                if (menuVisible || isBallCorner(ballX, ballY, waNow)) {
+                  const joint = calcBallPopupsLayout(ballX, ballY, waNow, { menuVisible });
+                  panelDir = joint.panelH;
+                  panelVDir = joint.panelV;
+                  panelRectOverride = joint.panelRect;
+                  menuRectOverride = menuVisible ? joint.menuRect : null;
+                  if (panelWindow && !panelWindow.isDestroyed()) {
+                    panelWindow.setBounds(currentPanelBounds());
+                    panelWindow.webContents.send('panel:layout', { h: panelDir, v: panelVDir }); // 第二阶段：重弹
+                  }
+                } else {
+                  panelRectOverride = null;
+                  panelDir = want.h;
+                  panelVDir = want.v;
+                  if (panelWindow && !panelWindow.isDestroyed()) {
+                    panelWindow.setBounds({
+                      x: Math.round(ballX + panelOffsetX(panelDir)),
+                      y: Math.round(ballY + panelOffsetY(panelVDir)),
+                      width: PANEL_W,
+                      height: PANEL_H,
+                    });
+                    panelWindow.webContents.send('panel:layout', { h: panelDir, v: panelVDir }); // 第二阶段：重弹
+                  }
                 }
+                // v3.0.62 BUG-D：面板换向同样强制菜单重定位，杜绝同侧重叠
+                if (menuVisible) startMenuReflow();
                 flipping = false;
               }, REFHIP_PHASE_MS);
             }
@@ -1486,6 +1572,36 @@ export function registerBallIPC(): void {
           }
         } catch {
           /* 出界检测失败静默跳过，下一轮 tick 重试 */
+        }
+        // v3.0.62：拖拽进入角落且菜单可见 → 联合布局重排两者（面板两阶段换向 + 菜单两阶段重弹）
+        if (menuVisible && !flipping && !menuReflowing && isBallCorner(nx, ny, primary)) {
+          const joint = calcBallPopupsLayout(ballX, ballY, primary, { menuVisible });
+          if (panelVisible && panelWindow && !panelWindow.isDestroyed()) {
+            const cur = panelWindow.getBounds();
+            if (cur.x !== joint.panelRect.x || cur.y !== joint.panelRect.y) {
+              panelRectOverride = joint.panelRect;
+              panelDir = joint.panelH;
+              panelVDir = joint.panelV;
+              flipping = true;
+              panelWindow.webContents.send('panel:hide');
+              if (reflipTimer) clearTimeout(reflipTimer);
+              reflipTimer = setTimeout(() => {
+                reflipTimer = null;
+                if (panelWindow && !panelWindow.isDestroyed() && panelVisible) {
+                  panelWindow.setBounds(currentPanelBounds());
+                  panelWindow.webContents.send('panel:layout', { h: panelDir, v: panelVDir });
+                }
+                flipping = false;
+              }, REFHIP_PHASE_MS);
+            }
+          }
+          if (menuWindow && !menuWindow.isDestroyed()) {
+            const curM = menuWindow.getBounds();
+            if (curM.x !== joint.menuRect.x || curM.y !== joint.menuRect.y) {
+              menuRectOverride = joint.menuRect;
+              startMenuReflow();
+            }
+          }
         }
       }
     }, 16);
@@ -1516,14 +1632,11 @@ export function registerBallIPC(): void {
     }
     flipping = false;
     dragLostTicks = 0;
+    // 拖拽结束清理未完成的菜单换向：若缩回动画已在播，立即按现算几何重弹（不留半透明）
+    cancelMenuReflow(true);
     menuDragBase = null; // v2.3.110 需求 3：拖拽结束，菜单跟随停止（菜单保持在新位置）
     if (panelVisible && panelWindow && !panelWindow.isDestroyed()) {
-      panelWindow.setBounds({
-        x: Math.round(ballX + panelOffsetX(panelDir)),
-        y: Math.round(ballY + panelOffsetY(panelVDir)),
-        width: PANEL_W,
-        height: PANEL_H,
-      });
+      panelWindow.setBounds(currentPanelBounds());
       panelWindow.webContents.send('panel:show', { h: panelDir, v: panelVDir });
     }
     saveBallPos();
@@ -1556,19 +1669,6 @@ export function registerBallIPC(): void {
     setHoverBall(!!v, true);
   });
 
-  // v3.0.60：球窗渲染端回传当前气泡文案（与 data-custom-title 同源，含生视频进度文案）
-  ipcMain.on('ball:tip-text', (_e, text: string) => {
-    tipText = String(text || '');
-    if (hoverBall && !dragTimer) {
-      if (tipWindow && tipWindow.isVisible()) showTipNow(); // 进度文案实时刷新
-      else scheduleTipShow();
-    }
-  });
-  // v3.0.60：气泡窗 linear 缩入动画播完后回发，主进程隐藏窗口
-  ipcMain.on('tip:hide-done', () => {
-    if (tipWindow && !tipWindow.isDestroyed()) tipWindow.hide();
-  });
-
   // 面板 hover 上报（只参与收起判定，永不触发展开）
   ipcMain.on('panel:hover-panel', (_e, v: boolean) => {
     setHoverPanel(!!v);
@@ -1588,11 +1688,40 @@ export function registerBallIPC(): void {
     pushCoveredNow();
     // show 时重置为 forward 穿透初始态（上一次显示期间渲染端可能切过可交互）
     menuWindow.setIgnoreMouseEvents(true, { forward: true });
+    // v3.0.62：面板已开时按联合布局求解，且若需调整面板方位则走两阶段换向不瞬移
+    const waNow = screen.getPrimaryDisplay().workArea;
+    if (panelVisible && panelWindow && !panelWindow.isDestroyed()) {
+      const joint = calcBallPopupsLayout(ballX, ballY, waNow, { menuVisible: true, panelVisible: true });
+      menuRectOverride = joint.menuRect;
+      const curP = panelWindow.getBounds();
+      if (curP.x !== joint.panelRect.x || curP.y !== joint.panelRect.y) {
+        panelRectOverride = joint.panelRect;
+        panelDir = joint.panelH;
+        panelVDir = joint.panelV;
+        panelWindow.webContents.send('panel:hide');
+        if (reflipTimer) clearTimeout(reflipTimer);
+        reflipTimer = setTimeout(() => {
+          reflipTimer = null;
+          if (panelWindow && !panelWindow.isDestroyed() && panelVisible) {
+            panelWindow.setBounds(currentPanelBounds());
+            panelWindow.webContents.send('panel:layout', { h: panelDir, v: panelVDir });
+          }
+        }, REFHIP_PHASE_MS);
+      } else {
+        panelRectOverride = joint.panelRect;
+        panelDir = joint.panelH;
+        panelVDir = joint.panelV;
+      }
+    } else {
+      menuRectOverride = null;
+      panelRectOverride = null;
+    }
     menuWindow.setBounds(calcMenuRect());
     // v3.0.60：菜单弹出前同步确认独立文档 data-theme 已是当前主题
     menuWindow.webContents.send('theme:apply', { theme: dm.getSettings().theme || 'galaxy', immediate: true });
     menuWindow.showInactive(); // 不抢焦点（focusable:false 双保险）
     menuVisible = true;
+    cancelMenuReflow(false); // 重入：作废进行中的换向（渲染端 menu:show 会重播弹出）
     menuHidePending = false; // 重入：作废进行中的隐藏（渲染端同步作废缩入定时器）
     menuOffTicks = 0;
     // v2.3.119：菜单弹出即令球窗/面板窗立即隐藏自身动态光标（菜单窗独占光标）——
@@ -1625,6 +1754,9 @@ export function registerBallIPC(): void {
   // 菜单窗缩入动画播完（渲染端 160ms linear + 180ms 余量后回发）：隐藏窗口并复位状态。
   // 三个关闭来源最终都汇聚于此：① 渲染端菜单项点击/窗外 mousedown ② 光标轮询超时 ③ 全屏/销毁（直接 hide 无动画，不经此路径）。
   ipcMain.on('menu:hide-done', () => {
+    // v3.0.62 R2：换向进行中忽略迟到的 hide-done（来自换向前的 menu:hide），
+    // 避免把 menuVisible 置 false 导致 menu:layout 跳过、菜单卡在缩回态
+    if (menuReflowing) return;
     if (menuWindow && !menuWindow.isDestroyed()) menuWindow.hide();
     menuVisible = false;
     menuHidePending = false;

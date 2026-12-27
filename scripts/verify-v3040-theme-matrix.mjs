@@ -573,14 +573,14 @@ try {
   const hTrans = transDecl(headVars), cTrans = transDecl(curVars);
   const protectedLines = PROTECTED_TOKENS.map((t) =>
     hTrans.split('\n').find((l) => l.includes(`${t} var(--transition)`)) || `MISSING:${t}`);
-  // v3.0.55：用户选定「柔和 0.5s」为正式主题过渡时长，采用 linear 使每帧色差均匀；
+  // v3.0.62：主题过渡全局统一 0.3s linear，主窗/小窗/悬浮球/通知窗同速，逐帧色差均匀；
   // 19 条文字色 token 与其他主题色 token 统一走 var(--theme-transition)，元素级 hover 仍走 --transition。
-  ok('文字色 19 条 :root transition 统一走 var(--theme-transition)（0.5s linear，无二次缓动）',
+  ok('文字色 19 条 :root transition 统一走 var(--theme-transition)（0.3s linear，无二次缓动）',
     protectedLines.every((l) => !l.startsWith('MISSING:') &&
       cTrans.includes(l.replace(/var\(--transition\)/g, 'var(--theme-transition)'))));
-  ok('--transition 定义与三个 blur 0.4s 条目逐字不动，且 --theme-transition 为 0.5s linear',
+  ok('--transition 定义与三个 blur 0.4s 条目逐字不动，且 --theme-transition 为 0.3s linear',
     cTrans.startsWith(hTrans.split('\n')[0]) &&
-    curVars.includes('--theme-transition: calc(0.5s * var(--anim-speed, 1)) linear;') &&
+    curVars.includes('--theme-transition: calc(0.3s * var(--anim-speed, 1)) linear;') &&
     ['--blur calc(0.4s * var(--anim-speed, 1)) ease',
      '--window-bg-blur calc(0.4s * var(--anim-speed, 1)) ease',
      '--titlebar-blur calc(0.4s * var(--anim-speed, 1)) ease'].every((s) => cTrans.includes(s)));
@@ -629,15 +629,15 @@ try {
   ok('33 条基态规则无元素级主题色背景/边框双缓动（另 2 条按时长统一）', doubleEase.length === 0, doubleEase.join(' | '));
 
   // ---------------------------------------------------------------- B0 段：文字色基准等价
-  section('B0. 文字色基准（v3.0.55 柔和 0.5s linear）');
+  section('B0. 文字色基准（v3.0.62 全局统一 0.3s linear）');
   for (const [from, to] of BASE_PAIRS) {
     const key = `${from}→${to}`;
     await settle(curHandle, from);
     const r = await sampleSwitch(curHandle, to);
     const tms = Object.values(r.textMetrics).filter((m) => !m.flat);
     const t50 = median(tms.map((m) => m.t50)), t90 = median(tms.map((m) => m.t90));
-    ok(`[${key}] 文字色 t50/t90 落在 0.5s linear 基准区间（260~295 / 465~505ms）`,
-      t50 >= 260 && t50 <= 295 && t90 >= 465 && t90 <= 505,
+    ok(`[${key}] 文字色 t50/t90 落在 0.3s linear 基准区间（156~190 / 279~310ms）`,
+      t50 >= 156 && t50 <= 190 && t90 >= 279 && t90 <= 310,
       `cur=${t50}/${t90}ms`);
     ok(`[${key}] 文字色逐帧极差 ≤0.01 / 零瞬跳`, r.textFrameSpread <= 0.01 &&
       tms.every((m) => m.jump <= 0.01),
@@ -689,7 +689,7 @@ try {
       if (OPAQUE_THEMES.includes(to)) worst.minAlpha = Math.min(worst.minAlpha, r.appAlpha);
       const issues = [];
       if (spread > 50 || r.maxSpread > 0.12) issues.push(`sync(spread=${spread},frame=${r.maxSpread.toFixed(3)})`);
-      if (t90Max > 520 || tail > 2.5 || Math.min(...t50s) < 0) issues.push(`conv(t90=${t90Max},tail=${tail.toFixed(2)})`);
+      if (t90Max > 320 || tail > 2.5 || Math.min(...t50s) < 0) issues.push(`conv(t90=${t90Max},tail=${tail.toFixed(2)})`);
       if (maxDp > 0.18 || stall > 1 || jump > 0.5) issues.push(`smooth(dp=${maxDp.toFixed(3)},stall=${stall},jump=${jump.toFixed(2)})`);
       if (OPAQUE_THEMES.includes(to) && r.appAlpha < 0.99) issues.push(`alpha=${r.appAlpha}`);
       if (issues.length) bad.push(`${from}→${to}: ${issues.join(', ')}`);
@@ -699,14 +699,14 @@ try {
   ok('196 组切换全部通过同步/收敛/流畅/alpha 断言', bad.length === 0, bad.slice(0, 8).join(' | '));
   ok('① 同步性 max(t90)-min(t90) ≤ 50ms', worst.t90Spread <= 50, `极差=${worst.t90Spread}ms`);
   ok('① 任一帧跨元素进度极差 ≤ 0.12', worst.maxSpread <= 0.12, `极差=${worst.maxSpread.toFixed(4)}`);
-  ok('② 收敛 t90 ≤ 520ms（v3.0.55 柔和 0.5s linear）', worst.t90AbsMax <= 520, `max=${worst.t90AbsMax}ms`);
+  ok('② 收敛 t90 ≤ 320ms（v3.0.62 全局统一 0.3s linear）', worst.t90AbsMax <= 320, `max=${worst.t90AbsMax}ms`);
   ok('② 无长尾 tail ≤ 2.5', worst.tailMax <= 2.5, `max=${worst.tailMax.toFixed(2)}`);
   ok('③ 流畅 maxΔp ≤ 0.18', worst.maxDp <= 0.18, `max=${worst.maxDp.toFixed(4)}`);
-  ok('③ t∈[16,180]ms 连续停滞 ≤1 帧', worst.stallMax <= 1, `max=${worst.stallMax}`);
+  ok('③ t∈[16,108]ms 连续停滞 ≤1 帧', worst.stallMax <= 1, `max=${worst.stallMax}`);
   ok('③ 不透明主题终态 alpha ≥0.99', worst.minAlpha >= 0.99, `min=${worst.minAlpha}`);
-  ok('④ 文字色 t50 ≈275ms (260~295)', worst.textT50Min >= 260 && worst.textT50Max <= 295,
+  ok('④ 文字色 t50 ≈165ms (156~190)', worst.textT50Min >= 156 && worst.textT50Max <= 190,
     `range=${worst.textT50Min}..${worst.textT50Max}ms`);
-  ok('④ 文字色 t90 ≈485ms (465~505)', worst.textT90Min >= 465 && worst.textT90Max <= 505,
+  ok('④ 文字色 t90 ≈290ms (279~310)', worst.textT90Min >= 279 && worst.textT90Max <= 310,
     `range=${worst.textT90Min}..${worst.textT90Max}ms`);
   ok('④ 文字色跨元素逐帧极差 ≤0.01', worst.textFrameSpreadMax <= 0.01, `max=${worst.textFrameSpreadMax.toFixed(5)}`);
   ok('④ 文字色零瞬跳（首帧进度 ≤0.01）', worst.textJumpMax <= 0.01, `max=${worst.textJumpMax.toFixed(4)}`);

@@ -250,7 +250,9 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
 
       <div className="ctb-mid" onDoubleClick={onDoubleClick} />
 
-      <div className="ctb-right">
+      {/* v3.0.62 BUG-2：标题栏按钮区域标注 TOP_TOOLBAR，ThemeTooltip 用 closest('[data-zone]')
+          读取区域并优先向下/向上就近弹出，避免障碍避让把气泡挤到窗口中间 */}
+      <div className="ctb-right" data-zone="TOP_TOOLBAR">
         {isMini ? (
           <>
             {onTogglePin && (

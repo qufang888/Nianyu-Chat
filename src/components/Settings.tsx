@@ -4442,14 +4442,15 @@ export const Settings: React.FC<{
               onChange={(e) => setVectorNewName(e.target.value)}
               style={{ flex: 1, padding: '6px 8px', borderRadius: 8, border: '1px solid var(--color-border)', background: 'var(--color-input-bg)', color: 'var(--color-text)' }}
             />
-            <select
+            <CustomSelect
               value={vectorNewType}
-              onChange={(e) => setVectorNewType(e.target.value as 'local' | 'cloud')}
+              onChange={(value) => setVectorNewType(value as 'local' | 'cloud')}
               style={{ padding: '6px 8px', borderRadius: 8, border: '1px solid var(--color-border)', background: 'var(--color-input-bg)', color: 'var(--color-text)', fontSize: 12 }}
-            >
-              <option value="local">{t('settings.vectorModelLocal')}</option>
-              <option value="cloud">{t('settings.vectorModelCloud')}</option>
-            </select>
+              options={[
+                { value: 'local', label: t('settings.vectorModelLocal') },
+                { value: 'cloud', label: t('settings.vectorModelCloud') },
+              ]}
+            />
             <button
               className="btn-primary"
               disabled={!vectorNewName.trim()}

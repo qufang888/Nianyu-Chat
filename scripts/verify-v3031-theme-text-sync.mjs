@@ -34,7 +34,7 @@ const anim = readFileSync(join(ROOT, 'src/utils/animControl.ts'), 'utf8');
 const colorProps = (vars.match(/syntax:\s*'<color>'/g) || []).length;
 ok('纯色 token @property 注册 ≥32', colorProps >= 32, `count=${colorProps}`);
 ok(':root 统一注册文字 token 过渡', vars.includes('--color-text var(--transition)') && vars.includes('--color-primary var(--transition)'));
-ok('body 不再叠加 color 过渡', css.includes('transition: background var(--transition);') && !css.includes('transition: background var(--transition), color var(--transition);'));
+ok('body 不再叠加 color/background 过渡（v3.0.62 元素级主题色过渡全清）', !css.includes('transition: background var(--transition);') && !css.includes('transition: background var(--transition), color var(--transition);'));
 ok('[data-theme-text] 规则已删除（属性保留但不消费）', !/\[data-theme-text\]\s*\{[^}]*transition:\s*color/.test(css));
 ok('38 条元素级 color 过渡已移除', !/(^|[\s,])color var\(--transition\)/.test(css) && !/(^|[\s,])color var\(--transition\)/.test(panelCss));
 ok('显式三档门禁存在', css.includes('html.anim-off,') && css.includes('html[data-anim-off~="theme"]'));

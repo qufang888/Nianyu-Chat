@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useRetract } from '../hooks/useRetract';
+import { useAnimatedReposition } from '../hooks/useAnimatedReposition';
 import { computeTooltipPosition, type ObstacleRect } from './ThemeTooltip';
 import { tooltipDurationMs } from '../utils/tooltipTiming';
 
@@ -16,7 +17,9 @@ export const Hint: React.FC<{ text?: React.ReactNode; label?: string }> = ({ tex
   const iconRef = useRef<HTMLSpanElement>(null);
   const tipRef = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  // v3.0.62：换位置时先播 linear 缩回再换位重弹，不瞬移
+  const pos = useAnimatedReposition<{ x: number; y: number; placement: 'bottom' | 'top' | 'left' | 'right' }>('theme', 150);
+  const [geoVersion, setGeoVersion] = useState(0);
   const ui = useRetract(open ? true : null);
   const dwellRef = useRef<number | null>(null);
   const textStr = typeof text === 'string' ? text : String(text ?? '');
@@ -30,12 +33,11 @@ export const Hint: React.FC<{ text?: React.ReactNode; label?: string }> = ({ tex
   const hide = () => {
     clearDwell();
     setOpen(false);
-    setPos(null);
+    pos.reset();
   };
   const show = () => {
     clearDwell();
     setOpen(true);
-    setPos(null);
     dwellRef.current = window.setTimeout(() => {
       dwellRef.current = null;
       hide();
@@ -51,9 +53,11 @@ export const Hint: React.FC<{ text?: React.ReactNode; label?: string }> = ({ tex
     const nodes = document.querySelectorAll<HTMLElement>(
       'button, a, input, textarea, select, [role="button"], [role="option"], [data-custom-title], [data-zone]'
     );
+    const anchorZone = iconRef.current?.closest('[data-zone]') || null;
     const obstacles: ObstacleRect[] = [];
     nodes.forEach((n) => {
       if (iconRef.current && (iconRef.current.contains(n) || n.contains(iconRef.current))) return;
+      if (anchorZone && anchorZone.contains(n)) return;
       const o = n.getBoundingClientRect();
       if (o.width > 0 && o.height > 0) {
         obstacles.push({ left: o.left, top: o.top, right: o.right, bottom: o.bottom });
@@ -68,8 +72,14 @@ export const Hint: React.FC<{ text?: React.ReactNode; label?: string }> = ({ tex
       obstacles,
       'DEFAULT'
     );
-    setPos({ x: result.x, y: result.y });
-  }, [ui.shown, textStr]);
+    pos.request({ x: result.x, y: result.y, placement: result.placement }, (a, b) =>
+      a.x === b.x && a.y === b.y && a.placement === b.placement);
+  }, [ui.shown, textStr, geoVersion]);
+  useEffect(() => {
+    const onResize = () => setGeoVersion((v) => v + 1);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   if (text === undefined || text === null || text === '') return null;
 
@@ -96,12 +106,13 @@ export const Hint: React.FC<{ text?: React.ReactNode; label?: string }> = ({ tex
         createPortal(
           <span
             ref={tipRef}
-            className={`hint-tip${ui.leaving ? ' leaving' : ''}`}
+            className={`hint-tip${ui.leaving || pos.leaving ? ' leaving' : ''}`}
             role="tooltip"
+            data-placement={pos.current ? pos.current.placement : 'bottom'}
             style={{
-              left: pos ? pos.x + (tipRef.current?.offsetWidth || 0) / 2 : 0,
-              top: pos ? pos.y : 0,
-              visibility: pos ? 'visible' : 'hidden',
+              left: pos.current ? pos.current.x + (tipRef.current?.offsetWidth || 0) / 2 : 0,
+              top: pos.current ? pos.current.y : 0,
+              visibility: pos.current ? 'visible' : 'hidden',
             }}
           >
             {text}

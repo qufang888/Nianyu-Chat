@@ -163,6 +163,10 @@ function mount(): void {
         pointer-events:none;opacity:0;transform:translateY(-6px);
         transition:opacity calc(.12s * var(--anim-speed, 1)) linear, transform calc(.12s * var(--anim-speed, 1)) linear;}
       .ny-tip.show{opacity:1;transform:translateY(0);}
+      /* v3.0.62 BUG-5：气泡在卡片上方、× 按钮正上方，底部箭头指向 × 按钮中心（右对齐 21px） */
+      .ny-tip::before{content:'';position:absolute;width:0;height:0;border-width:6px;border-style:solid;
+        border-color:transparent;bottom:-12px;right:15px;border-top-color:${p.border};border-bottom-width:0;}
+      .ny-tip{overflow:visible;}
       /* 动效开关（animMode='all-off' 时根元素挂 .anim-off）：禁用卡片滑入/滑出等全部 CSS 动画/过渡 */
       .anim-off, .anim-off *, .anim-off *::before, .anim-off *::after {
         animation: none !important; transition: none !important;
@@ -181,6 +185,7 @@ function mount(): void {
   const tipEl = document.createElement('div');
   tipEl.className = 'ny-tip';
   tipEl.setAttribute('role', 'tooltip');
+  tipEl.setAttribute('data-placement', 'bottom');
   root.appendChild(tipEl);
   let dwellTimer: number | null = null;
   let retractTimer: number | null = null;

@@ -55,113 +55,19 @@ console.log('=== A. 弹出气泡显示时长分档（执行真实 tooltipDuratio
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-console.log('\n=== B. 悬浮球气泡几何（执行真实 calcTipRect + 多屏/角落模糊测试） ===');
+console.log('\n=== B. 悬浮球气泡功能已彻底取消（v3.0.62） ===');
 const fbMain = read('electron/floatingBall.ts');
-// 从真实源码解析常量（避免把硬编码值写在测试前缀造成「假绿」盲区）
-const parseConst = (file, name) => {
-  const m = read(file).match(new RegExp(`(?:export )?const ${name}\\s*=\\s*(\\d+)\\s*;`));
-  if (!m) throw new Error(`无法从 ${file} 解析常量 ${name}`);
-  return Number(m[1]);
-};
-const BALL_PAD = parseConst('electron/cursorCoverState.ts', 'BALL_PAD');
-const BALL_WIN = parseConst('electron/floatingBall.ts', 'BALL_WIN');
-const BALL_SIZE = parseConst('electron/floatingBall.ts', 'BALL_SIZE');
-const TIP_W = parseConst('electron/floatingBall.ts', 'TIP_W');
-const TIP_H = parseConst('electron/floatingBall.ts', 'TIP_H');
-const TIP_GAP = parseConst('electron/floatingBall.ts', 'TIP_GAP');
-const PANEL_W = parseConst('electron/floatingBall.ts', 'PANEL_W');
-const PANEL_H = parseConst('electron/floatingBall.ts', 'PANEL_H');
-ok('从真实源码解析几何常量（BALL_PAD/WIN/SIZE、TIP_W/H/GAP、PANEL_W/H）',
-  BALL_PAD === 4 && BALL_WIN === 68 && BALL_SIZE === 60 && TIP_W === 260 &&
-  TIP_H === 64 && TIP_GAP === 8 && PANEL_W === 320 && PANEL_H === 460);
-const calcTipRect = extractFn(
-  'electron/floatingBall.ts',
-  'export function calcTipRect(',
-  '\nfunction cancelTipShowTimer',
-  'calcTipRect',
-  `const BALL_PAD = ${BALL_PAD}; const BALL_SIZE = ${BALL_SIZE}; const BALL_WIN = ${BALL_WIN};` +
-  ` const TIP_W = ${TIP_W}; const TIP_H = ${TIP_H}; const TIP_GAP = ${TIP_GAP};`
-);
-const overlap = (a, b) =>
-  Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 1 &&
-  Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 1;
-const waRight = { x: 0, y: 0, width: 1920, height: 1080 };
-const ballRight = { x: 1840, y: 960, width: BALL_WIN, height: BALL_WIN }; // 贴近右下角
-const ballReal = { x: ballRight.x + BALL_PAD, y: ballRight.y + BALL_PAD, width: BALL_SIZE, height: BALL_SIZE };
-const tipNoMenu = calcTipRect(ballRight, waRight, null);
-const tipWithMenu = calcTipRect(ballRight, waRight, null); // 气泡定位不涉及菜单状态
-ok(`气泡尺寸固定 ${TIP_W}x${TIP_H}（与右键菜单开闭无关）`,
-  tipNoMenu.width === TIP_W && tipNoMenu.height === TIP_H &&
-  tipWithMenu.width === tipNoMenu.width && tipWithMenu.height === tipNoMenu.height);
-ok('气泡位置与右键菜单开闭完全一致',
-  tipNoMenu.x === tipWithMenu.x && tipNoMenu.y === tipWithMenu.y, JSON.stringify(tipNoMenu));
-ok('气泡不遮挡球体（60x60 真实球域）', !overlap(tipNoMenu, ballReal), JSON.stringify(tipNoMenu));
-ok('气泡完整落在工作区内',
-  tipNoMenu.x >= waRight.x && tipNoMenu.y >= waRight.y &&
-  tipNoMenu.x + tipNoMenu.width <= waRight.x + waRight.width &&
-  tipNoMenu.y + tipNoMenu.height <= waRight.y + waRight.height, JSON.stringify(tipNoMenu));
-// QA 复现场景：球窗 (4,4,68,68)、面板 (66,66,320,460) —— 旧兜底返回 {x:4,y:6} 完全盖球
-const qaBall = { x: 4, y: 4, width: BALL_WIN, height: BALL_WIN };
-const qaPanel = { x: 66, y: 66, width: PANEL_W, height: PANEL_H };
-const qaTip = calcTipRect(qaBall, waRight, qaPanel);
-const qaBallReal = { x: qaBall.x + BALL_PAD, y: qaBall.y + BALL_PAD, width: BALL_SIZE, height: BALL_SIZE };
-ok('QA 复现场景（球 4,4 / 面板 66,66,320,460）零遮挡球与面板',
-  !overlap(qaTip, qaBallReal) && !overlap(qaTip, qaPanel), JSON.stringify(qaTip));
-// 多屏/角落/多方向面板模糊测试（覆盖 4 个工作区 × 多种球位 × 4 种面板方向）
-const workAreas = [
-  { x: 0, y: 0, width: 1920, height: 1080 },
-  { x: -1920, y: 0, width: 1920, height: 1080 },   // 副屏（左）
-  { x: 0, y: -1080, width: 2560, height: 1440 },   // 副屏（上）
-  { x: 3840, y: 0, width: 1920, height: 1080 },    // 三屏（右）
-];
-let fuzzTotal = 0, fuzzBallHit = 0, fuzzPanelHit = 0, fuzzOutside = 0, fuzzBadSize = 0;
-for (const wa of workAreas) {
-  const xs = [wa.x + 4, wa.x + 40, wa.x + 200, wa.x + Math.round(wa.width / 2),
-    wa.x + wa.width - 300, wa.x + wa.width - 120, wa.x + wa.width - BALL_WIN - 4];
-  const ys = [wa.y + 4, wa.y + 40, wa.y + 200, wa.y + Math.round(wa.height / 2),
-    wa.y + wa.height - 300, wa.y + wa.height - 120, wa.y + wa.height - BALL_WIN - 4];
-  for (const bx of xs) for (const by of ys) {
-    const b = { x: bx, y: by, width: BALL_WIN, height: BALL_WIN };
-    const real = { x: bx + BALL_PAD, y: by + BALL_PAD, width: BALL_SIZE, height: BALL_SIZE };
-    const panels = [null];
-    // 常见面板四方向（面板在球左侧/右侧/上方/下方，且 clamp 在工作区内）
-    const offs = [
-      { x: bx + 62, y: by + 62 },
-      { x: bx - 304, y: by + 62 },
-      { x: bx - 4, y: by - 454 },
-      { x: bx + 62, y: by - 454 },
-      { x: 66, y: 66 },
-    ];
-    for (const o of offs) {
-      panels.push({
-        x: Math.max(wa.x, Math.min(o.x, wa.x + wa.width - PANEL_W)),
-        y: Math.max(wa.y, Math.min(o.y, wa.y + wa.height - PANEL_H)),
-        width: PANEL_W,
-        height: PANEL_H,
-      });
-    }
-    for (const panel of panels) {
-      const t = calcTipRect(b, wa, panel);
-      fuzzTotal++;
-      if (t.width !== TIP_W || t.height !== TIP_H) fuzzBadSize++;
-      if (t.x < wa.x || t.y < wa.y || t.x + t.width > wa.x + wa.width || t.y + t.height > wa.y + wa.height) fuzzOutside++;
-      if (overlap(t, real)) fuzzBallHit++;
-      if (panel && overlap(t, panel)) fuzzPanelHit++;
-    }
-  }
-}
-ok(`模糊测试 ${fuzzTotal} 组：盖球=0（实测 ${fuzzBallHit}）`, fuzzBallHit === 0);
-ok(`模糊测试 ${fuzzTotal} 组：盖面板=0（实测 ${fuzzPanelHit}）`, fuzzPanelHit === 0);
-ok(`模糊测试 ${fuzzTotal} 组：越出工作区=0、尺寸恒定 ${TIP_W}x${TIP_H}`, fuzzOutside === 0 && fuzzBadSize === 0);
-ok('球窗 ::after 伪元素气泡已移除（改独立窗口）',
-  !/\[data-custom-title\]:hover::after/.test(read('src/floating-ball.ts')));
-ok('气泡窗 role=tip 已在主进程创建并加载',
-  /tipWindow = new BrowserWindow/.test(fbMain) && /role=tip/.test(fbMain));
-ok('气泡窗不参与单光标仲裁（全穿透 + focusable:false）',
-  /tipWindow\.setIgnoreMouseEvents\(true, \{ forward: true \}\)/.test(fbMain) &&
-  /tipWindow[\s\S]{0,400}focusable: false/.test(fbMain));
+const fbRenderer = read('src/floating-ball.ts');
+ok('主进程无 tipWindow / calcTipRect / TIP_W / role=tip 残留',
+  !/tipWindow|calcTipRect|TIP_W|role=tip/.test(fbMain));
+ok('渲染端无 mountTip / .fb-tip / role === tip',
+  !/mountTip|fb-tip|role === 'tip'/.test(fbRenderer));
+ok('无球窗 data-custom-title 伪元素气泡',
+  !/\[data-custom-title\]:hover::after/.test(fbRenderer));
+ok('面板底部固定提示「点击悬浮球进入主页」存在且接入 i18n 键',
+  /fb-foot-hint[^>]*>\$\{tr\('fb\.panelFooterHint'\)\}/.test(fbRenderer) &&
+  read('src/i18n/translations.ts').includes("'fb.panelFooterHint': '点击悬浮球进入主页'"));
 
-// ─────────────────────────────────────────────────────────────────────────────
 console.log('\n=== C. QueueDock 气泡不遮挡面板（执行真实 computeTooltipPosition） ===');
 const tooltipSrc = read('src/components/ThemeTooltip.tsx');
 const consts = tooltipSrc.slice(tooltipSrc.indexOf('const SHOW_DELAY_MS'), tooltipSrc.indexOf('export interface AnchorRect'));
@@ -194,7 +100,6 @@ const tooltipCallSites = [
   'src/components/ThemeTooltip.tsx',
   'src/components/Hint.tsx',
   'src/components/SelectMenu.tsx',
-  'src/floating-ball.ts',
 ];
 for (const f of tooltipCallSites) {
   ok(`${f} 接入 tooltipDurationMs 字数定时缩回`, /tooltipDurationMs/.test(read(f)));
@@ -208,11 +113,9 @@ ok('.hint-tip 弹出/缩回均 linear',
 ok('.select-menu-tip 弹出/缩回均 linear',
   /\.select-menu-tip\s*\{[^}]*animation:\s*fadeIn[^;]*linear/.test(css) &&
   /\.select-menu-tip\.leaving\s*\{\s*animation:\s*popupLinearOut[^;]*linear/.test(css));
-ok('.fb-tip 弹出/缩回均 linear',
-  /\.fb-tip\{[^}]*transition:[^}]*linear/.test(fbCss));
-ok('气泡全部归入动画分组门控（theme-tooltip/hint-tip/select-menu-tip/.fb-tip）',
+ok('主窗三类气泡全部归入动画分组门控，且 .fb-tip 已从总控移除',
   /'\.theme-tooltip'/.test(anim) && /'\.hint-tip'/.test(anim) &&
-  /'\.select-menu-tip'/.test(anim) && /'\.fb-tip'/.test(anim));
+  /'\.select-menu-tip'/.test(anim) && !/'\.fb-tip'/.test(anim));
 ok('all-off 档全局 kill 覆盖伪元素与气泡窗',
   /\.anim-off,\s*\.anim-off \*,\s*\.anim-off \*::before,\s*\.anim-off \*::after/.test(css) &&
   /\.anim-off, \.anim-off \*, \.anim-off \*::before, \.anim-off \*::after/.test(fbCss));
@@ -224,8 +127,8 @@ const preload = read('electron/preload.ts');
 const themeCtx = read('src/theme/ThemeContext.tsx');
 const vars = read('src/theme/variables.css');
 const ipcSrc = read('src/ipc.ts');
-ok('--theme-transition 正式默认 0.5s linear',
-  /--theme-transition:\s*calc\(0\.5s \* var\(--anim-speed, 1\)\) linear;/.test(vars));
+ok('--theme-transition 全局统一 0.3s linear',
+  /--theme-transition:\s*calc\(0\.3s \* var\(--anim-speed, 1\)\) linear;/.test(vars));
 ok('主进程 theme:get-sync + theme:apply + 隐藏窗 immediate 瞬时收敛',
   /ipcMain\.on\('theme:get-sync'/.test(main) &&
   /function syncThemeToRenderer/.test(main) &&
@@ -244,7 +147,7 @@ ok('隐藏窗弹出前 theme:apply immediate=true',
 {
   const indexCode = css.replace(/\/\*[\s\S]*?\*\//g, '');
   const skipRule = indexCode.match(/\.idle-awaiting-skip\s*\{[^}]*\}/)?.[0] || '';
-  ok('「我不回复」按钮无元素级主题色双缓动（与全局 0.5s linear 同步）',
+  ok('「我不回复」按钮无元素级主题色双缓动（与全局 0.3s linear 同步）',
     !!skipRule && !/transition:/.test(skipRule), skipRule.trim().slice(0, 120));
 }
 
@@ -314,21 +217,15 @@ ok('全量 src 无条件式 Hook / 早返回后 Hook（React #321 根因清零�
 // ─────────────────────────────────────────────────────────────────────────────
 console.log('\n=== G. QA 回归专项（BUG-1 / BUG-2 / BUG-4 / BUG-5） ===');
 const fbRender = read('src/floating-ball.ts');
-const hideNowBlock = fbRender.slice(fbRender.indexOf('const hideNow'), fbRender.indexOf('if (api?.onTipShow)'));
-ok('BUG-1：mouseleave 缩回不因 api?.tipHideDone 恒存在而跳过 linear 动画',
-  !/isRetractSuppressed\('floatball'\)\s*\|\|\s*api\?\.tipHideDone/.test(hideNowBlock) &&
-  /isRetractSuppressed\('floatball'\)\s*\)\s*\{\s*api\?\.tipHideDone\?\.\(\);\s*return;/.test(hideNowBlock) &&
-  /scaledRetractMs\(120\)/.test(hideNowBlock) && /let hiding = false/.test(fbRender));
-ok('BUG-5：重复 tip:hide 幂等守卫先于 clearTimers()（不取消进行中的 hideTimer）',
-  hideNowBlock.includes('if (hiding) return;') && hideNowBlock.includes('clearTimers();') &&
-  hideNowBlock.indexOf('if (hiding) return;') < hideNowBlock.indexOf('clearTimers();'));
+ok('悬浮球气泡功能已取消：无 hideNow / tipHideDone / tip:hide 幂等逻辑',
+  !/hideNow|tipHideDone|tip:hide|isRetractSuppressed\('floatball'\)|scaledRetractMs\(120\)/.test(fbRender));
 const selectSrc = read('src/components/SelectMenu.tsx');
 ok('BUG-2：SelectMenu 缩回期间保留 tipDataRef 内容与坐标（.leaving 不再死代码）',
   /const tipDataRef = useRef/.test(selectSrc) &&
-  /if \(next\) tipDataRef\.current = next/.test(selectSrc) &&
+  /tipDataRef\.current = next/.test(selectSrc) &&
   /tipUi\.shown && tipDataRef\.current && createPortal/.test(selectSrc) &&
-  /tipDataRef\.current\.node/.test(selectSrc) &&
-  /tipUi\.leaving \? ' leaving' : ''/.test(selectSrc));
+  /\(tipPos\.current \|\| tipDataRef\.current\)\.node/.test(selectSrc) &&
+  /tipUi\.leaving \|\| tipPos\.leaving \? ' leaving' : ''/.test(selectSrc));
 const notifySrc = read('src/notify.ts');
 const notifyMainSrc = read('electron/main.ts');
 ok('BUG-4：通知窗删除伪元素气泡，改 .ny-tip + tooltipDurationMs + linear',
@@ -346,7 +243,7 @@ ok('BUG-4：positionNotifyWindow 读真实窗口宽高贴右下角（无旧 360/
 {
   const notifyWinW = 460, notifyWinH = 160;
   const cardRect = { left: notifyWinW - 340, top: notifyWinH - 96, right: notifyWinW, bottom: notifyWinH };
-  const tipRect = { left: notifyWinW - TIP_W, top: 0, right: notifyWinW, bottom: TIP_H };
+  const tipRect = { left: notifyWinW - 260, top: 0, right: notifyWinW, bottom: 64 };
   ok('BUG-4：.ny-tip 与通知卡片几何零重叠',
     !(Math.min(tipRect.right, cardRect.right) - Math.max(tipRect.left, cardRect.left) > 1 &&
       Math.min(tipRect.bottom, cardRect.bottom) - Math.max(tipRect.top, cardRect.top) > 1),

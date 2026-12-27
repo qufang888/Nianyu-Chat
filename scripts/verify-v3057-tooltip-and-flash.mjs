@@ -83,7 +83,15 @@ ok('正下方有可操作元素时翻转到上方避让（y=337 而非 417）', 
 const edgeIcon = { left: 8, top: 77, bottom: 109, width: 32, height: 32 };
 const edgeObs = { left: 8, top: 117, right: 40, bottom: 149 };
 const toRight = computeTooltipPosition(edgeIcon, 46, 32, 1200, 800, [edgeObs]);
-ok('左缘图标气泡不盖下一个图标且移到右侧（x=48）', toRight.x === 48 && toRight.y === 77, JSON.stringify(toRight));
+// v3.0.62：「就近 + 零遮挡」替代固定方向排序——上方 (8,37) 与右侧 (48,77) 均零遮挡，
+// 取离锚点更近的上方，距离锚点中心 ≤60px 且 placement 与实际方位一致
+{
+  const ao = Math.min(toRight.x + 46, 8 + 32) - Math.max(toRight.x, 8);
+  const bo = Math.min(toRight.y + 32, edgeObs.bottom) - Math.max(toRight.y, edgeObs.top);
+  const dist = Math.hypot(toRight.x + 23 - 24, toRight.y + 16 - 93);
+  ok('左缘图标气泡不盖下一个图标且就近贴锚点（零遮挡、≤60px、placement 方位一致）',
+    !(ao > 2 && bo > 2) && dist <= 60 && toRight.placement === 'top', JSON.stringify(toRight));
+}
 // v3.0.58.1 通讯录实测场景：右侧居中被列表搜索框占据 → 下滑一档（底边对齐）落入空白，不回退盖住下一图标
 const addrBook = { left: 10, top: 120, bottom: 164, width: 44, height: 44 };
 const slideObs = [

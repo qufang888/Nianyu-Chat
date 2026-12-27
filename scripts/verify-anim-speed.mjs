@@ -286,7 +286,8 @@ section('C. CSS 变量唯一定义点');
     (vars.match(/--transition:[^;]*/) || [''])[0]);
   const idx = fs.readFileSync(path.join(ROOT, 'src/styles/index.css'), 'utf8')
     .split(/\r?\n/).filter((l) => /var\(--transition\)/.test(l)).length;
-  check(`index.css 中 var(--transition) 的引用点 ${idx} 处由唯一定义点统一缩放`, idx > 30, String(idx));
+  // v3.0.62：27 处元素级主题色过渡已清零（避免与 :root 0.3s linear 双缓动），仅保留非颜色交互过渡
+  check(`index.css 中 var(--transition) 的引用点 ${idx} 处由唯一定义点统一缩放`, idx >= 5, String(idx));
 }
 
 section('D. JS 常量：必须出现速度缩放表达式');

@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useRetract } from '../hooks/useRetract';
+import { useAnimatedReposition } from '../hooks/useAnimatedReposition';
 import { tooltipDurationMs } from '../utils/tooltipTiming';
 import type { TooltipPlacement, TooltipZone } from '../types';
 
@@ -114,6 +115,14 @@ export function computeTooltipPosition(
     }
   }
 
+  // v3.0.62 BUG-5：纵向停靠档（对齐锚点左/右缘），让工具栏按钮的气泡紧贴按钮而不必居中压到相邻控件
+  candidates.push(
+    { x: anchor.left, y: bottomY, placement: 'bottom' },
+    { x: anchor.left + anchor.width - tipW, y: bottomY, placement: 'bottom' },
+    { x: anchor.left, y: topY, placement: 'top' },
+    { x: anchor.left + anchor.width - tipW, y: topY, placement: 'top' }
+  );
+
   const clampPos = (x: number, y: number) => ({
     x: Math.max(TOOLTIP_EDGE, Math.min(x, viewW - tipW - TOOLTIP_EDGE)),
     y: Math.max(TOOLTIP_EDGE, Math.min(y, viewH - tipH - TOOLTIP_EDGE)),
@@ -131,23 +140,54 @@ export function computeTooltipPosition(
   const inView = (x: number, y: number) =>
     x >= TOOLTIP_EDGE && y >= TOOLTIP_EDGE &&
     x + tipW <= viewW - TOOLTIP_EDGE && y + tipH <= viewH - TOOLTIP_EDGE;
+  /** 气泡中心到锚点中心的欧氏距离（越小越贴近锚点） */
+  const anchorDist = (x: number, y: number) =>
+    Math.hypot(x + tipW / 2 - cx, y + tipH / 2 - cy);
+  /** 与锚点自身重叠面积：气泡绝不可盖住触发它的控件（视口钳制时尤其容易压回锚点上） */
+  const anchorOverlap = (x: number, y: number): number => {
+    const ox = Math.min(x + tipW, anchor.left + anchor.width) - Math.max(x, anchor.left);
+    const oy = Math.min(y + tipH, anchor.bottom) - Math.max(y, anchor.top);
+    return ox > 1 && oy > 1 ? ox * oy : 0;
+  };
 
-  // 障碍避让：按优先级顺序选第一个完整落在视口内且不遮挡障碍的位置
+  /**
+   * v3.0.62 BUG-5：placement 必须由**最终坐标与锚点的几何关系**推导，
+   * 不能沿用候选生成时的名义方向（视口钳制/滑动档可能让实际方位与名义方向相反，
+   * 导致箭头朝上但锚点在下方）。
+   */
+  const derivePlacement = (x: number, y: number): TooltipPlacement => {
+    const tx = x + tipW / 2;
+    const ty = y + tipH / 2;
+    if (y >= anchor.bottom - 2) return 'bottom';
+    if (y + tipH <= anchor.top + 2) return 'top';
+    if (x >= anchor.left + anchor.width - 2) return 'right';
+    if (x + tipW <= anchor.left + 2) return 'left';
+    const dx = tx - cx;
+    const dy = ty - cy;
+    return Math.abs(dy) >= Math.abs(dx) ? (dy >= 0 ? 'bottom' : 'top') : (dx >= 0 ? 'right' : 'left');
+  };
+  const withPlacement = (x: number, y: number) => ({ x, y, placement: derivePlacement(x, y) });
+
+  // v3.0.62：在同样零遮挡的候选中按「离锚点最近 + 区域方向偏好」打分，
+  // 避免候选排序把气泡甩到窗口中间（优先级只作为 ≤36px 的软偏好，距离优先）。
+  const priorityOf = (placement: TooltipPlacement) => priority.indexOf(placement);
+  const score = (x: number, y: number, placement: TooltipPlacement) =>
+    anchorDist(x, y) + Math.min(36, Math.max(0, priorityOf(placement)) * 8);
+
+  // 障碍避让：选完整落在视口内、既盖不到锚点也遮不到障碍、且最贴近锚点的位置
   if (obstacles && obstacles.length > 0) {
-    for (let i = 0; i < candidates.length; i++) {
-      const { x: tx, y: ty, placement } = candidates[i];
-      if (!inView(tx, ty)) continue;
-      if (overlapArea(tx, ty) === 0) return { x: tx, y: ty, placement };
+    const all = candidates.map((c) => ({ ...c, ...clampPos(c.x, c.y) }));
+    let best: { x: number; y: number; placement: TooltipPlacement } | null = null;
+    let bestScore = Number.POSITIVE_INFINITY;
+    for (const c of all) {
+      if (!inView(c.x, c.y) || overlapArea(c.x, c.y) > 0 || anchorOverlap(c.x, c.y) > 0) continue;
+      const sc = score(c.x, c.y, c.placement);
+      if (sc < bestScore) { best = c; bestScore = sc; }
     }
-    // v3.0.60（QueueDock 气泡遮挡面板根因）：锚点贴右缘时第一遍候选全部越界或被面板占据，
-    // 旧回退直接选「左候选」→ 气泡落在面板正中央挡住内容。现在追加**视口钳制 + 纵向滑动**候选，
-    // 仍按 zone 优先级顺序，选第一个完全不遮挡障碍的最近位置（沿锚点一侧上下滑动避开面板）。
-    const clamped: { x: number; y: number; placement: TooltipPlacement }[] = [];
-    for (const c of candidates) {
-      const p = clampPos(c.x, c.y);
-      clamped.push({ x: p.x, y: p.y, placement: c.placement });
-    }
-    // 沿锚点两侧补充纵向滑动档：对齐锚点上/下缘、障碍上下外侧、视口边界
+    if (best) return withPlacement(best.x, best.y);
+    // v3.0.60（QueueDock 气泡遮挡面板根因）：沿锚点两侧补充纵向滑动档，
+    // 按「不盖锚点 → 不遮障碍 → 就近」择优
+    const clamped: { x: number; y: number; placement: TooltipPlacement }[] = [...all];
     const sideX = [clampPos(leftX, centerY).x, clampPos(rightX, centerY).x];
     const sideY = [
       anchor.top - TOOLTIP_GAP, anchor.bottom - tipH + TOOLTIP_GAP,
@@ -163,28 +203,34 @@ export function computeTooltipPosition(
         clamped.push({ x: p.x, y: p.y, placement: x < cx ? 'left' : 'right' });
       }
     }
-    // 在所有无遮挡候选中挑最靠近锚点的一处（尽量贴近锚点但绝不遮挡面板）
-    let best: { x: number; y: number; placement: TooltipPlacement } | null = null;
+    let bestAnchor = Number.POSITIVE_INFINITY;
     let bestArea = Number.POSITIVE_INFINITY;
-    let bestDist = Number.POSITIVE_INFINITY;
-    let bestOrder = Number.POSITIVE_INFINITY;
-    for (let i = 0; i < clamped.length; i++) {
-      const c = clamped[i];
+    let bestSc = Number.POSITIVE_INFINITY;
+    for (const c of clamped) {
+      const ao = anchorOverlap(c.x, c.y);
       const area = overlapArea(c.x, c.y);
-      const dist = Math.abs(c.x - (cx - tipW / 2)) + Math.abs(c.y - (cy - tipH / 2));
-      if (area < bestArea || (area === bestArea && (dist < bestDist || (dist === bestDist && i < bestOrder)))) {
-        best = c; bestArea = area; bestDist = dist; bestOrder = i;
+      const sc = score(c.x, c.y, c.placement);
+      if (ao < bestAnchor || (ao === bestAnchor && (area < bestArea || (area === bestArea && sc < bestSc)))) {
+        best = c; bestAnchor = ao; bestArea = area; bestSc = sc;
       }
     }
-    if (best) return best;
+    if (best) return withPlacement(best.x, best.y);
   }
 
-  // 无障碍或所有候选被占：按优先级选第一个完整落在视口内的位置
-  for (let i = 0; i < candidates.length; i++) {
-    const tx = candidates[i].x;
-    const ty = candidates[i].y;
-    if (inView(tx, ty)) return { x: tx, y: ty, placement: candidates[i].placement };
+  // 无障碍或所有候选被占：在视口内按「不盖锚点 + 就近 + 区域方向偏好」择优
+  let best: { x: number; y: number; placement: TooltipPlacement } | null = null;
+  let bestAnchor = Number.POSITIVE_INFINITY;
+  let bestScore = Number.POSITIVE_INFINITY;
+  for (const c of candidates) {
+    const p = clampPos(c.x, c.y);
+    if (!inView(p.x, p.y)) continue;
+    const ao = anchorOverlap(p.x, p.y);
+    const sc = score(p.x, p.y, c.placement);
+    if (ao < bestAnchor || (ao === bestAnchor && sc < bestScore)) {
+      best = { ...c, ...p }; bestAnchor = ao; bestScore = sc;
+    }
   }
+  if (best) return withPlacement(best.x, best.y);
 
   // 回退：原钳制逻辑（下方优先，不足则上方）
   let x = anchor.left + anchor.width / 2 - tipW / 2;
@@ -194,12 +240,13 @@ export function computeTooltipPosition(
   }
   x = Math.max(TOOLTIP_EDGE, Math.min(x, viewW - tipW - TOOLTIP_EDGE));
   y = Math.max(TOOLTIP_EDGE, Math.min(y, viewH - tipH - TOOLTIP_EDGE));
-  return { x, y, placement: 'bottom' };
+  return withPlacement(x, y);
 }
 
 const TitleTooltipHost: React.FC = () => {
   const [tip, setTip] = useState<TipState | null>(null);
-  const [pos, setPos] = useState<{ x: number; y: number; placement: TooltipPlacement } | null>(null);
+  // v3.0.62：换位置时先播 .leaving linear 缩回，缩回完再更新坐标重播弹出，不瞬移
+  const pos = useAnimatedReposition<{ x: number; y: number; placement: TooltipPlacement }>('ctxmenu', 150);
   const ui = useRetract(tip ? true : null);
   const timerRef = useRef<number | null>(null);
   const dwellTimerRef = useRef<number | null>(null);
@@ -220,7 +267,7 @@ const TitleTooltipHost: React.FC = () => {
     clearTimer();
     activeRef.current = null;
     setTip(null);
-    setPos(null);
+    pos.reset();
   };
 
   // 真实渲染尺寸 -> 同帧定位（useLayoutEffect 在浏览器绘制前提交，首帧不闪跳）
@@ -230,6 +277,9 @@ const TitleTooltipHost: React.FC = () => {
     let obstacles: ObstacleRect[] | undefined;
     try {
       const anchorEl = activeRef.current;
+      // v3.0.62 BUG-2：同一工具栏/区域内的相邻按钮不视为障碍，否则顶部工具栏
+      // 三个小按钮互相把气泡挤到窗口中间。仅避让其它区域的可交互面板/内容。
+      const anchorZone = anchorEl?.closest('[data-zone]') || null;
       const rects: ObstacleRect[] = [];
       const nodes = document.querySelectorAll<HTMLElement>(
         'button, a, input, textarea, select, [role="button"], [role="option"], [data-custom-title], [data-zone]'
@@ -237,6 +287,7 @@ const TitleTooltipHost: React.FC = () => {
       nodes.forEach((n) => {
         if (n === anchorEl) return;
         if (anchorEl && (anchorEl.contains(n) || n.contains(anchorEl))) return;
+        if (anchorZone && anchorZone.contains(n)) return;
         const r = n.getBoundingClientRect();
         if (r.width > 0 && r.height > 0) {
           rects.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
@@ -255,7 +306,8 @@ const TitleTooltipHost: React.FC = () => {
       obstacles,
       tip.zone,
     );
-    setPos({ x: result.x, y: result.y, placement: result.placement });
+    pos.request({ x: result.x, y: result.y, placement: result.placement }, (a, b) =>
+      a.x === b.x && a.y === b.y && a.placement === b.placement);
   }, [tip, ui.shown]);
 
   // v3.0.60：弹出气泡按字数定时缩回（≤10 字 3s / 11-30 字 7s / >30 字 10s），
@@ -293,11 +345,10 @@ const TitleTooltipHost: React.FC = () => {
       if (!text) { hide(); return; }
       clearTimer();
       activeRef.current = el;
-      // 从 data-zone 读取区域，默认 DEFAULT
-      const zone = (el.getAttribute('data-zone') as TooltipZone) || 'DEFAULT';
+      // 从元素自身或最近祖先的 data-zone 读取区域，默认 DEFAULT
+      const zone = (el.closest('[data-zone]')?.getAttribute('data-zone') as TooltipZone) || 'DEFAULT';
       timerRef.current = window.setTimeout(() => {
         const r = el.getBoundingClientRect();
-        setPos(null);
         setTip({
           text,
           anchor: { left: r.left, top: r.top, bottom: r.bottom, width: r.width, height: r.height },
@@ -382,13 +433,13 @@ const TitleTooltipHost: React.FC = () => {
   return createPortal(
     <div
       ref={tipElRef}
-      className={`theme-tooltip${ui.leaving ? ' leaving' : ''}`}
+      className={`theme-tooltip${ui.leaving || pos.leaving ? ' leaving' : ''}`}
       role="tooltip"
-      data-placement={pos ? pos.placement : 'bottom'}
+      data-placement={pos.current ? pos.current.placement : 'bottom'}
       style={{
-        left: pos ? pos.x : 0,
-        top: pos ? pos.y : 0,
-        visibility: pos ? 'visible' : 'hidden',
+        left: pos.current ? pos.current.x : 0,
+        top: pos.current ? pos.current.y : 0,
+        visibility: pos.current ? 'visible' : 'hidden',
       }}
     >
       <span className="theme-tooltip-arrow" />

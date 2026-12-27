@@ -99,8 +99,12 @@ for (const file of collectFiles(SRC)) {
       if (title) {
         const parent = node.parent;
         const vis = ts.isJsxElement(parent) ? visibleText(parent) : '';
-        // 归一化：去掉装饰箭头/图标/标点与空白，只比对「按钮在 UI 中显示的名称」
-        const norm = (s) => s.replace(/[\s⬇🔝↑↓▲▼▶◀→←•·\-—_/\\|×✕✖+!！?？★☆📌🕒⏳⏰]/g, '').trim();
+        // v3.0.62：归一化去掉任意 emoji / 符号 / 标点 / 空白，只比对「按钮在 UI 中显示的名称」。
+        // 同时因为两侧都先解析为中文文案，不同 i18n key 但同一中文值（如 bond.title / bond.value
+        // 均为「关系值」）也能被正确识别为冗余。
+        const norm = (s) => s
+          .replace(/[\p{Extended_Pictographic}\p{Symbol}\p{P}]/gu, '')
+          .replace(/\s+/g, '').trim();
         const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
         if (vis && norm(title) === norm(vis)) {
           redundant.push(`${rel}:${line}  title="${title}"  visible="${vis}"`);
@@ -123,6 +127,14 @@ const ok = (name, cond, extra = '') => {
   if (cond) { pass++; console.log('  PASS  ' + name); }
   else { fail++; console.log('  FAIL  ' + name + (extra ? '  <<< ' + extra : '')); }
 };
-ok('无文案与可见文本完全相同的冗余气泡', redundant.length === 0, redundant.join('\n    '));
+ok('无文案与可见文本完全相同的冗余气泡（含 emoji 前缀与同义 i18n key）', redundant.length === 0, redundant.join('\n    '));
+ok('全量 AST 审计覆盖 ≥130 处静态 data-custom-title，且源码总量 ≥190 处（不静默丢覆盖）',
+  kept.length + redundant.length >= 130 && collectFiles(SRC)
+    .reduce((n, f) => n + (readFileSync(f, 'utf8').match(/data-custom-title/g) || []).length, 0) >= 190,
+  `audited=${kept.length + redundant.length}`);
+const chatSrc = readFileSync(join(SRC, 'components/ChatWindow.tsx'), 'utf8');
+ok('「💞 关系值」「小窗」按钮冗余气泡已清零',
+  !/data-custom-title=\{t\('bond\.title'\)\}/.test(chatSrc) &&
+  !/data-custom-title=\{t\('chat\.openMini'\)\}/.test(chatSrc));
 console.log(`\n断言：${pass} 通过 / ${fail} 失败`);
 if (fail) process.exitCode = 1;

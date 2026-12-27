@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 // v2.3.90：面板缩入（关闭）动画
 import { useRetract } from '../hooks/useRetract';
+import { useAnimatedReposition } from '../hooks/useAnimatedReposition';
 import { tooltipDurationMs } from '../utils/tooltipTiming';
 // v3.0.54：父面板串行收回时，先让本二级面板进入线性缩入
 import { onNestedPopupClose } from '../utils/popupCloseChain';
@@ -50,6 +51,8 @@ const SelectMenu: React.FC<SelectMenuProps> = ({
   // 播完 .select-menu-tip.leaving 线性缩回后再卸载 portal（不能再被 tip===null 提前卸载）。
   const tipDataRef = useRef<{ node: React.ReactNode; x: number; y: number } | null>(null);
   const tipUi = useRetract(tip ? true : null);
+  // v3.0.62：选项间切换气泡时先播 linear 缩回再换位重弹，不瞬移
+  const tipPos = useAnimatedReposition<{ node: React.ReactNode; x: number; y: number }>('theme', 150);
   const tipDwellRef = useRef<number | null>(null);
   const clearTipDwell = () => {
     if (tipDwellRef.current !== null) {
@@ -59,7 +62,13 @@ const SelectMenu: React.FC<SelectMenuProps> = ({
   };
   const setOptionTip = (next: { node: React.ReactNode; x: number; y: number } | null) => {
     clearTipDwell();
-    if (next) tipDataRef.current = next;
+    if (!next) {
+      tipPos.reset();
+      setTip(null);
+      return;
+    }
+    tipDataRef.current = next;
+    tipPos.request(next, (a, b) => a.node === b.node && a.x === b.x && a.y === b.y);
     setTip(next);
     if (next) {
       const str = typeof next.node === 'string' ? next.node : '';
@@ -230,11 +239,11 @@ const SelectMenu: React.FC<SelectMenuProps> = ({
 
       {tipUi.shown && tipDataRef.current && createPortal(
         <div
-          className={`select-menu-tip${tipUi.leaving ? ' leaving' : ''}`}
-          style={{ top: tipDataRef.current.y, left: tipDataRef.current.x }}
+          className={`select-menu-tip${tipUi.leaving || tipPos.leaving ? ' leaving' : ''}`}
+          style={{ top: (tipPos.current || tipDataRef.current).y, left: (tipPos.current || tipDataRef.current).x }}
           role="tooltip"
         >
-          {tipDataRef.current.node}
+          {(tipPos.current || tipDataRef.current).node}
         </div>,
         document.body,
       )}
