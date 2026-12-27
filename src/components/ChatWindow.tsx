@@ -6572,8 +6572,6 @@ export const ChatWindow: React.FC<{
 
           onClick={scrollToBottom}
 
-          data-custom-title={t('chat.scrollToBottom')}
-
         >
 
           ⬇ {t('chat.scrollToBottom')}
@@ -7453,7 +7451,7 @@ export const ChatWindow: React.FC<{
 
         >
 
-          <div className="stories-tab" data-custom-title={t('chat.stories')} onMouseEnter={onTabEnter} onPointerDown={onTabPointerDown} data-dragging={storiesDragging ? '' : undefined}>{t('chat.stories')}</div>
+          <div className="stories-tab" onMouseEnter={onTabEnter} onPointerDown={onTabPointerDown} data-dragging={storiesDragging ? '' : undefined}>{t('chat.stories')}</div>
 
           <div className={`stories-panel${showStories ? ' open' : ''}`} onMouseEnter={onPanelEnter}>
 

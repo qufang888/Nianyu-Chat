@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 // v2.3.90：面板缩入（关闭）动画
 import { useRetract } from '../hooks/useRetract';
+import { tooltipDurationMs } from '../utils/tooltipTiming';
 // v3.0.54：父面板串行收回时，先让本二级面板进入线性缩入
 import { onNestedPopupClose } from '../utils/popupCloseChain';
 
@@ -45,6 +46,31 @@ const SelectMenu: React.FC<SelectMenuProps> = ({
     top: 0, left: 0, width: 0, below: true,
   });
   const [tip, setTip] = useState<{ node: React.ReactNode; x: number; y: number } | null>(null);
+  // v3.0.60 BUG-2：关闭时保留最后一次气泡内容与坐标，等 useRetract 的 leaving 阶段
+  // 播完 .select-menu-tip.leaving 线性缩回后再卸载 portal（不能再被 tip===null 提前卸载）。
+  const tipDataRef = useRef<{ node: React.ReactNode; x: number; y: number } | null>(null);
+  const tipUi = useRetract(tip ? true : null);
+  const tipDwellRef = useRef<number | null>(null);
+  const clearTipDwell = () => {
+    if (tipDwellRef.current !== null) {
+      window.clearTimeout(tipDwellRef.current);
+      tipDwellRef.current = null;
+    }
+  };
+  const setOptionTip = (next: { node: React.ReactNode; x: number; y: number } | null) => {
+    clearTipDwell();
+    if (next) tipDataRef.current = next;
+    setTip(next);
+    if (next) {
+      const str = typeof next.node === 'string' ? next.node : '';
+      tipDwellRef.current = window.setTimeout(() => {
+        tipDwellRef.current = null;
+        clearTipDwell();
+        setTip(null);
+      }, tooltipDurationMs(str));
+    }
+  };
+  useEffect(() => () => clearTipDwell(), []);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   // v2.3.90：关闭时先播缩入动画再卸载；收缩期间 panelRef 仍指向 DOM，
@@ -72,7 +98,7 @@ const SelectMenu: React.FC<SelectMenuProps> = ({
     setOpen(true);
   }, [disabled, options, value, reposition]);
 
-  const close = useCallback(() => { setOpen(false); setTip(null); }, []);
+  const close = useCallback(() => { setOpen(false); setOptionTip(null); }, []);
 
   // 父面板（如「其他操作」.more-dropdown）关闭时先播本面板缩入，收完后再收父面板
   useEffect(() => onNestedPopupClose(close), [close]);
@@ -187,12 +213,12 @@ const SelectMenu: React.FC<SelectMenuProps> = ({
                 if (opt.tooltip) {
                   const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
                   const toRight = r.right + 230 < window.innerWidth;
-                  setTip({ node: opt.tooltip, x: toRight ? r.right + 6 : r.left - 236, y: r.top });
+                  setOptionTip({ node: opt.tooltip, x: toRight ? r.right + 6 : r.left - 236, y: r.top });
                 } else {
-                  setTip(null);
+                  setOptionTip(null);
                 }
               }}
-              onMouseLeave={() => setTip(null)}
+              onMouseLeave={() => setOptionTip(null)}
               onMouseDown={(e) => { e.preventDefault(); if (!opt.disabled) choose(opt); }}
             >
               {opt.label}
@@ -202,9 +228,13 @@ const SelectMenu: React.FC<SelectMenuProps> = ({
         document.body,
       )}
 
-      {tip && createPortal(
-        <div className="select-menu-tip" style={{ top: tip.y, left: tip.x }} role="tooltip">
-          {tip.node}
+      {tipUi.shown && tipDataRef.current && createPortal(
+        <div
+          className={`select-menu-tip${tipUi.leaving ? ' leaving' : ''}`}
+          style={{ top: tipDataRef.current.y, left: tipDataRef.current.x }}
+          role="tooltip"
+        >
+          {tipDataRef.current.node}
         </div>,
         document.body,
       )}

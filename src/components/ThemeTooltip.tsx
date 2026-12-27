@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useRetract } from '../hooks/useRetract';
+import { tooltipDurationMs } from '../utils/tooltipTiming';
 import type { TooltipPlacement, TooltipZone } from '../types';
 
 /**
@@ -113,30 +114,76 @@ export function computeTooltipPosition(
     }
   }
 
+  const clampPos = (x: number, y: number) => ({
+    x: Math.max(TOOLTIP_EDGE, Math.min(x, viewW - tipW - TOOLTIP_EDGE)),
+    y: Math.max(TOOLTIP_EDGE, Math.min(y, viewH - tipH - TOOLTIP_EDGE)),
+  });
+  const overlapArea = (x: number, y: number): number => {
+    let area = 0;
+    for (let j = 0; j < (obstacles?.length || 0); j++) {
+      const o = obstacles![j];
+      const ox = Math.min(x + tipW, o.right) - Math.max(x, o.left);
+      const oy = Math.min(y + tipH, o.bottom) - Math.max(y, o.top);
+      if (ox > 2 && oy > 2) area += ox * oy;
+    }
+    return area;
+  };
+  const inView = (x: number, y: number) =>
+    x >= TOOLTIP_EDGE && y >= TOOLTIP_EDGE &&
+    x + tipW <= viewW - TOOLTIP_EDGE && y + tipH <= viewH - TOOLTIP_EDGE;
+
   // 障碍避让：按优先级顺序选第一个完整落在视口内且不遮挡障碍的位置
   if (obstacles && obstacles.length > 0) {
     for (let i = 0; i < candidates.length; i++) {
-      const tx = candidates[i].x;
-      const ty = candidates[i].y;
-      if (tx < TOOLTIP_EDGE || ty < TOOLTIP_EDGE ||
-          tx + tipW > viewW - TOOLTIP_EDGE || ty + tipH > viewH - TOOLTIP_EDGE) continue;
-      let covered = false;
-      for (let j = 0; j < obstacles.length; j++) {
-        const o = obstacles[j];
-        if (Math.min(tx + tipW, o.right) - Math.max(tx, o.left) > 2 &&
-            Math.min(ty + tipH, o.bottom) - Math.max(ty, o.top) > 2) { covered = true; break; }
-      }
-      if (!covered) return { x: tx, y: ty, placement: candidates[i].placement };
+      const { x: tx, y: ty, placement } = candidates[i];
+      if (!inView(tx, ty)) continue;
+      if (overlapArea(tx, ty) === 0) return { x: tx, y: ty, placement };
     }
+    // v3.0.60（QueueDock 气泡遮挡面板根因）：锚点贴右缘时第一遍候选全部越界或被面板占据，
+    // 旧回退直接选「左候选」→ 气泡落在面板正中央挡住内容。现在追加**视口钳制 + 纵向滑动**候选，
+    // 仍按 zone 优先级顺序，选第一个完全不遮挡障碍的最近位置（沿锚点一侧上下滑动避开面板）。
+    const clamped: { x: number; y: number; placement: TooltipPlacement }[] = [];
+    for (const c of candidates) {
+      const p = clampPos(c.x, c.y);
+      clamped.push({ x: p.x, y: p.y, placement: c.placement });
+    }
+    // 沿锚点两侧补充纵向滑动档：对齐锚点上/下缘、障碍上下外侧、视口边界
+    const sideX = [clampPos(leftX, centerY).x, clampPos(rightX, centerY).x];
+    const sideY = [
+      anchor.top - TOOLTIP_GAP, anchor.bottom - tipH + TOOLTIP_GAP,
+      anchor.top - tipH - TOOLTIP_GAP, anchor.bottom + TOOLTIP_GAP,
+      TOOLTIP_EDGE, viewH - tipH - TOOLTIP_EDGE,
+    ];
+    for (const o of obstacles) {
+      sideY.push(o.top - tipH - TOOLTIP_GAP, o.bottom + TOOLTIP_GAP);
+    }
+    for (const x of sideX) {
+      for (const y of sideY) {
+        const p = clampPos(x, y);
+        clamped.push({ x: p.x, y: p.y, placement: x < cx ? 'left' : 'right' });
+      }
+    }
+    // 在所有无遮挡候选中挑最靠近锚点的一处（尽量贴近锚点但绝不遮挡面板）
+    let best: { x: number; y: number; placement: TooltipPlacement } | null = null;
+    let bestArea = Number.POSITIVE_INFINITY;
+    let bestDist = Number.POSITIVE_INFINITY;
+    let bestOrder = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < clamped.length; i++) {
+      const c = clamped[i];
+      const area = overlapArea(c.x, c.y);
+      const dist = Math.abs(c.x - (cx - tipW / 2)) + Math.abs(c.y - (cy - tipH / 2));
+      if (area < bestArea || (area === bestArea && (dist < bestDist || (dist === bestDist && i < bestOrder)))) {
+        best = c; bestArea = area; bestDist = dist; bestOrder = i;
+      }
+    }
+    if (best) return best;
   }
 
   // 无障碍或所有候选被占：按优先级选第一个完整落在视口内的位置
   for (let i = 0; i < candidates.length; i++) {
     const tx = candidates[i].x;
     const ty = candidates[i].y;
-    if (tx < TOOLTIP_EDGE || ty < TOOLTIP_EDGE ||
-        tx + tipW > viewW - TOOLTIP_EDGE || ty + tipH > viewH - TOOLTIP_EDGE) continue;
-    return { x: tx, y: ty, placement: candidates[i].placement };
+    if (inView(tx, ty)) return { x: tx, y: ty, placement: candidates[i].placement };
   }
 
   // 回退：原钳制逻辑（下方优先，不足则上方）
@@ -155,6 +202,7 @@ const TitleTooltipHost: React.FC = () => {
   const [pos, setPos] = useState<{ x: number; y: number; placement: TooltipPlacement } | null>(null);
   const ui = useRetract(tip ? true : null);
   const timerRef = useRef<number | null>(null);
+  const dwellTimerRef = useRef<number | null>(null);
   const activeRef = useRef<HTMLElement | null>(null);
   const tipElRef = useRef<HTMLDivElement>(null);
 
@@ -162,6 +210,10 @@ const TitleTooltipHost: React.FC = () => {
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
+    }
+    if (dwellTimerRef.current !== null) {
+      window.clearTimeout(dwellTimerRef.current);
+      dwellTimerRef.current = null;
     }
   };
   const hide = () => {
@@ -205,6 +257,25 @@ const TitleTooltipHost: React.FC = () => {
     );
     setPos({ x: result.x, y: result.y, placement: result.placement });
   }, [tip, ui.shown]);
+
+  // v3.0.60：弹出气泡按字数定时缩回（≤10 字 3s / 11-30 字 7s / >30 字 10s），
+  // 缩回走 useRetract 的 popupLinearOut linear 动画，受三档总控 + ctxmenu 分组门控。
+  useEffect(() => {
+    if (!tip) return;
+    if (dwellTimerRef.current !== null) window.clearTimeout(dwellTimerRef.current);
+    dwellTimerRef.current = window.setTimeout(() => {
+      dwellTimerRef.current = null;
+      hide();
+    }, tooltipDurationMs(tip.text));
+    return () => {
+      if (dwellTimerRef.current !== null) {
+        window.clearTimeout(dwellTimerRef.current);
+        dwellTimerRef.current = null;
+      }
+    };
+    // hide 只依赖稳定 ref/setter，tip 变化即重启停留计时
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tip]);
 
   useEffect(() => {
     // 把任何动态插入的 title 属性就地迁移，杜绝原生 tooltip

@@ -207,7 +207,7 @@ export const ModelCompare: React.FC = () => {
         <button className="btn-primary" disabled={running} onClick={run}>
           {running ? t('compare.running') : t('compare.start')}
         </button>
-        <button className="btn-ghost" onClick={exportJson} data-custom-title={t('compare.exportJson')}>
+        <button className="btn-ghost" onClick={exportJson}>
           {t('compare.exportJson')}
         </button>
       </div>

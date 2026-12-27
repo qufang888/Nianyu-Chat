@@ -11,6 +11,11 @@
 //
 // Search reuses the global fuzzySearch source of truth (rankCandidates +
 // highlightParts) and runs against the CURRENT language's sections.
+//
+// v3.0.60 修复同步：软件内手册（guideContent.zh.ts / guideContent.en.ts 的「桌面悬浮球」
+// 与「v3.0.29 fixes & polish」章节）已同步说明气泡独立窗、3s/7s/10s 线性定时缩回、
+// mouseleave 线性缩回、通知卡片独立气泡、主题首帧同步；对应软件外 使用说明.md /
+// 版本更新记录.md / 硬编码清单.md 均已按实际改动同步。
 import React, { useEffect, useMemo, useState } from 'react';
 import ErrorDiagnosisGuide from './ErrorDiagnosisGuide';
 import { flashElement } from '../utils/flash';

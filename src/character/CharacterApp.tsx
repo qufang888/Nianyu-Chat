@@ -1085,7 +1085,7 @@ export const CharacterApp: React.FC = () => {
           </div>
         )}
         {scriptError === 'script-too-large' && (
-          <div className="dc-err" data-custom-title={t('characters.scriptTooLarge')}>{t('characters.scriptTooLarge')}</div>
+          <div className="dc-err">{t('characters.scriptTooLarge')}</div>
         )}
       </div>
 

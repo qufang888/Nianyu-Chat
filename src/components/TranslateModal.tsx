@@ -258,7 +258,6 @@ export const TranslateModal: React.FC<Props> = ({ source, roleId, onClose }) => 
               disabled={busy || !sourceText.trim()}
               aria-pressed={speaking === 'source'}
               aria-label={t('msg.trSpeakSource')}
-              data-custom-title={t('msg.trSpeakSource')}
             >
               <span aria-hidden="true">▶</span>
               <span className="tr-btn-text">{t('msg.trSpeakSource')}</span>

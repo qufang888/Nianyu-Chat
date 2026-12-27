@@ -344,6 +344,7 @@ export default function QueueDock() {
         className={`queue-dock-handle${dragging ? ' dragging' : ''}`}
         style={{ top: clampY(dockY) }}
         data-custom-title={t('queue.dockTip')}
+        data-zone="RIGHT_PANEL"
         aria-label={t('queue.title')}
         aria-expanded={expanded}
         aria-haspopup="dialog"

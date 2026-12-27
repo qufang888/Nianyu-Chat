@@ -1,38 +1,77 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useRetract } from '../hooks/useRetract';
+import { computeTooltipPosition, type ObstacleRect } from './ThemeTooltip';
+import { tooltipDurationMs } from '../utils/tooltipTiming';
 
 // 设置项说明提示（v2.3.34 / v3.0.59 统一视觉规范）
 // 设计目标：设置界面不再大面积铺灰色小字说明，改为在「要说明的内容」旁边放一个「！」图标，
 // 只有鼠标悬停（或键盘聚焦）在该图标上时才弹出说明。浮层用 Portal 挂到 body + fixed 定位，
 // 避免被设置面板的滚动容器裁剪。
 //
-// v3.0.59 统一视觉规范：
-// - 圆角 var(--radius-sm)（6px）
-// - 背景 var(--color-panel)
-// - 文字 var(--color-text)，12px / 行高 1.4
-// - 边框 1px var(--color-border)
-// - 内边距 8px / 5px
-// - 最大宽度 240px
+// v3.0.60：
+// - 停留时长按字数 3s / 7s / 10s 后 linear 缩回（useRetract + ctxmenu 分组总控）；
+// - 定位复用 computeTooltipPosition 的真实尺寸 + 障碍避让，不遮挡面板交互内容。
 export const Hint: React.FC<{ text?: React.ReactNode; label?: string }> = ({ text, label }) => {
   const iconRef = useRef<HTMLSpanElement>(null);
-  const [anchor, setAnchor] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
+  const tipRef = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const ui = useRetract(open ? true : null);
+  const dwellRef = useRef<number | null>(null);
+  const textStr = typeof text === 'string' ? text : String(text ?? '');
 
-  if (text === undefined || text === null || text === '') return null;
-
-  const show = () => {
-    const el = iconRef.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    // 水平居中于图标，并夹在视口内，避免贴边溢出
-    const left = Math.min(Math.max(r.left + r.width / 2, 150), Math.max(150, window.innerWidth - 150));
-    // 图标位于屏幕下半部分时向上弹出，否则向下弹出
-    if (r.top > window.innerHeight * 0.55) {
-      setAnchor({ left, bottom: window.innerHeight - r.top + 8 });
-    } else {
-      setAnchor({ left, top: r.bottom + 8 });
+  const clearDwell = () => {
+    if (dwellRef.current !== null) {
+      window.clearTimeout(dwellRef.current);
+      dwellRef.current = null;
     }
   };
-  const hide = () => setAnchor(null);
+  const hide = () => {
+    clearDwell();
+    setOpen(false);
+    setPos(null);
+  };
+  const show = () => {
+    clearDwell();
+    setOpen(true);
+    setPos(null);
+    dwellRef.current = window.setTimeout(() => {
+      dwellRef.current = null;
+      hide();
+    }, tooltipDurationMs(textStr));
+  };
+  useEffect(() => () => clearDwell(), []);
+
+  // 真实渲染尺寸 + 障碍避让，首帧不闪跳
+  useLayoutEffect(() => {
+    if (!ui.shown || !tipRef.current || !iconRef.current) return;
+    const r = iconRef.current.getBoundingClientRect();
+    const el = tipRef.current;
+    const nodes = document.querySelectorAll<HTMLElement>(
+      'button, a, input, textarea, select, [role="button"], [role="option"], [data-custom-title], [data-zone]'
+    );
+    const obstacles: ObstacleRect[] = [];
+    nodes.forEach((n) => {
+      if (iconRef.current && (iconRef.current.contains(n) || n.contains(iconRef.current))) return;
+      const o = n.getBoundingClientRect();
+      if (o.width > 0 && o.height > 0) {
+        obstacles.push({ left: o.left, top: o.top, right: o.right, bottom: o.bottom });
+      }
+    });
+    const result = computeTooltipPosition(
+      { left: r.left, top: r.top, bottom: r.bottom, width: r.width, height: r.height },
+      el.offsetWidth,
+      el.offsetHeight,
+      window.innerWidth,
+      window.innerHeight,
+      obstacles,
+      'DEFAULT'
+    );
+    setPos({ x: result.x, y: result.y });
+  }, [ui.shown, textStr]);
+
+  if (text === undefined || text === null || text === '') return null;
 
   return (
     <>
@@ -53,12 +92,17 @@ export const Hint: React.FC<{ text?: React.ReactNode; label?: string }> = ({ tex
       >
         !
       </span>
-      {anchor &&
+      {ui.shown &&
         createPortal(
           <span
-            className="hint-tip"
+            ref={tipRef}
+            className={`hint-tip${ui.leaving ? ' leaving' : ''}`}
             role="tooltip"
-            style={{ left: anchor.left, top: anchor.top, bottom: anchor.bottom }}
+            style={{
+              left: pos ? pos.x + (tipRef.current?.offsetWidth || 0) / 2 : 0,
+              top: pos ? pos.y : 0,
+              visibility: pos ? 'visible' : 'hidden',
+            }}
           >
             {text}
           </span>,

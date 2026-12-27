@@ -253,8 +253,9 @@ function AdvancedSection({
   /** 内容为空时（如某分组被关闭后高级项全无），不渲染外壳，不占位置，避免「点了没反应」 */
   hasContent?: boolean;
 }) {
-  if (!hasContent) return null;
+  // v3.0.60：Hook 必须置于条件式早返回之前
   const { t } = useI18n();
+  if (!hasContent) return null;
   return (
     <div className="advanced-section" data-open={open ? 'true' : 'false'} data-section-id={sectionId}>
       <button
@@ -1390,6 +1391,18 @@ export const Settings: React.FC<{
   const [ttsModelList, setTtsModelList] = useState<string[]>([]);
   const [imgModelList, setImgModelList] = useState<string[]>([]);
   const [modelLoading, setModelLoading] = useState<{ asr?: boolean; tts?: boolean; img?: boolean }>({});
+  // v3.0.60：以下 6 个 Hook 必须置于 `if (!draft)` 早返回之前，
+  // 否则设置重载 draft 由有值变 null 时跳过 Hook，触发 React #321/#301 崩溃。
+  const [summarizePromptLocal, setSummarizePromptLocal] = useState('');
+  const [injectPromptLocal, setInjectPromptLocal] = useState('');
+  useEffect(() => {
+    setSummarizePromptLocal(draft?.memorySummarizePrompt ?? '');
+  }, [draft?.memorySummarizePrompt]);
+  useEffect(() => {
+    setInjectPromptLocal(draft?.memoryInjectPrompt ?? '');
+  }, [draft?.memoryInjectPrompt]);
+  const [renameThemeId, setRenameThemeId] = useState<CustomSoundId | null>(null);
+  const [renameText, setRenameText] = useState('');
 
   if (!draft) return <div className="panel">{t('common.loading')}</div>;
 
@@ -1576,14 +1589,6 @@ export const Settings: React.FC<{
   // ===== 记忆提示词（v2.3.36）：本地草稿 + 失焦落盘 =====
   // textarea 不逐字符即时保存（避免长文本输入时频繁写盘/重载导致卡顿与光标跳动），失焦时一次性 patch。
   // 清空保护：失焦时若为纯空白，自动填回出厂默认并提示，保证运行时两提示词恒非空。
-  const [summarizePromptLocal, setSummarizePromptLocal] = useState('');
-  const [injectPromptLocal, setInjectPromptLocal] = useState('');
-  useEffect(() => {
-    setSummarizePromptLocal(draft?.memorySummarizePrompt ?? '');
-  }, [draft?.memorySummarizePrompt]);
-  useEffect(() => {
-    setInjectPromptLocal(draft?.memoryInjectPrompt ?? '');
-  }, [draft?.memoryInjectPrompt]);
   const saveMemoryPrompt = (key: 'memorySummarizePrompt' | 'memoryInjectPrompt', value: string) => {
     const empty = !value.trim();
     const filled = empty
@@ -1735,8 +1740,6 @@ export const Settings: React.FC<{
   // ===== v3.0.44：音效主题管理（轻吟 + 自定义主题）=====
   const soundTheme: SoundThemeId = sound.theme || 'user';
   const soundThemes: SoundThemeConfig[] = sound.themes || [];
-  const [renameThemeId, setRenameThemeId] = useState<CustomSoundId | null>(null);
-  const [renameText, setRenameText] = useState('');
 
   const newThemeId = (): CustomSoundId =>
     `ct-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}` as CustomSoundId;

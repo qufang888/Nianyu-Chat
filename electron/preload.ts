@@ -1,4 +1,21 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
+
+// v3.0.60：preload 在 document_start 同步写入 documentElement[data-theme]，
+// 保证主窗 / 小窗 / 悬浮球三窗 / 通知窗 / 角色窗在首帧绘制前就是当前主题，
+// 杜绝「弹出后才从旧主题渐变到新主题」的闪变。
+function applyInitialThemeSync(): void {
+  try {
+    const theme = ipcRenderer.sendSync('theme:get-sync') as string | undefined;
+    if (!theme) return;
+    // tsconfig.node.json 不含 DOM lib：preload 运行在浏览器上下文，用 globalThis 取 document
+    const doc = (globalThis as any).document as any;
+    if (!doc) return;
+    const set = () => doc.documentElement.setAttribute('data-theme', theme);
+    if (doc.documentElement) set();
+    else doc.addEventListener('readystatechange', set, { once: true });
+  } catch { /* 开发环境 / 无主进程监听时静默回退到 CSS 默认主题 */ }
+}
+applyInitialThemeSync();
 import type {
   UpdateStatus,
   Role,
@@ -207,6 +224,8 @@ export interface NianyuAPI {
   onNeedSpeaker: (cb: (data: { chatId: string; members: { id: string; name: string; avatar?: string }[] }) => void) => () => void;
 
   onSettingsChanged: (cb: (e: any, data: any) => void) => () => void;
+  /** v3.0.60：主进程主题首帧同步（同步设置 data-theme，immediate=隐藏窗口瞬时收敛） */
+  onThemeApply: (cb: (data: { theme: string; immediate?: boolean }) => void) => () => void;
   offSettingsChanged: (cb: (e: any, data: any) => void) => void;
 
   onSearchStatus: (cb: (e: any, data: any) => void) => () => void;
@@ -515,6 +534,11 @@ export interface NianyuAPI {
   panelIgnore: (ignore: boolean) => void;
   // hover 上报：球体 mouseenter/leave（主进程状态机据此展开/防抖收起面板）
   ballHoverBall: (v: boolean) => void;
+  // v3.0.60：球旁气泡窗（固定尺寸，独立于右键菜单状态）
+  ballTipText: (text: string) => void;
+  tipHideDone: () => void;
+  onTipShow: (cb: (data: { text: string }) => void) => () => void;
+  onTipHide: (cb: () => void) => () => void;
   // hover 上报：面板 mouseenter/leave/mousemove（只参与收起判定，永不触发展开）
   panelHoverPanel: (v: boolean) => void;
   // 球右键：主进程计算异侧位置并弹出独立菜单窗（menuWindow）
@@ -907,6 +931,12 @@ const api: NianyuAPI = {
     return () => ipcRenderer.removeListener('settings:changed', listener);
   },
   offSettingsChanged: () => {},
+  // v3.0.60：主题首帧同步推送（同步写 data-theme，不等 getSettings 异步回包）
+  onThemeApply: (cb) => {
+    const listener = (_e: any, data: { theme: string; immediate?: boolean }) => cb(data);
+    ipcRenderer.on('theme:apply', listener);
+    return () => ipcRenderer.removeListener('theme:apply', listener);
+  },
 
   // 联网搜索状态广播（searching / done / failed），供聊天界面提示
   onSearchStatus: (cb) => {
@@ -1250,6 +1280,18 @@ const api: NianyuAPI = {
   ballSetIgnore: (ignore) => ipcRenderer.send('ball:ignore', ignore),
   panelIgnore: (ignore) => ipcRenderer.send('panel:ignore', ignore),
   ballHoverBall: (v) => ipcRenderer.send('ball:hover-ball', v),
+  ballTipText: (text) => ipcRenderer.send('ball:tip-text', text),
+  tipHideDone: () => ipcRenderer.send('tip:hide-done'),
+  onTipShow: (cb) => {
+    const listener = (_e: any, data: { text: string }) => cb(data);
+    ipcRenderer.on('tip:show', listener);
+    return () => ipcRenderer.removeListener('tip:show', listener);
+  },
+  onTipHide: (cb) => {
+    const listener = () => cb();
+    ipcRenderer.on('tip:hide', listener);
+    return () => ipcRenderer.removeListener('tip:hide', listener);
+  },
   panelHoverPanel: (v) => ipcRenderer.send('panel:hover-panel', v),
   ballCtxMenu: () => ipcRenderer.send('ball:ctx-menu'),
   menuIgnore: (ignore) => ipcRenderer.send('menu:ignore', ignore),

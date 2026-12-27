@@ -145,7 +145,8 @@ export const ANIM_GROUPS: AnimGroupDef[] = [
     labelKey: 'animCtl.groupToast',
     selectors: ['.mini-toast', '.update-banner'],
     // 通知窗是独立文档，卡片类名是 .ny-card，关闭按钮是 .ny-close（notify.ts:43/75 有 transition）
-    docSelectors: { notify: ['.ny-card', '.ny-close'] },
+    // v3.0.60：新增 .ny-tip（关闭按钮气泡，字数定时 linear 缩回）
+    docSelectors: { notify: ['.ny-card', '.ny-close', '.ny-tip'] },
   },
   {
     id: 'bubble',
@@ -212,6 +213,8 @@ export const ANIM_GROUPS: AnimGroupDef[] = [
         // v2.3.92 补齐：球体拖拽缩放过渡 / 生视频环形进度过渡 / 右键菜单项
         '.fb-ball',
         '.fb-prog .fg',
+        // v3.0.60：球旁独立气泡窗（linear 弹出/缩入 + 字数定时停留）
+        '.fb-tip',
       ],
     },
   },

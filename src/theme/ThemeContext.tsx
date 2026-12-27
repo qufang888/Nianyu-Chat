@@ -29,11 +29,28 @@ export const useTheme = () => useContext(Ctx);
  *   互相覆盖（缓存按 document 单例），导致 character 分组对菜单/气泡的门控静默失效。
  *   传 'character' 后本组件不再重复注入，统一交给 CharacterApp 处理。
  */
+/** v3.0.60：同步写入 data-theme；immediate=true 时挂一帧 .theme-snap 抑制过渡，
+ *  使隐藏窗口在弹出前已完成变色（弹出即为目标主题 B，无首帧旧主题闪变）。 */
+export function applyThemeSync(theme: string, immediate: boolean = false): void {
+  const root = document.documentElement;
+  if (immediate) {
+    root.classList.add('theme-snap');
+    root.setAttribute('data-theme', theme);
+    void root.offsetHeight; // 强制样式刷新：在当前帧内完成收敛
+    requestAnimationFrame(() => root.classList.remove('theme-snap'));
+  } else {
+    root.setAttribute('data-theme', theme);
+  }
+}
+const initialTheme = (): ThemeName =>
+  (document.documentElement.getAttribute('data-theme') as ThemeName) || 'galaxy';
+
 export const ThemeProvider: React.FC<{
   children: React.ReactNode;
   animDocKind?: 'main' | 'character';
 }> = ({ children, animDocKind = 'main' }) => {
-  const [theme, setThemeState] = useState<ThemeName>('galaxy');
+  // v3.0.60：初值取 preload 在 document_start 同步写入的 data-theme，首帧即与配置一致
+  const [theme, setThemeState] = useState<ThemeName>(initialTheme);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   // v3.0.31：已导入字体（机器本地资产），字体切换通过 settings:changed 广播即时生效。
   const [fontAssets, setFontAssets] = useState<FontAsset[]>([]);
@@ -65,6 +82,15 @@ export const ThemeProvider: React.FC<{
       });
     });
     return off;
+  }, []);
+
+  // v3.0.60：主进程 theme:apply 同步落地（不等待 getSettings 异步回包）
+  useEffect(() => {
+    if (!api?.onThemeApply) return;
+    return api.onThemeApply(({ theme: next, immediate }) => {
+      applyThemeSync(next, !!immediate);
+      setThemeState(next as ThemeName);
+    });
   }, []);
 
   useEffect(() => {

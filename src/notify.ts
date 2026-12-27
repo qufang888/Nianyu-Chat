@@ -3,6 +3,8 @@
 // 卡片按当前主题调色板适配（v3.0.29 起 15 套：14 套任务主题 + dark 真实主题），色调与主界面一致。
 import { playSoundSync, invalidateSoundCache } from './utils/sound';
 import { applyAnimControl } from './utils/animControl';
+import { isRetractSuppressed, scaledRetractMs } from './hooks/useRetract';
+import { tooltipDurationMs } from './utils/tooltipTiming';
 import { translate, type Lang } from './i18n/translations';
 // v3.0.31：通知卡片窗字体随设置切换同步
 import { ensureFontFaces, resolveFontStack } from './utils/fontRegistry';
@@ -148,14 +150,19 @@ function mount(): void {
   /** 根据当前主题刷新卡片样式 */
   function applyTheme(theme?: string): void {
     currentTheme = theme;
+    const p = notifyPalette(theme); // .ny-tip 与卡片同主题配色
     styleEl.textContent = `
       html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overflow:hidden;
         font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;}
       #root{width:100%;height:100%;}
-      [data-custom-title]:hover::after{content:attr(data-custom-title);position:fixed;z-index:2147483647;
-        max-width:240px;padding:5px 8px;font-size:12px;line-height:1.4;
-        color:var(--color-text);background:var(--color-panel);border:1px solid var(--color-border);
-        border-radius:var(--radius-sm);pointer-events:none;}
+      /* v3.0.60 BUG-4：删除伪元素气泡，改 JS 驱动 .ny-tip（固定 260x64 位于卡片上方透明区右对齐，
+         不遮挡卡片内容；字数定时 3s/7s/10s 后 linear 缩回，受 toast 分组与 .anim-off 总控） */
+      .ny-tip{position:absolute;right:0;top:0;width:260px;height:64px;box-sizing:border-box;
+        display:flex;align-items:center;padding:8px 10px;font-size:12px;line-height:1.4;
+        color:${p.fg};background:${p.bg};border:1px solid ${p.border};border-radius:8px;
+        pointer-events:none;opacity:0;transform:translateY(-6px);
+        transition:opacity calc(.12s * var(--anim-speed, 1)) linear, transform calc(.12s * var(--anim-speed, 1)) linear;}
+      .ny-tip.show{opacity:1;transform:translateY(0);}
       /* 动效开关（animMode='all-off' 时根元素挂 .anim-off）：禁用卡片滑入/滑出等全部 CSS 动画/过渡 */
       .anim-off, .anim-off *, .anim-off *::before, .anim-off *::after {
         animation: none !important; transition: none !important;
@@ -169,6 +176,39 @@ function mount(): void {
   const root = document.getElementById('root') as HTMLElement;
   const card = buildCard();
   root.appendChild(card);
+
+  // v3.0.60 BUG-4：JS 驱动的 .ny-tip（关闭按钮气泡），固定位于卡片上方透明区右对齐
+  const tipEl = document.createElement('div');
+  tipEl.className = 'ny-tip';
+  tipEl.setAttribute('role', 'tooltip');
+  root.appendChild(tipEl);
+  let dwellTimer: number | null = null;
+  let retractTimer: number | null = null;
+  const clearTipTimers = (): void => {
+    if (dwellTimer !== null) { window.clearTimeout(dwellTimer); dwellTimer = null; }
+    if (retractTimer !== null) { window.clearTimeout(retractTimer); retractTimer = null; }
+  };
+  const hideTipNow = (): void => {
+    clearTipTimers();
+    if (!tipEl.classList.contains('show')) return;
+    tipEl.classList.remove('show');
+    if (isRetractSuppressed('toast')) return; // 总控关闭 → 无动画、瞬时隐藏，无残留
+    // 等 linear 缩回播完（120ms × --anim-speed）再结束本轮状态
+    retractTimer = window.setTimeout(() => { retractTimer = null; }, scaledRetractMs(120));
+  };
+  const showTip = (text: string): void => {
+    clearTipTimers();
+    tipEl.textContent = text;
+    tipEl.classList.add('show');
+    dwellTimer = window.setTimeout(() => {
+      dwellTimer = null;
+      hideTipNow();
+    }, tooltipDurationMs(text));
+  };
+  const closeEl = card.querySelector('.ny-close') as HTMLElement | null;
+  closeEl?.addEventListener('mouseenter', () =>
+    showTip(closeEl.getAttribute('data-custom-title') || tr('notify.close')));
+  closeEl?.addEventListener('mouseleave', () => hideTipNow());
 
   const avatarEl = card.querySelector('#ny-avatar') as HTMLElement;
   const labelEl = card.querySelector('#ny-label') as HTMLElement;
@@ -223,6 +263,7 @@ function mount(): void {
     card.classList.add('show');
   }
   function hide(): void {
+    hideTipNow();
     card.classList.remove('show');
     card.classList.add('hide');
   }
@@ -235,6 +276,11 @@ function mount(): void {
       // notification 提示音只在 action:'show' → show() 中播放，即主窗与小窗均隐藏时。
       else hide();
     });
+  }
+
+  // v3.0.60：通知窗弹出前同步主题（preload 已写首帧 data-theme，此处覆盖运行时切换）
+  if (api && api.onThemeApply) {
+    api.onThemeApply(({ theme: next }: { theme: string; immediate?: boolean }) => applyTheme(next));
   }
 
   // 静默模式切换后，立即刷新音效缓存，使「关闭通知提示音」即时生效

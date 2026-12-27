@@ -933,6 +933,24 @@ function miniWindowBgFromTheme(theme?: string): string {
   return MINI_WINDOW_BG_BY_THEME[theme || ''] || '#f5f5f5';
 }
 
+// v3.0.60：主题首帧同步唯一真源。preload 在 document_start 用 sendSync 取一次，
+// 在任何 CSS/JS 绘制前同步写 documentElement[data-theme]；主题切换时主进程立刻
+// 向全部窗口推送 theme:apply（隐藏窗口 immediate=true → 单帧瞬时收敛，弹出前已是目标主题 B）。
+ipcMain.on('theme:get-sync', (e) => {
+  e.returnValue = dm.getSettings().theme || 'galaxy';
+});
+function syncThemeToRenderer(w: BrowserWindow | null | undefined, immediate: boolean): void {
+  if (!w || w.isDestroyed()) return;
+  try {
+    w.webContents.send('theme:apply', { theme: dm.getSettings().theme || 'galaxy', immediate });
+  } catch { /* 忽略窗口销毁竞态 */ }
+}
+function syncThemeToAllRenderers(): void {
+  for (const w of BrowserWindow.getAllWindows()) {
+    syncThemeToRenderer(w, !w.isVisible());
+  }
+}
+
 function createMiniWindow(): void {
   const s = dm.getSettings();
   miniWindow = new BrowserWindow({
@@ -1054,6 +1072,8 @@ function showMiniWindow(): void {
     safeSetPosition(miniWindow, wa.x + wa.width - b.width - 16, wa.y + wa.height - b.height - 16);
   }
   safeSend(miniWindow, 'mini:switch', null);
+  // v3.0.60：弹出前同步确认独立文档 data-theme 已是当前主题（无首帧旧主题渐变）
+  syncThemeToRenderer(miniWindow, true);
   miniWindow.setOpacity(1);
   miniWindow.show();
   miniWindow.focus();
@@ -1083,8 +1103,9 @@ function showMainWindow(): void {
 function ensureNotifyWindow(): void {
   if (notifyWindow && !notifyWindow.isDestroyed()) return;
   notifyWindow = new BrowserWindow({
-    width: 360,
-    height: 120,
+    // v3.0.60：460x160 = 卡片 340x96（right:0 bottom:0）+ 顶部 64px 透明区承载 260x64 气泡窗
+    width: 460,
+    height: 160,
     frame: false,
     transparent: true,
     backgroundColor: '#00000000',
@@ -1120,9 +1141,11 @@ function ensureNotifyWindow(): void {
 }
 
 function positionNotifyWindow(): void {
-  if (!notifyWindow) return;
+  if (!notifyWindow || notifyWindow.isDestroyed()) return;
   const wa = screen.getPrimaryDisplay().workArea;
-  safeSetPosition(notifyWindow, wa.x + wa.width - 360 - 16, wa.y + wa.height - 120 - 16);
+  // v3.0.60：按窗口真实尺寸贴右下角（460x160），避免旧 360/120 硬编码导致卡片上移 40px
+  const b = notifyWindow.getBounds();
+  safeSetPosition(notifyWindow, wa.x + wa.width - b.width - 16, wa.y + wa.height - b.height - 16);
 }
 
 // 收到一条 AI 消息 / 朋友圈或评论通知：仅「主界面与小窗均隐藏或最小化（软件在后台运行）」
@@ -7357,6 +7380,9 @@ function registerIPC(): void {
     if (patch && patch.theme !== undefined && miniWindow && !miniWindow.isDestroyed()) {
       try { miniWindow.setBackgroundColor(miniWindowBgFromTheme(next.theme)); } catch { /* 忽略窗口销毁竞态 */ }
     }
+    // v3.0.60：OS 级 backgroundColor 与独立文档 data-theme 在同一 IPC 内同步完成，
+    // 隐藏窗口（小窗/悬浮球面板/右键菜单）瞬时收敛，光标移上去弹出时已是目标主题。
+    if (patch && patch.theme !== undefined) syncThemeToAllRenderers();
     // v3.0.22 触发②：身份列表/当前身份变更后，旧归属日记自动归入新当前身份。
     // 迁移失败不得吞掉已成功的设置保存结果，记日志后继续广播。
     if (patch && (patch.selfRoles !== undefined || patch.currentSelfRoleId !== undefined)) {
@@ -8534,6 +8560,7 @@ function registerIPC(): void {
       const initial = p?.initialChat || null;
       if (miniWindow && !miniWindow.isDestroyed()) {
         miniWindow.webContents.send('mini:switch', initial);
+        syncThemeToRenderer(miniWindow, true);
         miniWindow.setOpacity(1);
         miniWindow.show();
         miniWindow.focus();
@@ -8555,6 +8582,7 @@ function registerIPC(): void {
     clearUnreadForChat(chat.chatType, chat.chatId);
     if (miniWindow && !miniWindow.isDestroyed()) {
       miniWindow.webContents.send('mini:switch', { chatType: chat.chatType, chatId: chat.chatId });
+      syncThemeToRenderer(miniWindow, true);
       miniWindow.setOpacity(1);
       miniWindow.show();
       miniWindow.focus();

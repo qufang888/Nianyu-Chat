@@ -22,6 +22,8 @@ import {
   clearAllNativeSuppression,
 } from './cursor/nativeCursorGuard';
 import { applyAnimControl, animMs, readAnimSpeed } from './utils/animControl';
+import { isRetractSuppressed, scaledRetractMs } from './hooks/useRetract';
+import { tooltipDurationMs } from './utils/tooltipTiming';
 import { translate, type Lang } from './i18n/translations';
 import { installGlobalSoundListeners } from './utils/sound';
 // v3.0.31：字体切换在悬浮球三窗同步（ThemeProvider 只包了 DynamicCursor，需显式应用）
@@ -127,11 +129,17 @@ function baseCSS(): string {
   body.cursor-hidden, body.cursor-hidden *{cursor:none !important;}
   /* v3.0.21：独立压制层——不随 DynamicCursor 引擎的合成 mouseout / 空闲隐藏而解除 */
   body.cursor-native-hidden, body.cursor-native-hidden *{cursor:none !important;}
-  /* v3.0.56：独立文档内的自绘 tooltip（替代原生 title） */
-  [data-custom-title]:hover::after{content:attr(data-custom-title);position:fixed;z-index:2147483647;
-    max-width:240px;padding:5px 8px;font-size:12px;line-height:1.4;white-space:normal;
+  /* v3.0.60：独立气泡窗样式（260x64 固定尺寸，与主进程 TIP_W/TIP_H 同源）。
+     不再用球窗 68x68 内的 ::after 伪元素（会被窗口裁切且换行/尺寸随右键菜单变化）；
+     气泡在球旁独立窗口展开，形状/尺寸/位置/圆角与右键菜单开闭完全无关。
+     弹出与缩回均为 linear，受 .anim-off 与 floatball 分组开关双重门控。 */
+  .fb-tip{width:100%;height:100%;box-sizing:border-box;display:flex;align-items:center;
+    padding:8px 10px;font-size:12px;line-height:1.4;white-space:normal;overflow:hidden;
     color:var(--color-text);background:var(--color-panel);border:1px solid var(--color-border);
-    border-radius:var(--radius-sm);pointer-events:none;}
+    border-radius:var(--radius-sm);pointer-events:none;
+    opacity:0;transform:translateY(-6px);
+    transition:opacity calc(.12s * var(--anim-speed, 1)) linear, transform calc(.12s * var(--anim-speed, 1)) linear;}
+  .fb-tip.show{opacity:1;transform:translateY(0);}
   #root{width:100%;height:100%;position:relative;}
 
   .fb-ball{position:absolute;left:${BALL_L}px;top:${BALL_T}px;width:${BALL}px;height:${BALL}px;
@@ -237,6 +245,10 @@ function baseCSS(): string {
   .anim-off, .anim-off *, .anim-off *::before, .anim-off *::after {
     animation: none !important; transition: none !important;
   }
+  /* v3.0.60：隐藏窗口主题瞬时收敛（主进程 theme:apply immediate=true 时挂一帧） */
+  html.theme-snap, html.theme-snap *, html.theme-snap *::before, html.theme-snap *::after {
+    animation: none !important; transition: none !important;
+  }
   `;
 }
 
@@ -328,6 +340,20 @@ function setupTheme(onChanged?: () => void): void {
     }
   }
   refreshTheme();
+  // v3.0.60：同步主题推送，先于 getSettings 异步回包落地；隐藏的面板/菜单窗瞬时收敛
+  if (api && api.onThemeApply) {
+    api.onThemeApply(({ theme: next, immediate }: { theme: string; immediate?: boolean }) => {
+      const root = document.documentElement;
+      if (immediate) {
+        root.classList.add('theme-snap');
+        applyTheme(next);
+        void root.offsetHeight;
+        requestAnimationFrame(() => root.classList.remove('theme-snap'));
+      } else {
+        applyTheme(next);
+      }
+    });
+  }
   if (api && api.onSettingsChanged) {
     api.onSettingsChanged(() => {
       refreshTheme(); // 内部已同步刷新 anim 状态（同一次 getSettings 取回主题 + 动效开关）
@@ -350,6 +376,8 @@ function mountBall(): void {
   const ball = document.createElement('div');
   ball.className = 'fb-ball';
   ball.setAttribute('data-custom-title', tr('ball.tooltip'));
+  // v3.0.60：气泡文案真源经 IPC 同步到独立气泡窗（与 data-custom-title 同源）
+  api?.ballTipText?.(tr('ball.tooltip'));
   ball.innerHTML = ballSVG();
   const badge = document.createElement('div');
   badge.className = 'fb-badge';
@@ -376,6 +404,7 @@ function mountBall(): void {
       progTxt.classList.remove('show');
       ball.classList.remove('gen');
       ball.setAttribute('data-custom-title', tr('ball.tooltip'));
+      api?.ballTipText?.(tr('ball.tooltip'));
       return;
     }
     const p = Math.max(0, Math.min(100, Math.round(percent)));
@@ -385,7 +414,9 @@ function mountBall(): void {
     progTxt.textContent = `${p}%`;
     const fg = prog.querySelector('.fg') as SVGCircleElement | null;
     if (fg) fg.style.strokeDashoffset = String(PROG_C * (1 - p / 100));
-    ball.setAttribute('data-custom-title', statusText ? `生视频中 ${p}% · ${statusText}` : `生视频中 ${p}%`);
+    const tip = statusText ? `生视频中 ${p}% · ${statusText}` : `生视频中 ${p}%`;
+    ball.setAttribute('data-custom-title', tip);
+    api?.ballTipText?.(tip);
   }
   if (api && api.onBallVideoProgress) {
     api.onBallVideoProgress((data: any) => setVideoProgress(data?.percent ?? -1, data?.statusText));
@@ -421,6 +452,7 @@ function mountBall(): void {
   // ===== hover 上报（展开/收起决策在主进程状态机）=====
   ball.addEventListener('mouseenter', () => {
     setInteractive(true);
+    if (api?.ballTipText) api.ballTipText(ball.getAttribute('data-custom-title') || tr('ball.tooltip'));
     if (api?.ballHoverBall) api.ballHoverBall(true);
   });
   ball.addEventListener('mouseleave', () => {
@@ -997,10 +1029,71 @@ function mountMenu(): void {
   });
 }
 
+// ===== 球旁独立气泡窗（role=tip）=====
+// v3.0.60：固定 260x64 独立窗口，与右键菜单开闭无关；
+// 按文案字数停留 3s / 7s / 10s 后 linear 缩回，受三档总控 + floatball 分组开关控制。
+function mountTip(): void {
+  injectCSS();
+  setupTheme();
+  const el = document.createElement('div');
+  el.className = 'fb-tip';
+  el.setAttribute('role', 'tooltip');
+  document.getElementById('root')?.appendChild(el);
+
+  let dwellTimer: number | null = null;
+  let hideTimer: number | null = null;
+  let hiding = false; // 幂等守卫：缩回已在进行时不重复发 tipHideDone
+  const clearTimers = (): void => {
+    if (dwellTimer !== null) { window.clearTimeout(dwellTimer); dwellTimer = null; }
+    if (hideTimer !== null) { window.clearTimeout(hideTimer); hideTimer = null; }
+  };
+  const hideNow = (): void => {
+    // v3.0.60 BUG-5：重复 tip:hide 必须纯无操作，绝不能先 clearTimers() 取消进行中的 hideTimer
+    if (hiding) return;
+    clearTimers();
+    hiding = true;
+    el.classList.remove('show');
+    // v3.0.60 BUG-1：仅当缩回动画被总控禁用时才同帧回发；否则等 linear 缩回播完再回发
+    if (isRetractSuppressed('floatball')) {
+      api?.tipHideDone?.();
+      return;
+    }
+    hideTimer = window.setTimeout(() => {
+      hideTimer = null;
+      api?.tipHideDone?.();
+    }, scaledRetractMs(120));
+  };
+
+  if (api?.onTipShow) {
+    api.onTipShow(({ text }: { text: string }) => {
+      clearTimers();
+      hiding = false;
+      el.textContent = text || '';
+      el.classList.add('show');
+      // 文案 ≤10 字 3s / 11-30 字 7s / >30 字 10s（时长倍率随 --anim-speed 同步缩放）
+      const dwell = Math.round(tooltipDurationMs(text || '') * readAnimSpeed(document));
+      dwellTimer = window.setTimeout(() => {
+        dwellTimer = null;
+        el.classList.remove('show');
+        if (isRetractSuppressed('floatball')) {
+          api?.tipHideDone?.();
+          return;
+        }
+        hideTimer = window.setTimeout(() => {
+          hideTimer = null;
+          api?.tipHideDone?.();
+        }, scaledRetractMs(120));
+      }, dwell);
+    });
+  }
+  if (api?.onTipHide) api.onTipHide(() => hideNow());
+}
+
 // ===== 入口：按 query role 分支挂载 =====
 const role = new URLSearchParams(location.search).get('role') || 'ball';
 if (role === 'panel') mountPanel();
 else if (role === 'menu') mountMenu();
+else if (role === 'tip') mountTip();
 else mountBall();
 
 // ===== 动态光标（DynamicCursor，球窗/面板窗各自独立挂载/gate）=====

@@ -14,6 +14,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import ts from 'typescript';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const read = (p) => readFileSync(resolve(ROOT, p), 'utf8');
@@ -38,19 +39,12 @@ if (tpStart < 0 || tpEnd < 0) {
 }
 const consts = tooltipSrc.slice(tooltipSrc.indexOf('const SHOW_DELAY_MS'), tooltipSrc.indexOf('export interface AnchorRect'));
 const fnTs = tooltipSrc.slice(tpStart, tpEnd);
-// 剥离 TS 类型标注（仅本函数内）
-const fnJs = fnTs
-  .replace('export function computeTooltipPosition(', 'function computeTooltipPosition(')
-  .replace(/anchor: AnchorRect,/, 'anchor,')
-  .replace(/tipW: number,/, 'tipW,')
-  .replace(/tipH: number,/, 'tipH,')
-  .replace(/viewW: number,/, 'viewW,')
-  .replace(/viewH: number/, 'viewH')
-  .replace(/obstacles\?: readonly ObstacleRect\[\]/, 'obstacles')
-  .replace(/\): \{ x: number; y: number \} \{/, ') {');
-const computeTooltipPosition = new Function(
-  `${consts.replace(/const SHOW_DELAY_MS = \d+;/, '')}\n${fnJs}\nreturn computeTooltipPosition;`
-)();
+// 用 TypeScript 编译器剥离类型标注（支持 ZONE_PRIORITY 泛型及返回类型，避免脆弱正则）
+const snippet = `${consts.replace(/const SHOW_DELAY_MS = \d+;/, '')}\n${fnTs}\nreturn computeTooltipPosition;`;
+const fnJs = ts.transpileModule(snippet, {
+  compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.None },
+}).outputText;
+const computeTooltipPosition = new Function('exports', fnJs)({});
 
 // 主窗右上角「最小化」按钮：按钮中心 x=159，短气泡真实宽 50、高 28
 const anchorBtn = { left: 142, top: 2, bottom: 30, width: 34, height: 28 };
@@ -116,7 +110,7 @@ ok('ThemeTooltip 已清理 pointerRef/tipRef 死代码', !/pointerRef|tipRef/.te
 ok('ThemeTooltip 仍保留 SHOW_DELAY_MS / useRetract / portal / MutationObserver',
   /SHOW_DELAY_MS\s*=\s*320/.test(tooltipSrc) && /useRetract/.test(tooltipSrc) &&
   /createPortal/.test(tooltipSrc) && /MutationObserver/.test(tooltipSrc));
-ok('CSS .theme-tooltip 为内容宽度自适应（max-width: 260px）', /\.theme-tooltip\s*\{[^}]*max-width:\s*260px/s.test(cssSrc));
+ok('CSS .theme-tooltip 为内容宽度自适应（max-width: 240px）', /\.theme-tooltip\s*\{[^}]*max-width:\s*240px/s.test(cssSrc));
 
 // ─────────────────────────────────────────────────────────────────────────────
 console.log('\n=== B. 设置整块闪动（sec-uizoom 真实 DOM 行为级） ===');

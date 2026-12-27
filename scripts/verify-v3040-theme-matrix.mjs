@@ -584,9 +584,14 @@ try {
     ['--blur calc(0.4s * var(--anim-speed, 1)) ease',
      '--window-bg-blur calc(0.4s * var(--anim-speed, 1)) ease',
      '--titlebar-blur calc(0.4s * var(--anim-speed, 1)) ease'].every((s) => cTrans.includes(s)));
-  const protectedIdx = [233, 342, 1485, 2388, 3071, 3478].map((n) => headIndex.split('\n')[n - 1]);
-  ok('index.css 6 处元素级文字色过渡逐字不动', protectedIdx.every((l) => curIndex.split('\n').includes(l)),
-    protectedIdx.filter((l) => !curIndex.split('\n').includes(l)).join(' | '));
+  // v3.0.60：原 6 处中第 1485 行 `.idle-awaiting-skip { transition: var(--transition); }`
+  // 属双缓动根因，**有意删除**；其余 5 处元素级文字色过渡逐字不动（按内容匹配，不受行号漂移影响）。
+  const fiveProtected = [233, 342, 2388, 3071, 3478].map((n) => headIndex.split('\n')[n - 1].trim());
+  ok('index.css 其余 5 处元素级文字色过渡逐字不动', fiveProtected.every((l) => curIndex.split('\n').some((x) => x.trim() === l)),
+    fiveProtected.filter((l) => !curIndex.split('\n').some((x) => x.trim() === l)).join(' | '));
+  const skipBlock = (curIndex.match(/\.idle-awaiting-skip\s*\{[^}]*\}/)?.[0] || '')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
+  ok('「我不回复」按钮已移除元素级 transition（消除双缓动）', !!skipBlock && !/transition:/.test(skipBlock));
   // v3.0.53 追加 --color-nav-active-bg，v3.0.55 补注册 7 个纯色 token（共 +36 条）
   ok('protected 19 项 + 3 blur 保持原有 36 条 transition 且仅追加 36 条',
     (cTrans.match(/var\(--theme-transition\)/g) || []).length === (hTrans.match(/var\(--transition\)/g) || []).length + 36,

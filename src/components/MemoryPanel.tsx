@@ -189,10 +189,10 @@ export const MemoryPanel: React.FC<{ roleId: string }> = ({ roleId }) => {
                 {matches.length ? `${idx + 1} / ${matches.length}` : '0 / 0'}
               </span>
               <span className="mem-search-nav">
-                <button className="btn-ghost" onClick={() => go(idx - 1)} data-custom-title={t('search.prev')}>
+                <button className="btn-ghost" onClick={() => go(idx - 1)}>
                   {t('search.prev')}
                 </button>
-                <button className="btn-ghost" onClick={() => go(idx + 1)} data-custom-title={t('search.next')}>
+                <button className="btn-ghost" onClick={() => go(idx + 1)}>
                   {t('search.next')}
                 </button>
               </span>

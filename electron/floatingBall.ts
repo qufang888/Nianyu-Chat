@@ -45,6 +45,11 @@ const PANEL_H = 460; // 面板窗高
 const MENU_W = 180; // 菜单窗宽（球右键应用菜单，独立窗口渲染）
 const MENU_H = 140; // 菜单窗高
 const MENU_GAP = 8; // 菜单窗与球窗/面板窗之间的间距
+// v3.0.60：悬浮球独立气泡窗（固定 260x64，形状/尺寸/位置与右键菜单开闭完全无关）
+const TIP_W = 260;
+const TIP_H = 64;
+const TIP_GAP = 8;
+const TIP_SHOW_DELAY_MS = 320; // 与 ThemeTooltip SHOW_DELAY_MS 一致，避免刚划过就弹
 // 面板 DOM 相对面板窗内边距 14（down/right: left/top；left: right；up: bottom），见渲染端 PANEL_PAD。
 // 面板窗相对球窗的偏移（方向不变期间恒定）：
 //   right/down → (+62, +62)：面板 DOM 左/顶缘 = 球缘(BALL_PAD+BALL_SIZE=64) + 12 = 76，窗原点 = 76 - 14 = 62
@@ -91,6 +96,9 @@ let menuDragBase: { x: number; y: number } | null = null;
 let ballWindow: BrowserWindow | null = null;
 let panelWindow: BrowserWindow | null = null;
 let menuWindow: BrowserWindow | null = null; // 球右键应用菜单窗（180x140，独立于面板窗）
+let tipWindow: BrowserWindow | null = null; // 球旁独立气泡窗（260x64，永不遮挡球体/面板）
+let tipText = ''; // 由球窗渲染端回传的当前气泡文案（与 data-custom-title 同源）
+let tipShowTimer: ReturnType<typeof setTimeout> | null = null; // 320ms 防抖显示
 let sessionClosed = false; // 本次运行用户手动关闭悬浮球（不持久化，重启恢复）
 let mainShowFn: (() => void) | null = null; // 由 main.ts 注入：唤出主窗口
 let mainWinRef: BrowserWindow | null = null; // 由 main.ts 注入：主窗口引用（用于跳转会话）
@@ -158,6 +166,7 @@ function expandPanel(): void {
     undoCollapse(); // 收回动画进行中：撤销隐藏并重播弹出动画
     return;
   }
+  // v3.0.60：面板展开后气泡按新 panelRect 重定位（避开面板，不挤占其位置）
   const d = calcPanelDir();
   panelDir = d.h;
   panelVDir = d.v;
@@ -172,6 +181,8 @@ function expandPanel(): void {
   // 那样面板整窗（含透明区）会吃掉落在它上面的点击（光标能动但点不动）。复位后由渲染端
   // mouseenter/mouseleave 在光标真正进入/离开面板时再切回可交互，行为正确。
   panelWindow.setIgnoreMouseEvents(true, { forward: true });
+  // v3.0.60：面板弹出前同步确认独立文档 data-theme 已是当前主题（瞬时收敛，无首帧旧主题闪变）
+  panelWindow.webContents.send('theme:apply', { theme: dm.getSettings().theme || 'galaxy', immediate: true });
   panelWindow.showInactive(); // 不抢焦点（focusable:false 双保险）
   // v3.0.1-beta.13（Bug 4）：立即重申 Z 序，别等 200ms 轮询里 1s 节流的 poll 兜底——
   // 否则面板 160ms 弹出动画期间被置顶桌宠盖住，动画完才突然跳上来。此时面板已 showInactive，
@@ -179,6 +190,8 @@ function expandPanel(): void {
   reassertFloatingBallOnTop('panel-expand');
   panelVisible = true;
   panelWindow.webContents.send('panel:show', { h: panelDir, v: panelVDir });
+  // v3.0.60：若气泡已显示，立即随面板方向重算位置避开面板
+  if (tipWindow && tipWindow.isVisible()) showTipNow();
 }
 
 // 收起执行：推送 panel:hide（渲染端播 160ms linear 收回动画），HIDE_ANIM_MS 后隐藏窗口。
@@ -201,6 +214,8 @@ function doCollapse(): void {
     if (panelWindow && !panelWindow.isDestroyed()) panelWindow.hide();
     panelVisible = false;
     hoverPanel = false;
+    // v3.0.60：面板收起后气泡回到无面板时的固定位置
+    if (tipWindow && tipWindow.isVisible()) showTipNow();
   }, HIDE_ANIM_MS);
 }
 
@@ -297,6 +312,137 @@ function calcMenuRect(): Electron.Rectangle {
   return ballRect && bestRect ? bestRect : (firstClamped as Electron.Rectangle);
 }
 
+/**
+ * v3.0.60：悬浮球气泡窗定位（纯几何，供行为闸门实测）。
+ * 约束：① 永不遮挡球体（BALL_PAD 内缩后的 60x60 真实球域）；
+ *  ② 不遮挡面板窗（panelRect）；③ 位置只由球位/工作区/面板方向决定，
+ *  与右键菜单是否打开完全无关 → 截图 2 与截图 3 气泡形状/尺寸/位置/圆角完全一致。
+ * 候选顺序：球的对侧（与菜单首选侧相反，避免与菜单重叠）→ 球上方 → 球下方 → 另一侧。
+ */
+export function calcTipRect(
+  ballWin: Electron.Rectangle,
+  wa: Electron.Rectangle,
+  panelRect: Electron.Rectangle | null = null,
+): Electron.Rectangle {
+  const ballReal: Electron.Rectangle = {
+    x: ballWin.x + BALL_PAD,
+    y: ballWin.y + BALL_PAD,
+    width: BALL_SIZE,
+    height: BALL_SIZE,
+  };
+  const ballCx = ballReal.x + ballReal.width / 2;
+  const ballCy = ballReal.y + ballReal.height / 2;
+  // 与 calcMenuRect 同一左右半区判定：菜单优先球的对侧，故气泡取菜单的另一侧
+  const preferLeft = ballCx > wa.x + wa.width / 2;
+  const clampX = (x: number) => Math.max(wa.x + 4, Math.min(x, wa.x + wa.width - TIP_W - 4));
+  const clampY = (y: number) => Math.max(wa.y + 4, Math.min(y, wa.y + wa.height - TIP_H - 4));
+  const sideX = (left: boolean) =>
+    left ? ballWin.x - TIP_GAP - TIP_W : ballWin.x + BALL_WIN + TIP_GAP;
+  const centerY = ballWin.y + Math.round((BALL_WIN - TIP_H) / 2);
+  const centerX = ballWin.x + Math.round((BALL_WIN - TIP_W) / 2);
+
+  // v3.0.60 BUG-3：候选格覆盖球四侧、球窗四侧、障碍边缘外侧、工作区四边与中点对齐。
+  // 按「与球真实域 + 面板窗的重叠面积（球权重 2）→ 离球心距离 → 候选顺序」取最优，
+  // 几何可行时保证盖球=0、盖面板=0；全部候选仍严格 clamp 在 workArea 内。
+  const xs: number[] = [
+    sideX(!preferLeft),
+    ballReal.x - TIP_GAP - TIP_W,
+    ballReal.x + BALL_SIZE + TIP_GAP,
+    centerX,
+    sideX(preferLeft),
+    wa.x + 4,
+    wa.x + wa.width - TIP_W - 4,
+    ballCx - TIP_W / 2,
+  ];
+  const ys: number[] = [
+    ballWin.y - TIP_GAP - TIP_H,
+    ballReal.y - TIP_GAP - TIP_H,
+    ballReal.y + BALL_SIZE + TIP_GAP,
+    ballWin.y + BALL_WIN + TIP_GAP,
+    centerY,
+    ballCy - TIP_H / 2,
+    wa.y + 4,
+    wa.y + wa.height - TIP_H - 4,
+  ];
+  if (panelRect) {
+    xs.push(
+      panelRect.x - TIP_GAP - TIP_W,
+      panelRect.x + panelRect.width + TIP_GAP,
+      panelRect.x + panelRect.width / 2 - TIP_W / 2,
+    );
+    ys.push(
+      panelRect.y - TIP_GAP - TIP_H,
+      panelRect.y + panelRect.height + TIP_GAP,
+      panelRect.y,
+      panelRect.y + panelRect.height - TIP_H,
+      panelRect.y + panelRect.height / 2 - TIP_H / 2,
+    );
+  }
+  const areaOf = (a: Electron.Rectangle, b: Electron.Rectangle): number => {
+    const ox = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+    const oy = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+    return ox > 0 && oy > 0 ? ox * oy : 0;
+  };
+  let best: Electron.Rectangle | null = null;
+  let bestScore = Number.POSITIVE_INFINITY;
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (const x of xs) {
+    for (const y of ys) {
+      const rect: Electron.Rectangle = {
+        x: Math.round(clampX(x)),
+        y: Math.round(clampY(y)),
+        width: TIP_W,
+        height: TIP_H,
+      };
+      const score = 2 * areaOf(rect, ballReal) + (panelRect ? areaOf(rect, panelRect) : 0);
+      const dist = Math.abs(rect.x + TIP_W / 2 - ballCx) + Math.abs(rect.y + TIP_H / 2 - ballCy);
+      if (score < bestScore || (score === bestScore && dist < bestDist)) {
+        best = rect; bestScore = score; bestDist = dist;
+      }
+    }
+  }
+  return best as Electron.Rectangle;
+}
+
+function cancelTipShowTimer(): void {
+  if (tipShowTimer) {
+    clearTimeout(tipShowTimer);
+    tipShowTimer = null;
+  }
+}
+
+/** v3.0.60：在球旁展示固定尺寸气泡窗（独立于右键菜单状态，不遮挡球体/面板） */
+function showTipNow(): void {
+  if (!tipWindow || tipWindow.isDestroyed() || !tipText || dragTimer) return;
+  const wa = screen.getPrimaryDisplay().workArea;
+  const panelRect =
+    panelVisible && panelWindow && !panelWindow.isDestroyed() ? panelWindow.getBounds() : null;
+  tipWindow.setBounds(
+    calcTipRect({ x: ballX, y: ballY, width: BALL_WIN, height: BALL_WIN }, wa, panelRect)
+  );
+  tipWindow.webContents.send('theme:apply', {
+    theme: dm.getSettings().theme || 'galaxy',
+    immediate: true,
+  });
+  tipWindow.webContents.send('tip:show', { text: tipText });
+  tipWindow.showInactive();
+}
+
+function scheduleTipShow(): void {
+  cancelTipShowTimer();
+  tipShowTimer = setTimeout(() => {
+    tipShowTimer = null;
+    showTipNow();
+  }, TIP_SHOW_DELAY_MS);
+}
+
+/** 收起气泡（渲染端播 linear 缩入后回发 tip:hide-done 再 hide 窗口） */
+function hideTip(): void {
+  cancelTipShowTimer();
+  if (!tipWindow || tipWindow.isDestroyed() || !tipWindow.isVisible()) return;
+  tipWindow.webContents.send('tip:hide');
+}
+
 // 关闭菜单（带动画链路入口）：推送 menu:hide，渲染端播 160ms linear 缩入后回发
 // menu:hide-done，主进程再 hide 窗口。menuHidePending 防重入：动画期间重复推送只会播一次。
 function requestMenuHide(): void {
@@ -338,8 +484,11 @@ function setHoverBall(v: boolean, expandOnly: boolean): void {
       // v2.3.126：hover 启动沿即时门控下层主窗/小窗动态光标（修复 Bug D 轮询滞后窗内错误光标）
       pushCoveredNow();
     }
+    // v3.0.60：球旁气泡按字数定时缩回（showTipNow 自动避开面板）
+    if (!dragTimer) scheduleTipShow();
   } else {
     hoverBall = false;
+    hideTip();
     scheduleCollapse();
   }
 }
@@ -994,21 +1143,45 @@ export function createFloatingBall(): void {
   menuWindow.setIgnoreMouseEvents(true, { forward: true });
   applyAlwaysOnTop(menuWindow, aot, FLOATING_BALL_LEVEL);
 
+  // ----- 气泡窗：260x64，球旁独立展示说明（永不遮挡球体/面板，不参与光标仲裁）-----
+  tipWindow = new BrowserWindow({
+    width: TIP_W,
+    height: TIP_H,
+    x: Math.round(x),
+    y: Math.round(y),
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    alwaysOnTop: aot,
+    skipTaskbar: true,
+    resizable: false,
+    movable: false,
+    hasShadow: false,
+    focusable: false,
+    roundedCorners: false,
+    show: false,
+    webPreferences: webPrefs,
+  });
+  tipWindow.setIgnoreMouseEvents(true, { forward: true });
+  applyAlwaysOnTop(tipWindow, aot, FLOATING_BALL_LEVEL);
+
   startCursorPoll(); // 光标轮询（动态光标残留兜底 + hover 电平兜底）
   // v3.0.1-beta.9 QA Round 2 N1：不再在 loadURL 之前对三个 show:false 的隐藏窗做启动期
   // Z 序重申 —— moveTop() 的 SWP_SHOWWINDOW 会把它们显示成空白浮窗。
   // 加 isVisible() 守卫后该次调用对隐藏窗本来就是空操作，故整体延后到球窗 ready-to-show
   // （showInactive 之后）执行，见下方 once 回调；启动竞态由该回调 + 1s poll 覆盖。
 
-  // 三窗加载同一 floating-ball.html，query 区分 role（ball / panel / menu）
+  // 四窗加载同一 floating-ball.html，query 区分 role（ball / panel / menu / tip）
   if (dev) {
     ballWindow.loadURL(`${'http://localhost:5173'}/floating-ball.html?role=ball`);
     panelWindow.loadURL(`${'http://localhost:5173'}/floating-ball.html?role=panel`);
     menuWindow.loadURL(`${'http://localhost:5173'}/floating-ball.html?role=menu`);
+    tipWindow.loadURL(`${'http://localhost:5173'}/floating-ball.html?role=tip`);
   } else {
     ballWindow.loadFile(path.join(__dirname, '../../dist/floating-ball.html'), { search: 'role=ball' });
     panelWindow.loadFile(path.join(__dirname, '../../dist/floating-ball.html'), { search: 'role=panel' });
     menuWindow.loadFile(path.join(__dirname, '../../dist/floating-ball.html'), { search: 'role=menu' });
+    tipWindow.loadFile(path.join(__dirname, '../../dist/floating-ball.html'), { search: 'role=tip' });
   }
 
   ballWindow.once('ready-to-show', () => {
@@ -1030,6 +1203,9 @@ export function createFloatingBall(): void {
   });
   menuWindow.on('closed', () => {
     menuWindow = null;
+  });
+  tipWindow.on('closed', () => {
+    tipWindow = null;
   });
 
   // 失焦：主进程收 hover 并走防抖收起；渲染端各自收起菜单/门控动态光标
@@ -1061,6 +1237,7 @@ export function destroyFloatingBall(): void {
     clearTimeout(reflipTimer);
     reflipTimer = null;
   }
+  cancelTipShowTimer();
   if (dragTimer) {
     clearInterval(dragTimer);
     dragTimer = null;
@@ -1081,6 +1258,8 @@ export function destroyFloatingBall(): void {
   panelWindow = null;
   if (menuWindow && !menuWindow.isDestroyed()) menuWindow.destroy();
   menuWindow = null;
+  if (tipWindow && !tipWindow.isDestroyed()) tipWindow.destroy();
+  tipWindow = null;
 }
 
 // 会话级关闭标记 setter（P1-C）：设置中显式重新启用悬浮球时清除「本次关闭」标记，
@@ -1135,6 +1314,7 @@ export function reassertFloatingBallOnTop(reason: string): void {
   if (ballWindow && !ballWindow.isDestroyed() && ballWindow.isVisible()) ballWindow.moveTop();
   if (panelWindow && !panelWindow.isDestroyed() && panelWindow.isVisible()) panelWindow.moveTop();
   if (menuWindow && !menuWindow.isDestroyed() && menuWindow.isVisible()) menuWindow.moveTop();
+  if (tipWindow && !tipWindow.isDestroyed() && tipWindow.isVisible()) tipWindow.moveTop();
 }
 
 /** 悬浮球被重新显示（全屏退出 / 托盘唤回）时重申层级，避免系统 Z 序重排后掉层。 */
@@ -1144,6 +1324,7 @@ function reassertFloatingBallLevels(): void {
   if (ballWindow && !ballWindow.isDestroyed()) applyAlwaysOnTop(ballWindow, aot, FLOATING_BALL_LEVEL);
   if (panelWindow && !panelWindow.isDestroyed()) applyAlwaysOnTop(panelWindow, aot, FLOATING_BALL_LEVEL);
   if (menuWindow && !menuWindow.isDestroyed()) applyAlwaysOnTop(menuWindow, aot, FLOATING_BALL_LEVEL);
+  if (tipWindow && !tipWindow.isDestroyed()) applyAlwaysOnTop(tipWindow, aot, FLOATING_BALL_LEVEL);
 }
 
 // 主窗口全屏时隐藏、退出全屏时恢复（由 main.ts 监听主窗口 fullscreen 事件调用；三窗联动）
@@ -1152,6 +1333,8 @@ export function hideFloatingBall(): void {
   if (panelWindow && !panelWindow.isDestroyed()) panelWindow.hide();
   // 菜单若显示中一并隐藏（无动画直接 hide）；恢复时不主动弹菜单
   if (menuWindow && !menuWindow.isDestroyed()) menuWindow.hide();
+  cancelTipShowTimer();
+  if (tipWindow && !tipWindow.isDestroyed()) tipWindow.hide();
   menuVisible = false;
   menuHidePending = false;
   menuOffTicks = 0;
@@ -1192,6 +1375,7 @@ export function registerBallIPC(): void {
   // 拖拽开始：渲染端传入指针在球窗内的抓取偏移（gx,gy），主进程轮询系统光标直接定位窗口。
   // 球窗恒 68x68（球 DOM 在 (4,4)），gx/gy ∈ [4,64] 直接使用，无方向换算。
   ipcMain.on('ball:drag-start', (_e, gx: number, gy: number) => {
+    hideTip(); // v3.0.60：拖拽中不显示气泡
     if (!ballWindow || ballWindow.isDestroyed()) return;
     // 拖拽期间整窗可交互，确保持续接收鼠标事件（窗口始终贴合光标，指针不会移出边界）
     ballWindow.setIgnoreMouseEvents(false);
@@ -1372,6 +1556,19 @@ export function registerBallIPC(): void {
     setHoverBall(!!v, true);
   });
 
+  // v3.0.60：球窗渲染端回传当前气泡文案（与 data-custom-title 同源，含生视频进度文案）
+  ipcMain.on('ball:tip-text', (_e, text: string) => {
+    tipText = String(text || '');
+    if (hoverBall && !dragTimer) {
+      if (tipWindow && tipWindow.isVisible()) showTipNow(); // 进度文案实时刷新
+      else scheduleTipShow();
+    }
+  });
+  // v3.0.60：气泡窗 linear 缩入动画播完后回发，主进程隐藏窗口
+  ipcMain.on('tip:hide-done', () => {
+    if (tipWindow && !tipWindow.isDestroyed()) tipWindow.hide();
+  });
+
   // 面板 hover 上报（只参与收起判定，永不触发展开）
   ipcMain.on('panel:hover-panel', (_e, v: boolean) => {
     setHoverPanel(!!v);
@@ -1392,6 +1589,8 @@ export function registerBallIPC(): void {
     // show 时重置为 forward 穿透初始态（上一次显示期间渲染端可能切过可交互）
     menuWindow.setIgnoreMouseEvents(true, { forward: true });
     menuWindow.setBounds(calcMenuRect());
+    // v3.0.60：菜单弹出前同步确认独立文档 data-theme 已是当前主题
+    menuWindow.webContents.send('theme:apply', { theme: dm.getSettings().theme || 'galaxy', immediate: true });
     menuWindow.showInactive(); // 不抢焦点（focusable:false 双保险）
     menuVisible = true;
     menuHidePending = false; // 重入：作废进行中的隐藏（渲染端同步作废缩入定时器）

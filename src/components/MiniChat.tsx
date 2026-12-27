@@ -1286,12 +1286,13 @@ export const MiniChat: React.FC = () => {
 
   // v3.0.60：小窗聊天同步跳转（mini-window:sync-chat）。主窗选中聊天后广播，
   // 小窗据此切换/打开对应会话；已是当前则不重复创建，避免异步竞争。
+  // v3.0.60：同步跳转去重 ref 必须置于组件顶层（Hook 不得写在 effect 回调内）
+  const lastSyncedChatRef = useRef<string | null>(null);
   useEffect(() => {
-    const lastSynced = useRef<string | null>(null);
     const off = api.onMiniWindowSyncChat((data) => {
       if (!data || !data.chatId) return;
       const key = `${data.chatType}:${data.chatId}`;
-      if (lastSynced.current === key) return; // 去重：已是当前则不重复处理
+      if (lastSyncedChatRef.current === key) return; // 去重：已是当前则不重复处理
       let hit = chats.find((c) => c.chat_type === data.chatType && c.chat_id === data.chatId);
       if (!hit) {
         hit = {
@@ -1300,12 +1301,12 @@ export const MiniChat: React.FC = () => {
           name: data.name || data.chatId,
         } as ChatListItem;
       }
-      lastSynced.current = key;
+      lastSyncedChatRef.current = key;
       setCurrent(hit);
     });
     return () => {
       off();
-      lastSynced.current = null;
+      lastSyncedChatRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -3370,7 +3371,7 @@ export const MiniChat: React.FC = () => {
           onMouseEnter={onWrapperEnter}
           onMouseLeave={onWrapperLeave}
         >
-          <div className="stories-tab" data-custom-title={t('chat.stories')} onMouseEnter={onTabEnter} onPointerDown={onTabPointerDown} data-dragging={storiesDragging ? '' : undefined}>{t('chat.stories')}</div>
+          <div className="stories-tab" onMouseEnter={onTabEnter} onPointerDown={onTabPointerDown} data-dragging={storiesDragging ? '' : undefined}>{t('chat.stories')}</div>
           <div className={`stories-panel${showStories ? ' open' : ''}`} onMouseEnter={onPanelEnter}>
               <div className="stories-head">
                 <span>{t('chat.stories')}</span>
@@ -3522,6 +3523,10 @@ const MiniMessageRow: React.FC<{
   pseudoOn, pseudoSpeed, pseudoKey, prevTimestamp, timeThresholdMs, interruptedAnchorId, onResendInterrupted, usageInfo, tokenDisplayMode,
 }) => {
   const { t } = useI18n();
+  const isUser = msg.sender_type === 'user';
+  // v3.0.60：所有 Hook 必须无条件执行完毕后再按消息类型早返回；
+  // 旧实现在 isSystemMsg 时跳过下方 10 个 Hook，切换含系统消息的会话即触发
+  // Minified React error #321（Rendered fewer hooks than expected → 小窗白屏 Something went wrong）。
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
   // v2.3.90：右键菜单的缩入（关闭）动画。
   // v2.3.104 R1：原「文字选中一键记忆弹窗」及其独立 retract 已整体移除，
@@ -3588,9 +3593,7 @@ const MiniMessageRow: React.FC<{
   // 单字渐显动画时长 = 「动画速度」设置（pseudoSpeed 即 D，秒）；触发间隔由 usePseudoReveal 按 D/4 自动推导
   const pseudoCharDur = `${clampPseudoSpeed(pseudoSpeed ?? 0.8)}s`;
 
-  const isUser = msg.sender_type === 'user';
-  const isSystemMsg = msg.sender_type === 'system';
-    const streaming = msg.sender_type === 'ai' && (msg.id as number) < 0;
+  const streaming = msg.sender_type === 'ai' && (msg.id as number) < 0;
   // v2.3.77：回复全部生成完毕（占位气泡与流式输出都结束）才让操作栏出现；生成过程中不可见。
   // v2.3.94 修正：CSS 表现由「缩回 / 弹出」（scale 过渡）改为「未就绪 visibility:hidden（保留占位）、
   // 就绪直接以正常大小出现」，本处状态逻辑不变。
@@ -3617,6 +3620,10 @@ const MiniMessageRow: React.FC<{
       return () => window.clearTimeout(t);
     }, [streaming, msg.content]);
     const streamTailClass = `stream-char${tailStalled ? ' stall' : ''}`;
+  // 系统消息直接渲染（此时全部 Hook 已执行，条件式早返回不再违反 Hooks 规则）
+  if (msg.sender_type === 'system') {
+    return <div className="system-msg" style={{ padding: '2px 8px' }}>{msg.content}</div>;
+  }
   // 多图优先
   const imgs = msg.images && msg.images.length ? msg.images : msg.image_path ? [msg.image_path] : [];
   const hasText = !!(msg.content && msg.content.trim());
@@ -3691,9 +3698,6 @@ const MiniMessageRow: React.FC<{
   // v2.3.102 需求 2：本行是否真的会渲染头像。用户消息未设本人头像（userAvatarPath 为空）时不算，
   // 否则恒渲染的 44px 列 + 6px 外边距会在 row-reverse 下凭空占 50px 空白侧栏、挤压用户气泡。
   const hasAvatar = !isUser || !!userAvatarPath;
-  if (isSystemMsg) {
-    return <div className="system-msg" style={{ padding: '2px 8px' }}>{msg.content}</div>;
-  }
   return (
     <div className={`msg-row ${isUser ? 'user' : 'ai'}`} data-mid={msg.id} onContextMenu={handleContextMenu}>
       {/* v2.3.102 需求 2：头像 + 时间合成固定 44px 竖列（.msg-avatar-col），时间恒在头像正下方。

@@ -588,7 +588,6 @@ export const StatsView: React.FC = () => {
                 className="usage-source-chip"
                 data-usage-cumulative="modelRank"
                 style={USAGE_CHIP_STYLE}
-                data-custom-title={t('usage.modelRankCumulative')}
               >
                 <span style={USAGE_CHIP_LABEL_STYLE}>{t('usage.modelRankCumulative')}</span>
               </span>

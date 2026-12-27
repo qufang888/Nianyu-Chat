@@ -231,6 +231,8 @@ export interface NianyuAPI {
 
   onSettingsChanged: (cb: (e: any, data: any) => void) => () => void;
   offSettingsChanged: (cb: (e: any, data: any) => void) => void;
+  /** v3.0.60：主进程主题首帧同步（同步设置 data-theme，immediate=隐藏窗口瞬时收敛） */
+  onThemeApply: (cb: (data: { theme: string; immediate?: boolean }) => void) => () => void;
   onSearchStatus: (cb: (e: any, data: any) => void) => () => void;
   offSearchStatus: (cb: (e: any, data: any) => void) => void;
   onSearchResults: (cb: (e: any, data: any) => void) => () => void;

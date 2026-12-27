@@ -796,7 +796,6 @@ export const DiaryView: React.FC<{
                   <button
                     type="button"
                     className="diary-search-icon-btn"
-                    data-custom-title={t('diary.searchHistory')}
                     aria-expanded={historyOpen}
                     onClick={() => setHistoryOpen((open) => !open)}
                   >

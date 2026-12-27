@@ -1,6 +1,6 @@
 {
   "name": "nianyu-client",
-  "version": "3.0.60",
+  "version": "3.0.61",
   "description": "念语 - AI 数字人聊天客户端 (Electron + React + TypeScript)",
   "main": "dist-electron/electron/main.js",
   "author": "前方",
@@ -86,7 +86,14 @@
     "verify:memory-ownership": "node scripts/verify-memory-ownership.mjs",
     "verify:tooltip-position": "node scripts/verify-tooltip-position.mjs",
     "verify:theme-transition": "node scripts/verify-theme-transition.mjs",
-    "verify:mini-chat-sync": "node scripts/verify-mini-chat-sync.mjs"
+    "verify:mini-chat-sync": "node scripts/verify-mini-chat-sync.mjs",
+    "verify:v3040-theme-matrix": "node scripts/verify-v3040-theme-matrix.mjs",
+    "verify:v3057-tooltip-and-flash": "node scripts/verify-v3057-tooltip-and-flash.mjs",
+    "verify:v3058-fixes": "node scripts/verify-v3058-fixes.mjs",
+    "verify:v3060-hooks": "node scripts/verify-v3060-hooks.mjs",
+    "verify:v3060-tooltip-audit": "node scripts/verify-v3060-tooltip-audit.mjs",
+    "verify:v3060-fixes": "node scripts/verify-v3060-fixes.mjs",
+    "verify:v3060-theme-firstframe": "node scripts/verify-v3060-theme-firstframe.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",
