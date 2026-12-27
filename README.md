@@ -13,7 +13,8 @@
 - **悬浮球气泡功能彻底取消（v3.0.62 最高指示）**：删除 tipWindow / role=tip / .fb-tip 与全部 tip IPC、定时器、动画登记及断言，仅保留球窗、快捷聊天面板与右键菜单；面板底部新增固定提示「点击悬浮球进入主页」（i18n 键 `fb.panelFooterHint`，10 处同步）。
 - **气泡位置、箭头与收回动画全量补齐**：`computeTooltipPosition` 增加「就近 + 不盖锚点」约束并按最终几何重推导 `placement`；四类气泡箭头均指向锚点；全量气泡 linear 弹出/收回与 animControl 总控登记齐全。标题栏按钮气泡用 `data-zone="TOP_TOOLBAR"` 紧贴按钮。
 - **全局自绘，零系统原生样式**：AST 清零原生 `<select>`、`title=`、OS 弹层 `<input>` 与 `accent-color`；复选框/单选框/滑块统一 `appearance:none` 自绘。
-- **四角联合布局（用户明确几何要求）**：面板与右键菜单由 `calcBallPopupsLayout` 联合求解，绝不互相挤压；右下角面板在球上方、菜单在球左侧，四角均围绕球且零重叠，换位走 linear 两阶段缩回→重弹。
+- **面板方位唯一真源与四角零重叠（v3.0.62 修复）**：面板方位只由 `calcPanelDir()`（球心半区 + 工作区越界翻转）决定，位置仅在面板越出工作区边界时走两阶段 `panel:hide → panel:layout` 换向；右键菜单开闭绝不改动面板 bounds。菜单独立选址（不越界、不遮球真实域、不与面板重叠、就近），四角右下角面板在上 + 菜单在左、左下 panel 上 + menu 右、右上 panel 下 + menu 左、左上 panel 下 + menu 右，均由初始选址保证，面板与菜单零重叠。
+- **右键菜单置顶勾选框勾号可见（v3.0.62 修复）**：勾号改 `var(--color-primary-text)`，悬浮球独立文档由 `ensurePrimaryTextContrast()` 按目标主题（含 aura 自定义主色）染色，14 套主题下勾号与勾选底色对比度 ≥4.5:1。
 - **QA 二轮追加**：气泡换位置一律先 linear 缩回再重弹（不瞬移）；删除 6 处与可见文字相同的冗余气泡（含「💞 关系值」「小窗」）；右键菜单与快捷聊天面板四侧绝对互斥（右下角分处不同侧）；元素级主题色双缓动清零；临时探测脚本报错与 Electron 闸门入口 `.mjs/.cjs` 笔误修复。
 - **验证**：`npm run build` 与核心闸门全绿，新增 `verify:v3062-floating-ball`、`verify:v3062-bubbles`、`verify:v3062-native-ui`、`verify:v3062-menu-panel` 及多组变异测试；版本号递增至 3.0.62（暂不上传 GitHub，待 QA 验收后统一发版）。
 

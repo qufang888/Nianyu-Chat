@@ -259,8 +259,8 @@ section('F. 源码红线');
   ok('共用纯函数 applyBallCursorLevel', /export function applyBallCursorLevel/.test(guardSrc) &&
     (ballSrc.match(/applyBallCursorLevel\(/g) || []).length >= 5);
   ok('covered 真源 cursorCoverState.ts 未改', gitDiffClean('electron/cursorCoverState.ts'));
-  ok('floatingBall.ts 仅 calcMenuRect 菜单定位区域变更（仲裁/拖拽零改动）',
-    outsideCalcMenuRectUnchanged('electron/floatingBall.ts'));
+  ok('floatingBall.ts 光标仲裁/轮询/覆盖关系/拖拽门区域与 HEAD 完全一致（仅弹出布局变更）',
+    cursorArbitrationUnchanged('electron/floatingBall.ts'));
 }
 
 function gitDiffClean(rel) {
@@ -270,21 +270,28 @@ function gitDiffClean(rel) {
   } catch { return false; }
 }
 
-/** v3.0.34：菜单贴边避让允许改 calcMenuRect；其余主进程仲裁/拖拽逻辑必须与 HEAD 完全一致 */
-function outsideCalcMenuRectUnchanged(rel) {
+/** v3.0.62：允许面板/菜单弹出布局区域变更；光标仲裁/轮询/覆盖关系/拖拽门必须与 HEAD 完全一致 */
+function cursorArbitrationUnchanged(rel) {
   try {
     const cp = require('node:child_process');
-    const head = cp.execFileSync('git', ['show', `HEAD:${rel}`], { cwd: ROOT, encoding: 'utf8' });
-    const begin = '// 计算菜单窗放置位置';
-    const end = '// 关闭菜单';
-    const strip = (s) => {
-      const normalized = s.replace(/\r\n/g, '\n');
-      const b = normalized.indexOf(begin);
-      const e = normalized.indexOf(end, b);
-      return b >= 0 && e > b ? normalized.slice(0, b) + normalized.slice(e) : null;
-    };
-    const before = strip(head);
-    return before !== null && before === strip(S(rel));
+    const head = cp.execFileSync('git', ['show', `HEAD:${rel}`], { cwd: ROOT, encoding: 'utf8' }).replace(/\r\n/g, '\n');
+    const cur = S(rel).replace(/\r\n/g, '\n');
+    const spans = [
+      ['// ===== hover 协调状态机（主进程权威）=====', '// 展开/重弹面板的唯一入口'],
+      ['// 收起执行：推送 panel:hide', '// ===== 菜单窗（球右键应用菜单）====='],
+      ['function scheduleCollapse(): void {', '// ===== 面板弹出方向（四向边界检测）====='],
+      ['// ===== 面板弹出方向（四向边界检测）=====', '// ===== 光标轮询（双重职责）====='],
+      ['// ===== 光标轮询（双重职责）=====', 'export function getBallWindowBounds()'],
+      ["ipcMain.on('ball:drag-start'", '// 面板窗跟随：'],
+    ];
+    return spans.every(([a, b]) => {
+      const slice = (s) => {
+        const i = s.indexOf(a), j = s.indexOf(b, i);
+        return i >= 0 && j > i ? s.slice(i, j) : null;
+      };
+      const x = slice(head), y = slice(cur);
+      return x !== null && x === y;
+    });
   } catch { return false; }
 }
 

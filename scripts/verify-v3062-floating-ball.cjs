@@ -8,9 +8,10 @@
  * 验证：
  *   A. 气泡功能移除 + 面板底部提示文字；
  *   B. R1：cursorPoll 抢先置 hoverBall=true 后，DOM mouseenter 仍能展开面板；
- *   C. 菜单先开、面板后开 → 菜单重定位且不与面板重叠；
- *   D. 菜单打开后拖球到四边+四角，顶边/遮球时 menu:reflow → calcMenuRect → menu:layout
- *      两阶段重定位；菜单与面板零重叠、不顶边、不遮球；finishDrag 清理定时器。
+ *   C. 四种开闭时序下面板 bounds 逐像素不变，面板/菜单位置变化只发生在越界时；
+ *   D. 拖拽中菜单顶边重定位（只动菜单）+ 四角零重叠/方位（初始选址保证，不挪面板）；
+ *   E. BUG-2：右键菜单「悬浮球置顶」勾选框在勾选态 ::after opacity=1、14 主题对比度 ≥4.5:1，
+ *      未勾选 opacity=0，点击切换后勾号同步变化。
  */
 const { app, ipcMain, BrowserWindow, screen } = require('electron');
 const Module = require('node:module');
@@ -40,10 +41,54 @@ const ok = (name, cond, extra = '') => {
   else { fail++; failures.push(name + (extra ? '  <<< ' + extra : '')); console.log('  FAIL  ' + name + (extra ? '  <<< ' + extra : '')); }
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const eqRect = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 const inWa = (r, wa) => r.x >= wa.x && r.y >= wa.y && r.x + r.width <= wa.x + wa.width && r.y + r.height <= wa.y + wa.height;
 const overlap = (a, b) =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 const winOf = (role) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes(`role=${role}`));
+const ballRealOf = (b) => ({ x: b.x + 4, y: b.y + 4, width: 60, height: 60 });
+const panelOpaqueOf = (p) => ({ x: p.x + 14, y: p.y + 14, width: p.width - 28, height: p.height - 28 });
+const centerDist = (r, b) => Math.hypot(r.x + r.width / 2 - (b.x + 34), r.y + r.height / 2 - (b.y + 34));
+/** 面板方位唯一真源 calcPanelDir() 的测试侧镜像（球心半区 + 工作区边界翻转） */
+function expectedPanel(b, wa) {
+  const bx = b.x, by = b.y;
+  let h = bx + 34 <= wa.x + wa.width / 2 ? 'right' : 'left';
+  let v = by + 34 <= wa.y + wa.height / 2 ? 'down' : 'up';
+  const rightOk = bx + 62 + 320 <= wa.x + wa.width;
+  const leftOk = bx - 304 >= wa.x;
+  const downOk = by + 62 + 460 <= wa.y + wa.height;
+  const upOk = by - 454 >= wa.y;
+  if (h === 'right' && !rightOk && leftOk) h = 'left';
+  else if (h === 'left' && !leftOk && rightOk) h = 'right';
+  if (v === 'down' && !downOk && upOk) v = 'up';
+  else if (v === 'up' && !upOk && downOk) v = 'down';
+  return { x: Math.round(bx + (h === 'right' ? 62 : -304)), y: Math.round(by + (v === 'down' ? 62 : -454)), width: 320, height: 460 };
+}
+const orientations = (p, m, b) => ({
+  panelAbove: p.y + p.height <= b.y + 16 && p.y + p.height / 2 < b.y + 34,
+  panelBelow: p.y >= b.y + 52 && p.y + p.height / 2 > b.y + 34,
+  menuLeft: m.x + m.width <= b.x + 16 && m.x + m.width / 2 < b.x + 34,
+  menuRight: m.x >= b.x + 52 && m.x + m.width / 2 > b.x + 34,
+});
+/** WCAG 2.x 对比度（解析 getComputedStyle 的 rgb(...) / #hex） */
+function contrast(cssA, cssB) {
+  const parse = (s) => {
+    const m = String(s || '').match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+    if (m) return [+m[1], +m[2], +m[3]];
+    const h = String(s || '').trim().replace('#', '');
+    if (h.length === 3) return h.split('').map((c) => parseInt(c + c, 16));
+    if (h.length === 6) return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+    return null;
+  };
+  const a = parse(cssA), b = parse(cssB);
+  if (!a || !b) return null;
+  const lum = (c) => {
+    const v = c.map((n) => { const x = n / 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); });
+    return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+  };
+  const la = lum(a), lb = lum(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
 
 const sent = [];
 app.on('browser-window-created', (_e, win) => {
@@ -77,6 +122,21 @@ async function main() {
   screen.getCursorScreenPoint = () => ({ x: cursor.x, y: cursor.y });
   ball.showInactive();
 
+  const collapseAll = async () => {
+    cursor.x = wa.x + 4; cursor.y = wa.y + 4;
+    ipcMain.emit('ball:collapse', {});
+    ipcMain.emit('menu:hide-done', {});
+    if (menu.isVisible()) menu.hide();
+    await sleep(420);
+  };
+  const expandPanelByDom = async () => {
+    cursor.x = ball.getBounds().x + 34;
+    cursor.y = ball.getBounds().y + 34;
+    resetSent();
+    await ball.webContents.executeJavaScript(`document.querySelector('.fb-ball').dispatchEvent(new MouseEvent('mouseenter',{bubbles:false}))`);
+    await sleep(420);
+  };
+
   console.log('=== A. 悬浮球气泡功能彻底取消 + 面板底部提示 ===');
   const mainSrc = fs.readFileSync(path.join(ROOT, 'electron/floatingBall.ts'), 'utf8');
   const preloadSrc = fs.readFileSync(path.join(ROOT, 'electron/preload.ts'), 'utf8');
@@ -109,96 +169,192 @@ async function main() {
   ok('面板 .fb-panel.show 且底部固定提示文字「点击悬浮球进入主页」可见',
     !!panelDomState && panelDomState.show && panelDomState.hint === '点击悬浮球进入主页',
     JSON.stringify(panelDomState));
-  // 面板窗含 14px 透明内边距（PANEL_PAD），球窗含 4px 内边距，按不透明内容区判零重叠
-  const panelOpaque = { x: panel.getBounds().x + 14, y: panel.getBounds().y + 14, width: 320 - 28, height: 460 - 28 };
-  const ballReal = { x: ball.getBounds().x + 4, y: ball.getBounds().y + 4, width: 60, height: 60 };
+  const pInit = panel.getBounds();
   ok('面板完整在 workArea 内且不遮球本体（不透明内容区零重叠）',
-    inWa(panel.getBounds(), wa) && !overlap(panelOpaque, ballReal),
-    `panel=${JSON.stringify(panel.getBounds())} ball=${JSON.stringify(ball.getBounds())}`);
+    inWa(pInit, wa) && !overlap(panelOpaqueOf(pInit), ballRealOf(ball.getBounds())),
+    `panel=${JSON.stringify(pInit)} ball=${JSON.stringify(ball.getBounds())}`);
 
-  console.log('\n=== C. 菜单先开、面板后开 → 菜单重定位且零重叠 ===');
-  ipcMain.emit('ball:collapse', {});
-  await sleep(400);
+  console.log('\n=== C. 四种开闭时序：面板 bounds 逐像素不变，位置变化只发生在越界时 ===');
+  // 时序 1：面板先开 → 菜单后开 → 菜单关闭
+  const p0 = panel.getBounds();
   resetSent();
   ipcMain.emit('ball:ctx-menu', {});
-  await sleep(120);
-  const m0 = menu.getBounds();
-  ok('右键菜单初始可见、不遮球、完整在 workArea 内',
-    menu.isVisible() && !overlap(m0, ball.getBounds()) && inWa(m0, wa), JSON.stringify(m0));
-  cursor.x = wa.x + 4; cursor.y = wa.y + 4;
-  ipcMain.emit('ball:hover-ball', {}, false);
-  await sleep(280);
+  await sleep(400);
+  const p1 = panel.getBounds(), m1 = menu.getBounds(), br1 = ball.getBounds();
+  console.log(`  [时序1] 面板先开→菜单后开: panel=${JSON.stringify(p1)} menu=${JSON.stringify(m1)} ball=${JSON.stringify(br1)}`);
+  ok('时序1 面板先开→菜单后开：面板 bounds 逐像素不变', eqRect(p1, p0), `before=${JSON.stringify(p0)} after=${JSON.stringify(p1)}`);
+  ok('时序1 菜单不越界、不遮球、不与面板重叠',
+    menu.isVisible() && inWa(m1, wa) && !overlap(m1, ballRealOf(br1)) && !overlap(m1, p1),
+    `menu=${JSON.stringify(m1)} panel=${JSON.stringify(p1)}`);
+  ok('时序1 右键菜单绝不发送 panel:hide / panel:layout',
+    count('panel:hide') === 0 && count('panel:layout') === 0,
+    `panel:hide=${count('panel:hide')} panel:layout=${count('panel:layout')}`);
+  ipcMain.emit('menu:hide-done', {});
+  await sleep(250);
+  ok('时序1 菜单关闭后：面板 bounds 仍逐像素不变', eqRect(panel.getBounds(), p0), JSON.stringify(panel.getBounds()));
+
+  // 时序 2：菜单先开 → 面板后开（面板按边界决定方位，菜单自己重定位，面板不再因菜单变化）
+  await collapseAll();
   resetSent();
-  cursor.x = b0.x + 34; cursor.y = b0.y + 34;
-  ipcMain.emit('ball:hover-ball', {}, true);
-  await sleep(450);
-  ok('菜单先开、面板后开 → menu:reflow + menu:layout 两阶段重定位',
+  ipcMain.emit('ball:ctx-menu', {});
+  await sleep(250);
+  const m2Before = menu.getBounds();
+  await expandPanelByDom();
+  const p2 = panel.getBounds(), m2After = menu.getBounds();
+  console.log(`  [时序2] 菜单先开→面板后开: menuBefore=${JSON.stringify(m2Before)} panel=${JSON.stringify(p2)} menuAfter=${JSON.stringify(m2After)}`);
+  ok('时序2 菜单先开→面板后开：面板 bounds 与时序1 逐像素一致', eqRect(p2, p0), `expected=${JSON.stringify(p0)} actual=${JSON.stringify(p2)}`);
+  ok('时序2 菜单与面板零重叠（菜单自己重定位，面板不动）',
+    panel.isVisible() && !overlap(m2After, p2) && !overlap(m2After, ballRealOf(ball.getBounds())) && inWa(m2After, wa),
+    `menu=${JSON.stringify(m2After)} panel=${JSON.stringify(p2)}`);
+  ok('时序2 面板未因菜单先开而触发 panel:hide / panel:layout',
+    count('panel:hide') === 0 && count('panel:layout') === 0,
+    `panel:hide=${count('panel:hide')} panel:layout=${count('panel:layout')}`);
+
+  // 时序 4：反复右键开关菜单（面板全程不动）
+  resetSent();
+  let p4Stable = true;
+  for (let i = 0; i < 5; i++) {
+    ipcMain.emit('ball:ctx-menu', {});
+    await sleep(120);
+    if (!eqRect(panel.getBounds(), p0)) p4Stable = false;
+    ipcMain.emit('menu:hide-done', {});
+    await sleep(120);
+    if (!eqRect(panel.getBounds(), p0)) p4Stable = false;
+  }
+  ok('时序4 反复右键开关菜单 5 轮：面板 bounds 全程逐像素不变', p4Stable);
+  ok('时序4 反复开关菜单期间零面板换向 IPC',
+    count('panel:hide') === 0 && count('panel:layout') === 0,
+    `panel:hide=${count('panel:hide')} panel:layout=${count('panel:layout')}`);
+
+  // 时序 3：拖拽中菜单顶边重定位（只动菜单；面板仅在自身越界时变）
+  await collapseAll();
+  await expandPanelByDom();
+  ipcMain.emit('ball:ctx-menu', {});
+  await sleep(200);
+  const dragStart = ball.getBounds();
+  // 先在边界内小幅平移：面板跟随球平移、不换向；菜单跟随球平移、不重排
+  resetSent();
+  cursor.x = dragStart.x + 34; cursor.y = dragStart.y + 34;
+  ipcMain.emit('ball:drag-start', {}, 34, 34);
+  const sx = cursor.x, sy = cursor.y;
+  const midX = Math.max(wa.x + 4, dragStart.x - 80), midY = Math.max(wa.y + 4, dragStart.y - 80);
+  for (let i = 1; i <= 5; i++) {
+    cursor.x = Math.round(sx + (midX + 34 - sx) * i / 5);
+    cursor.y = Math.round(sy + (midY + 34 - sy) * i / 5);
+    await sleep(20);
+  }
+  await sleep(300);
+  const midPanel = panel.getBounds(), midMenu = menu.getBounds(), midBall = ball.getBounds();
+  const inBoundsMenuNoReflow = count('menu:reflow') === 0;
+  const panelFollowsBall = midPanel.x - p0.x === midBall.x - dragStart.x && midPanel.y - p0.y === midBall.y - dragStart.y;
+  ok('时序3 边界内拖拽：面板跟随球平移不换向、菜单不随机重排',
+    panelFollowsBall && inBoundsMenuNoReflow && !overlap(midMenu, midPanel) && !overlap(midMenu, ballRealOf(midBall)),
+    `panel=${JSON.stringify(midPanel)} menu=${JSON.stringify(midMenu)} reflow=${count('menu:reflow')}`);
+  // 继续拖到顶边：菜单顶边 clamp 生效 → menu:reflow → calcMenuRect → menu:layout
+  resetSent();
+  const tx = Math.max(wa.x + 4, Math.min(midX, wa.x + wa.width - 72));
+  const ty = wa.y + 4;
+  const bxNow = ball.getBounds(), sx2 = cursor.x, sy2 = cursor.y;
+  for (let i = 1; i <= 6; i++) {
+    cursor.x = Math.round(sx2 + (tx + 34 - sx2) * i / 6);
+    cursor.y = Math.round(sy2 + (ty + 34 - sy2) * i / 6);
+    await sleep(20);
+  }
+  await sleep(400);
+  const topMenu = menu.getBounds(), topPanel = panel.getBounds(), topBall = ball.getBounds();
+  ok('时序3 菜单顶边重定位：成对触发 menu:reflow + menu:layout',
     count('menu:reflow') >= 1 && count('menu:layout') >= 1,
     `reflow=${count('menu:reflow')} layout=${count('menu:layout')}`);
-  const pr = panel.getBounds(), mr = menu.getBounds(), br = ball.getBounds();
-  ok('菜单与快捷聊天面板零重叠（不顶边、不遮球）',
-    panel.isVisible() && !overlap(mr, pr) && !overlap(mr, br) && inWa(mr, wa) && inWa(pr, wa),
-    `menu=${JSON.stringify(mr)} panel=${JSON.stringify(pr)}`);
-  const ballCx = br.x + br.width / 2, ballCy = br.y + br.height / 2;
-  const dp = Math.hypot(pr.x + pr.width / 2 - ballCx, pr.y + pr.height / 2 - ballCy);
-  const dm = Math.hypot(mr.x + mr.width / 2 - ballCx, mr.y + mr.height / 2 - ballCy);
-  const panelAbove = pr.y + pr.height <= br.y + 12 && pr.y + pr.height / 2 < ballCy;
-  const menuLeft = mr.x + mr.width <= br.x + 12 && mr.x + mr.width / 2 < ballCx;
-  ok('右下角联合布局：面板在球上方 + 菜单在球左侧，且两者均贴近球',
-    dp <= 400 && (dm <= 220 || br.x - (mr.x + mr.width) <= 48) && panelAbove && menuLeft,
-    `panel=(${pr.x},${pr.y},${pr.width},${pr.height}) ball=(${br.x},${br.y}) d=${dp.toFixed(1)} above=${panelAbove} menu=(${mr.x},${mr.y},${mr.width},${mr.height}) d=${dm.toFixed(1)} left=${menuLeft}`);
-  ipcMain.emit('ball:collapse', {});
-  await sleep(400);
-  resetSent();
-  ipcMain.emit('ball:ctx-menu', {});
+  ok('时序3 顶边重定位只动菜单；面板仅在自身越界时按 calcPanelDir() 换向',
+    inWa(topMenu, wa) && !overlap(topMenu, ballRealOf(topBall)) && !overlap(topMenu, topPanel) &&
+    eqRect(topPanel, expectedPanel(topBall, wa)) &&
+    count('panel:hide') <= 1 && count('panel:layout') <= 1,
+    `menu=${JSON.stringify(topMenu)} panel=${JSON.stringify(topPanel)} expected=${JSON.stringify(expectedPanel(topBall, wa))} panel:hide=${count('panel:hide')} panel:layout=${count('panel:layout')}`);
+  ok('时序3 面板换向不因菜单顶边重定位额外触发（与 menu:reflow 次数无耦合）',
+    count('menu:reflow') >= 1 && count('panel:hide') <= 1,
+    `menu:reflow=${count('menu:reflow')} panel:hide=${count('panel:hide')}`);
+  ipcMain.emit('ball:drag-end', {});
   await sleep(120);
 
-  console.log('\n=== D. 四边 + 四角拖球菜单两阶段换向 ===');
-  const targets = [
-    ['上边', wa.x + Math.round(wa.width / 2), wa.y],
-    ['右上角', wa.x + wa.width - 1, wa.y],
-    ['右边', wa.x + wa.width - 1, wa.y + Math.round(wa.height / 2)],
-    ['右下角', wa.x + wa.width - 1, wa.y + wa.height - 1],
-    ['下边', wa.x + Math.round(wa.width / 2), wa.y + wa.height - 1],
-    ['左下角', wa.x, wa.y + wa.height - 1],
-    ['左边', wa.x, wa.y + Math.round(wa.height / 2)],
-    ['左上角', wa.x, wa.y],
+  console.log('\n=== D. 四角零重叠与方位（初始选址保证，绝不挪面板） ===');
+  const corners = [
+    ['右下角', wa.x + wa.width - 72, wa.y + wa.height - 72, 'panelAbove', 'menuLeft'],
+    ['左下角', wa.x + 4, wa.y + wa.height - 72, 'panelAbove', 'menuRight'],
+    ['右上角', wa.x + wa.width - 72, wa.y + 4, 'panelBelow', 'menuLeft'],
+    ['左上角', wa.x + 4, wa.y + 4, 'panelBelow', 'menuRight'],
   ];
-  let reflowCases = 0;
-  for (const [label, tx, ty] of targets) {
-    resetSent();
+  const moveBallTo = async (x, y) => {
     const bb = ball.getBounds();
     cursor.x = bb.x + 34; cursor.y = bb.y + 34;
-    ipcMain.emit('ball:ctx-menu', {});
-    await sleep(80);
     ipcMain.emit('ball:drag-start', {}, 34, 34);
-    const sx = cursor.x, sy = cursor.y;
+    const sxx = cursor.x, syy = cursor.y;
     for (let i = 1; i <= 6; i++) {
-      cursor.x = Math.round(sx + (tx - sx) * i / 6);
-      cursor.y = Math.round(sy + (ty - sy) * i / 6);
-      await sleep(20);
+      cursor.x = Math.round(sxx + (x + 34 - sxx) * i / 6);
+      cursor.y = Math.round(syy + (y + 34 - syy) * i / 6);
+      await sleep(18);
     }
-    await sleep(280);
-    const mr = menu.getBounds(), br = ball.getBounds();
-    const pr = panel.isVisible() ? panel.getBounds() : null;
-    const rCount = count('menu:reflow'), lCount = count('menu:layout');
-    const phaseOk = (rCount === 0 && lCount === 0) || (rCount >= 1 && lCount >= 1);
-    if (rCount >= 1) reflowCases++;
-    ok(`[${label}] 仅顶边/遮球时成对触发 menu:reflow + menu:layout`,
-      phaseOk, `reflow=${rCount} layout=${lCount}`);
-    ok(`[${label}] 菜单完整在 workArea 内、不遮球/面板`,
-      inWa(mr, wa) && !overlap(mr, br) && (!pr || !overlap(mr, pr)),
-      `menu=${JSON.stringify(mr)} ball=${JSON.stringify(br)} panel=${pr ? JSON.stringify(pr) : 'hidden'}`);
     ipcMain.emit('ball:drag-end', {});
-    await sleep(60);
+    await sleep(120);
+  };
+  for (const [label, cx, cy, pKey, mKey] of corners) {
+    await collapseAll();
+    await moveBallTo(cx, cy);
+    await expandPanelByDom();
+    ipcMain.emit('ball:ctx-menu', {});
+    await sleep(320);
+    const br = ball.getBounds(), pr = panel.getBounds(), mr = menu.getBounds();
+    const o = orientations(pr, mr, br);
+    console.log(`  ${label} ball=(${br.x},${br.y}) panel=(${pr.x},${pr.y},${pr.width},${pr.height}) d=${centerDist(pr, br).toFixed(1)} menu=(${mr.x},${mr.y},${mr.width},${mr.height}) d=${centerDist(mr, br).toFixed(1)}`);
+    ok(`[${label}] 面板 ${pKey === 'panelAbove' ? '在上' : '在下'} + 菜单 ${mKey === 'menuLeft' ? '在左' : '在右'}`,
+      o[pKey] && o[mKey], `panelAbove=${o.panelAbove} panelBelow=${o.panelBelow} menuLeft=${o.menuLeft} menuRight=${o.menuRight}`);
+    ok(`[${label}] 面板与菜单零重叠、不越界、不遮球真实域`,
+      !overlap(pr, mr) && !overlap(mr, ballRealOf(br)) && !overlap(panelOpaqueOf(pr), ballRealOf(br)) &&
+      inWa(pr, wa) && inWa(mr, wa),
+      `panel=${JSON.stringify(pr)} menu=${JSON.stringify(mr)} ball=${JSON.stringify(br)}`);
   }
-  ok('四边+角落共触发 ≥4 次两阶段换向重弹', reflowCases >= 4, `cases=${reflowCases}`);
-  resetSent();
-  const layoutAfterEnd = count('menu:layout');
-  await sleep(400);
-  ok('finishDrag 清理 menuReflowTimer（拖拽结束后无迟到重弹）',
-    count('menu:layout') === layoutAfterEnd,
-    `afterEnd=${count('menu:layout') - layoutAfterEnd}`);
+
+  console.log('\n=== E. BUG-2：右键菜单置顶勾选框勾号真渲染与 14 主题对比度 ===');
+  // 回到右下角并展开菜单，避免拖拽残留状态影响 DOM 测试
+  await collapseAll();
+  await moveBallTo(wa.x + wa.width - 72, wa.y + wa.height - 72);
+  ipcMain.emit('ball:ctx-menu', {});
+  await sleep(250);
+  const aotState = () => menu.webContents.executeJavaScript(`(() => {
+    const chk = document.querySelector('.fb-ctx-aot');
+    const cs = getComputedStyle(chk, '::after');
+    return { checked: chk.checked, opacity: cs.opacity,
+      tick: cs.borderLeftColor, bg: getComputedStyle(chk).backgroundColor };
+  })()`);
+  const st0 = await aotState();
+  ok('勾选态 checked=true 时 ::after opacity=1、勾号与底色明显可辨',
+    st0.checked === true && st0.opacity === '1' && st0.tick !== st0.bg, JSON.stringify(st0));
+  const themes = ['galaxy', 'wechat', 'dark', 'azure', 'frost', 'cyber', 'sand', 'indigo', 'pine', 'ember', 'rose', 'vibrant', 'graphite', 'aura'];
+  let minCr = 99, minTheme = '';
+  const measured = [];
+  for (const theme of themes) {
+    menu.webContents.send('theme:apply', { theme, immediate: true });
+    await sleep(90);
+    const st = await aotState();
+    const cr = contrast(st.tick, st.bg);
+    if (cr !== null && cr < minCr) { minCr = cr; minTheme = theme; }
+    measured.push(`${theme}:${cr === null ? 'n/a' : cr.toFixed(2)}`);
+    ok(`[${theme}] 勾选态勾号对比度 ≥4.5:1`, st.checked && st.opacity === '1' && cr !== null && cr >= 4.5,
+      `tick=${st.tick} bg=${st.bg} CR=${cr === null ? 'n/a' : cr.toFixed(2)}`);
+  }
+  console.log(`  14 主题实测对比度：${measured.join('  ')}  最小=${minCr.toFixed(2)} (${minTheme})`);
+  await menu.webContents.executeJavaScript(`document.querySelector('.fb-ctx-aot').click()`);
+  await sleep(80);
+  const stOff = await aotState();
+  ok('取消勾选后 checked=false 且 ::after opacity=0', stOff.checked === false && stOff.opacity === '0', JSON.stringify(stOff));
+  await menu.webContents.executeJavaScript(`document.querySelector('.fb-ctx-aot').click()`);
+  await sleep(80);
+  const stOn = await aotState();
+  ok('再次勾选后 checked=true、::after opacity=1 且对比度 ≥4.5:1',
+    stOn.checked === true && stOn.opacity === '1' && (contrast(stOn.tick, stOn.bg) ?? 0) >= 4.5,
+    `tick=${stOn.tick} bg=${stOn.bg} CR=${(contrast(stOn.tick, stOn.bg) ?? 0).toFixed(2)}`);
+  ok('勾号 CSS 使用 --color-primary-text（与球内图标同源）且含全局 checkbox 规则',
+    /\.fb-ctx-aot-row input::after\{[^}]*border-left:2px solid var\(--color-primary-text\)/.test(rendererSrc) &&
+    /input\[type='checkbox'\]:checked::after\{[^}]*border-left-color:var\(--color-primary-text\)/.test(rendererSrc));
 
   console.log('\n============================================================');
   console.log(`断言：${pass} 通过 / ${fail} 失败`);

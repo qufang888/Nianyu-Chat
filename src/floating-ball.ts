@@ -223,11 +223,18 @@ function baseCSS(): string {
     margin:0;flex-shrink:0;display:inline-grid;place-content:center;vertical-align:middle;
     border:1px solid var(--color-border);border-radius:4px;background:var(--color-input-bg);}
   .fb-ctx-aot-row input:checked{background:var(--color-primary);border-color:var(--color-primary);}
+  /* v3.0.62 BUG-2：勾号必须用主色背景上的前景色 --color-primary-text；
+     旧 --color-primary-ink 未染色时恒等于 --color-primary，导致勾号与底色同色「消失」。
+     悬浮球独立文档的 --color-primary-text 由 setupTheme 按主题对比度染色（≥4.5:1）。 */
   .fb-ctx-aot-row input::after{content:'';width:7px;height:4px;opacity:0;
-    border-left:2px solid var(--color-primary-ink,var(--color-text));
-    border-bottom:2px solid var(--color-primary-ink,var(--color-text));
+    border-left:2px solid var(--color-primary-text);
+    border-bottom:2px solid var(--color-primary-text);
     transform:rotate(-45deg) translate(.5px,-1px);}
   .fb-ctx-aot-row input:checked::after{opacity:1;}
+  input[type='checkbox']:checked::after{
+    border-left-color:var(--color-primary-text);
+    border-bottom-color:var(--color-primary-text);
+    opacity:1;}
 
   /* v2.3.122：毛玻璃效果开关（原「毛玻璃」主题的悬浮球观感，现为每主题开关）。
      面板/行悬停/置顶行随开关叠加半透明（color-mix 只降 alpha、保留主题自身配色），
@@ -298,9 +305,94 @@ function injectCSS(): HTMLElement {
 }
 
 // ===== 主题同步（三窗各自刷新）=====
+/** 解析 CSS #rgb / #rrggbb / rgb(r,g,b) 为 [r,g,b]，非法返回 null */
+function parseCssRgb(color: string): [number, number, number] | null {
+  const s = (color || '').trim();
+  if (s.startsWith('#')) {
+    let h = s.slice(1);
+    if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+    if (!/^[0-9a-fA-F]{6}$/.test(h)) return null;
+    return [
+      parseInt(h.slice(0, 2), 16),
+      parseInt(h.slice(2, 4), 16),
+      parseInt(h.slice(4, 6), 16),
+    ];
+  }
+  const m = s.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
+/** WCAG 2.x 对比度（1~21）；任一色非法返回 null */
+function contrastOfCssColors(a: string, b: string): number | null {
+  const ca = parseCssRgb(a);
+  const cb = parseCssRgb(b);
+  if (!ca || !cb) return null;
+  const lum = (c: [number, number, number]): number => {
+    const [r, g, bl] = c.map((v) => {
+      const n = v / 255;
+      return n <= 0.03928 ? n / 12.92 : Math.pow((n + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const la = lum(ca), lb = lum(cb);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/**
+ * v3.0.62 BUG-2：悬浮球独立文档没有主窗的运行时染色逻辑，
+ * 勾选框勾号改用 --color-primary-text 后，14 套主题下仍有若干浅色主色
+ * 与原 --color-primary-text 对比度 <4.5:1（如 wechat 2.38、dark 2.75、frost 4.49）。
+ * 这里按目标主题（含 aura 自定义主色）实时染色 --color-primary-text：
+ * 原值已 ≥4.5:1 时不动；否则在 #ffffff / #000000 中取对比更高者
+ * （数学下限 ≥4.58:1，任何主色均满足无障碍要求），保证勾号在 :checked 底色上清晰可见。
+ * 用离屏探针读取目标主题令牌并禁 transition，避免读到 @property 0.3s 插值中间值，
+ * 也不打断真实窗口的主题过渡。
+ */
+function ensurePrimaryTextContrast(theme: string, auraAccent?: string): void {
+  const root = document.documentElement;
+  const validAccent = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(auraAccent || '') ? auraAccent! : '';
+  const probe = document.createElement('div');
+  probe.setAttribute('data-theme', theme);
+  probe.style.cssText = 'position:fixed;left:-9999px;top:-9999px;transition:none!important;';
+  root.appendChild(probe);
+  let primary = '';
+  let primaryText = '';
+  try {
+    const cs = getComputedStyle(probe);
+    primary = cs.getPropertyValue('--color-primary').trim();
+    primaryText = cs.getPropertyValue('--color-primary-text').trim();
+  } finally {
+    probe.remove();
+  }
+  if (theme === 'aura') {
+    if (validAccent) {
+      root.style.setProperty('--aura-accent', validAccent);
+      root.style.setProperty('--color-primary', validAccent);
+      primary = validAccent;
+    } else {
+      root.style.removeProperty('--aura-accent');
+      root.style.removeProperty('--color-primary');
+    }
+  } else {
+    root.style.removeProperty('--aura-accent');
+    root.style.removeProperty('--color-primary');
+  }
+  const cr = contrastOfCssColors(primary, primaryText);
+  if (cr !== null && cr >= 4.5) {
+    root.style.removeProperty('--color-primary-text');
+    return;
+  }
+  const white = contrastOfCssColors(primary, '#ffffff') ?? 0;
+  const black = contrastOfCssColors(primary, '#000000') ?? 0;
+  root.style.setProperty('--color-primary-text', white >= black ? '#ffffff' : '#000000');
+}
+
 function setupTheme(onChanged?: () => void): void {
-  function applyTheme(theme?: string): void {
-    document.documentElement.setAttribute('data-theme', theme || 'galaxy');
+  function applyTheme(theme?: string, auraAccent?: string): void {
+    const t = theme || 'galaxy';
+    document.documentElement.setAttribute('data-theme', t);
+    ensurePrimaryTextContrast(t, auraAccent);
   }
   // v2.3.122：毛玻璃效果开关全局同步（与主窗 ThemeContext 的 data-glass 一致）
   function applyGlass(settings: any): void {
@@ -321,7 +413,7 @@ function setupTheme(onChanged?: () => void): void {
       if (currentTheme) applyTheme(currentTheme);
       api.getSettings()
         .then((s: any) => {
-          applyTheme(s?.theme);
+          applyTheme(s?.theme, s?.auraAccent);
           applyGlass(s);
           applyAnim(s);
           // v3.0.31：字体切换即时同步（导入不改字体；选择后经 settings:changed 到达这里）
