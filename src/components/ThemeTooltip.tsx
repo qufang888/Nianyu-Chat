@@ -90,85 +90,24 @@ export function computeTooltipPosition(
   const centerX = cx - tipW / 2;
   const centerY = cy - tipH / 2;
 
-  // v3.0.63 BUG-2：左侧导航图标气泡强制在图标右侧，不受主内容区障碍挤压；
-  // y 按锚点垂直居中并做视口钳制，placement 恒定 'right'（箭头朝左指向图标）。
-  if (zone === 'LEFT_NAV') {
-    const x = Math.max(TOOLTIP_EDGE, Math.min(rightX, viewW - tipW - TOOLTIP_EDGE));
-    const y = Math.max(TOOLTIP_EDGE, Math.min(centerY, viewH - tipH - TOOLTIP_EDGE));
-    return { x, y, placement: 'right' };
-  }
-
-  // 按优先级生成候选位置
-  const candidates: { x: number; y: number; placement: TooltipPlacement }[] = [];
-  for (const placement of priority) {
-    switch (placement) {
-      case 'bottom':
-        candidates.push({ x: centerX, y: bottomY, placement: 'bottom' });
-        break;
-      case 'top':
-        candidates.push({ x: centerX, y: topY, placement: 'top' });
-        break;
-      case 'left':
-        // 左侧居中，以及上下滑动档
-        candidates.push({ x: leftX, y: centerY, placement: 'left' });
-        candidates.push({ x: leftX, y: bottomY, placement: 'left' });
-        candidates.push({ x: leftX, y: topY, placement: 'left' });
-        break;
-      case 'right':
-        // 右侧居中，以及上下滑动档
-        candidates.push({ x: rightX, y: centerY, placement: 'right' });
-        candidates.push({ x: rightX, y: bottomY, placement: 'right' });
-        candidates.push({ x: rightX, y: topY, placement: 'right' });
-        break;
-    }
-  }
-
-  // v3.0.62 BUG-5：纵向停靠档（对齐锚点左/右缘），让工具栏按钮的气泡紧贴按钮而不必居中压到相邻控件
-  candidates.push(
-    { x: anchor.left, y: bottomY, placement: 'bottom' },
-    { x: anchor.left + anchor.width - tipW, y: bottomY, placement: 'bottom' },
-    { x: anchor.left, y: topY, placement: 'top' },
-    { x: anchor.left + anchor.width - tipW, y: topY, placement: 'top' }
-  );
-
+  // v3.0.64：气泡位置唯一真源 = 「区域固定方向 + 锚点几何」，**彻底移除障碍避让与打分**。
+  // 旧版把新出现的弹窗/搜索面板当作障碍，会把标题栏按钮气泡甩到窗口底部几百像素外；
+  // 用户硬约束：① 贴近目标（默认 8px 间距）；② 位置固定，不因其它弹窗出现而改变；
+  // ③ 箭头方向必须与最终几何一致。obstacles 参数保留仅为兼容既有调用方，不再参与计算。
+  void obstacles;
+  const FIXED_PLACEMENT: Record<TooltipZone, TooltipPlacement> = {
+    LEFT_NAV: 'right',       // 左侧导航图标 → 图标右侧
+    TOP_TOOLBAR: 'bottom',   // 顶部工具栏（含主窗最小化/最大化/关闭）→ 按钮正下方
+    BOTTOM_TOOLBAR: 'top',   // 底部工具栏 → 按钮正上方
+    RIGHT_PANEL: 'left',     // 右侧面板 → 锚点左侧
+    DEFAULT: 'bottom',       // 默认 → 锚点正下方，不足时按 priority 翻转
+  };
   const clampPos = (x: number, y: number) => ({
-    x: Math.max(TOOLTIP_EDGE, Math.min(x, viewW - tipW - TOOLTIP_EDGE)),
-    y: Math.max(TOOLTIP_EDGE, Math.min(y, viewH - tipH - TOOLTIP_EDGE)),
+    x: Math.max(TOOLTIP_EDGE, Math.min(x, Math.max(TOOLTIP_EDGE, viewW - tipW - TOOLTIP_EDGE))),
+    y: Math.max(TOOLTIP_EDGE, Math.min(y, Math.max(TOOLTIP_EDGE, viewH - tipH - TOOLTIP_EDGE))),
   });
-  const overlapArea = (x: number, y: number): number => {
-    let area = 0;
-    for (let j = 0; j < (obstacles?.length || 0); j++) {
-      const o = obstacles![j];
-      const ox = Math.min(x + tipW, o.right) - Math.max(x, o.left);
-      const oy = Math.min(y + tipH, o.bottom) - Math.max(y, o.top);
-      if (ox > 2 && oy > 2) area += ox * oy;
-    }
-    return area;
-  };
-  const inView = (x: number, y: number) =>
-    x >= TOOLTIP_EDGE && y >= TOOLTIP_EDGE &&
-    x + tipW <= viewW - TOOLTIP_EDGE && y + tipH <= viewH - TOOLTIP_EDGE;
-  /** 气泡中心到锚点中心的欧氏距离（越小越贴近锚点） */
-  const anchorDist = (x: number, y: number) =>
-    Math.hypot(x + tipW / 2 - cx, y + tipH / 2 - cy);
-  /** 与锚点自身重叠面积：气泡绝不可盖住触发它的控件（视口钳制时尤其容易压回锚点上） */
-  const anchorOverlap = (x: number, y: number): number => {
-    const ox = Math.min(x + tipW, anchor.left + anchor.width) - Math.max(x, anchor.left);
-    const oy = Math.min(y + tipH, anchor.bottom) - Math.max(y, anchor.top);
-    return ox > 1 && oy > 1 ? ox * oy : 0;
-  };
-
-  /**
-   * v3.0.62 BUG-5：placement 必须由**最终坐标与锚点的几何关系**推导，
-   * 不能沿用候选生成时的名义方向（视口钳制/滑动档可能让实际方位与名义方向相反，
-   * 导致箭头朝上但锚点在下方）。
-   */
+  /** 按最终坐标与锚点的几何分离关系推导箭头方向（斜向取净距较小边） */
   const derivePlacement = (x: number, y: number): TooltipPlacement => {
-    const tx = x + tipW / 2;
-    const ty = y + tipH / 2;
-    // v3.0.63 BUG-2：先按**实际几何完全分离关系**判定箭头方向。
-    // 旧实现先判 y >= anchor.bottom - 2 → 'bottom'，导致气泡明明整体在锚点右侧、
-    // 只是底边对齐时箭头却朝上，正好复现「目标在左边、箭头朝上」的错位。
     const sepRight = x >= anchor.left + anchor.width - 2;
     const sepLeft = x + tipW <= anchor.left + 2;
     const sepBottom = y >= anchor.bottom - 2;
@@ -176,93 +115,39 @@ export function computeTooltipPosition(
     const hSep: TooltipPlacement | null = sepRight ? 'right' : sepLeft ? 'left' : null;
     const vSep: TooltipPlacement | null = sepBottom ? 'bottom' : sepTop ? 'top' : null;
     if (hSep && vSep) {
-      // 斜向完全分离：箭头挂在离锚点更近的那条边，取水平/垂直净距较小者
       const hGap = sepRight ? x - (anchor.left + anchor.width) : anchor.left - (x + tipW);
       const vGap = sepBottom ? y - anchor.bottom : anchor.top - (y + tipH);
       return hGap <= vGap ? hSep : vSep;
     }
     if (hSep) return hSep;
     if (vSep) return vSep;
-    // 无完全分离（部分重叠 / 视口钳制压近）：按气泡中心与锚点中心的主轴距离择优
-    const dx = tx - cx;
-    const dy = ty - cy;
+    const dx = x + tipW / 2 - cx;
+    const dy = y + tipH / 2 - cy;
     return Math.abs(dy) >= Math.abs(dx) ? (dy >= 0 ? 'bottom' : 'top') : (dx >= 0 ? 'right' : 'left');
   };
-  const withPlacement = (x: number, y: number) => ({ x, y, placement: derivePlacement(x, y) });
+  const candidateFor = (p: TooltipPlacement) => {
+    switch (p) {
+      case 'bottom': return { x: centerX, y: bottomY };
+      case 'top': return { x: centerX, y: topY };
+      case 'left': return { x: leftX, y: centerY };
+      case 'right': return { x: rightX, y: centerY };
+    }
+  };
+  const fits = (x: number, y: number) =>
+    x >= TOOLTIP_EDGE && y >= TOOLTIP_EDGE &&
+    x + tipW <= viewW - TOOLTIP_EDGE && y + tipH <= viewH - TOOLTIP_EDGE;
 
-  // v3.0.62：在同样零遮挡的候选中按「离锚点最近 + 区域方向偏好」打分，
-  // 避免候选排序把气泡甩到窗口中间（优先级只作为 ≤36px 的软偏好，距离优先）。
-  const priorityOf = (placement: TooltipPlacement) => priority.indexOf(placement);
-  const score = (x: number, y: number, placement: TooltipPlacement) =>
-    anchorDist(x, y) + Math.min(36, Math.max(0, priorityOf(placement)) * 8);
-
-  // 障碍避让：选完整落在视口内、既盖不到锚点也遮不到障碍、且最贴近锚点的位置
-  if (obstacles && obstacles.length > 0) {
-    const all = candidates.map((c) => ({ ...c, ...clampPos(c.x, c.y) }));
-    let best: { x: number; y: number; placement: TooltipPlacement } | null = null;
-    let bestScore = Number.POSITIVE_INFINITY;
-    for (const c of all) {
-      if (!inView(c.x, c.y) || overlapArea(c.x, c.y) > 0 || anchorOverlap(c.x, c.y) > 0) continue;
-      const sc = score(c.x, c.y, c.placement);
-      if (sc < bestScore) { best = c; bestScore = sc; }
-    }
-    if (best) return withPlacement(best.x, best.y);
-    // v3.0.60（QueueDock 气泡遮挡面板根因）：沿锚点两侧补充纵向滑动档，
-    // 按「不盖锚点 → 不遮障碍 → 就近」择优
-    const clamped: { x: number; y: number; placement: TooltipPlacement }[] = [...all];
-    const sideX = [clampPos(leftX, centerY).x, clampPos(rightX, centerY).x];
-    const sideY = [
-      anchor.top - TOOLTIP_GAP, anchor.bottom - tipH + TOOLTIP_GAP,
-      anchor.top - tipH - TOOLTIP_GAP, anchor.bottom + TOOLTIP_GAP,
-      TOOLTIP_EDGE, viewH - tipH - TOOLTIP_EDGE,
-    ];
-    for (const o of obstacles) {
-      sideY.push(o.top - tipH - TOOLTIP_GAP, o.bottom + TOOLTIP_GAP);
-    }
-    for (const x of sideX) {
-      for (const y of sideY) {
-        const p = clampPos(x, y);
-        clamped.push({ x: p.x, y: p.y, placement: x < cx ? 'left' : 'right' });
-      }
-    }
-    let bestAnchor = Number.POSITIVE_INFINITY;
-    let bestArea = Number.POSITIVE_INFINITY;
-    let bestSc = Number.POSITIVE_INFINITY;
-    for (const c of clamped) {
-      const ao = anchorOverlap(c.x, c.y);
-      const area = overlapArea(c.x, c.y);
-      const sc = score(c.x, c.y, c.placement);
-      if (ao < bestAnchor || (ao === bestAnchor && (area < bestArea || (area === bestArea && sc < bestSc)))) {
-        best = c; bestAnchor = ao; bestArea = area; bestSc = sc;
-      }
-    }
-    if (best) return withPlacement(best.x, best.y);
+  // 固定方向优先；仅当该方向完全越出视口时，才按区域优先级选择下一个可行方向
+  const order: TooltipPlacement[] = [FIXED_PLACEMENT[zone]];
+  for (const p of priority) if (!order.includes(p)) order.push(p);
+  for (const p of order) {
+    const raw = candidateFor(p);
+    const pos = clampPos(raw.x, raw.y);
+    if (fits(pos.x, pos.y)) return { ...pos, placement: derivePlacement(pos.x, pos.y) };
   }
-
-  // 无障碍或所有候选被占：在视口内按「不盖锚点 + 就近 + 区域方向偏好」择优
-  let best: { x: number; y: number; placement: TooltipPlacement } | null = null;
-  let bestAnchor = Number.POSITIVE_INFINITY;
-  let bestScore = Number.POSITIVE_INFINITY;
-  for (const c of candidates) {
-    const p = clampPos(c.x, c.y);
-    if (!inView(p.x, p.y)) continue;
-    const ao = anchorOverlap(p.x, p.y);
-    const sc = score(p.x, p.y, c.placement);
-    if (ao < bestAnchor || (ao === bestAnchor && sc < bestScore)) {
-      best = { ...c, ...p }; bestAnchor = ao; bestScore = sc;
-    }
-  }
-  if (best) return withPlacement(best.x, best.y);
-
-  // 回退：原钳制逻辑（下方优先，不足则上方）
-  let x = anchor.left + anchor.width / 2 - tipW / 2;
-  let y = anchor.bottom + TOOLTIP_GAP;
-  if (y + tipH > viewH - TOOLTIP_EDGE) {
-    y = anchor.top - tipH - TOOLTIP_GAP;
-  }
-  x = Math.max(TOOLTIP_EDGE, Math.min(x, viewW - tipW - TOOLTIP_EDGE));
-  y = Math.max(TOOLTIP_EDGE, Math.min(y, viewH - tipH - TOOLTIP_EDGE));
-  return withPlacement(x, y);
+  // 极端小视口兜底：固定方向 + 视口钳制
+  const fallback = clampPos(centerX, bottomY);
+  return { ...fallback, placement: derivePlacement(fallback.x, fallback.y) };
 }
 
 const TitleTooltipHost: React.FC = () => {
@@ -296,36 +181,15 @@ const TitleTooltipHost: React.FC = () => {
   useLayoutEffect(() => {
     if (!ui.shown || !tip || !tipElRef.current) return;
     const el = tipElRef.current;
-    let obstacles: ObstacleRect[] | undefined;
-    try {
-      const anchorEl = activeRef.current;
-      // v3.0.62 BUG-2：同一工具栏/区域内的相邻按钮不视为障碍，否则顶部工具栏
-      // 三个小按钮互相把气泡挤到窗口中间。仅避让其它区域的可交互面板/内容。
-      const anchorZone = anchorEl?.closest('[data-zone]') || null;
-      const rects: ObstacleRect[] = [];
-      const nodes = document.querySelectorAll<HTMLElement>(
-        'button, a, input, textarea, select, [role="button"], [role="option"], [data-custom-title], [data-zone]'
-      );
-      nodes.forEach((n) => {
-        if (n === anchorEl) return;
-        if (anchorEl && (anchorEl.contains(n) || n.contains(anchorEl))) return;
-        if (anchorZone && anchorZone.contains(n)) return;
-        const r = n.getBoundingClientRect();
-        if (r.width > 0 && r.height > 0) {
-          rects.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
-        }
-      });
-      obstacles = rects;
-    } catch {
-      obstacles = undefined;
-    }
+    // v3.0.64：不再收集任何障碍。气泡位置只由锚点 + 区域固定方向决定，
+    // 新弹窗/搜索面板出现绝不改变同一按钮的气泡位置（用户硬约束「位置固定」）。
     const result = computeTooltipPosition(
       tip.anchor,
       el.offsetWidth,
       el.offsetHeight,
       window.innerWidth,
       window.innerHeight,
-      obstacles,
+      undefined,
       tip.zone,
     );
     pos.request({ x: result.x, y: result.y, placement: result.placement }, (a, b) =>

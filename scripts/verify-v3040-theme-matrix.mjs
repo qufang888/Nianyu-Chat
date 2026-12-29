@@ -578,12 +578,15 @@ try {
   ok('文字色 19 条 :root transition 统一走 var(--theme-transition)（0.3s linear，无二次缓动）',
     protectedLines.every((l) => !l.startsWith('MISSING:') &&
       cTrans.includes(l.replace(/var\(--transition\)/g, 'var(--theme-transition)'))));
-  ok('--transition 定义与三个 blur 0.4s 条目逐字不动，且 --theme-transition 为 0.3s linear',
+  // v3.0.64：三个 blur 由 0.4s ease 收紧为 var(--theme-transition)（0.3s linear），
+  // 与全量颜色令牌同起同止，消除主题切换尾段不同步造成的色阶跳变。
+  ok('--transition 定义与三个 blur 0.3s linear 条目逐字不动，且 --theme-transition 为 0.3s linear',
     cTrans.startsWith(hTrans.split('\n')[0]) &&
     curVars.includes('--theme-transition: calc(0.3s * var(--anim-speed, 1)) linear;') &&
-    ['--blur calc(0.4s * var(--anim-speed, 1)) ease',
-     '--window-bg-blur calc(0.4s * var(--anim-speed, 1)) ease',
-     '--titlebar-blur calc(0.4s * var(--anim-speed, 1)) ease'].every((s) => cTrans.includes(s)));
+    ['--blur var(--theme-transition)',
+     '--window-bg-blur var(--theme-transition)',
+     '--titlebar-blur var(--theme-transition)'].every((s) => cTrans.includes(s)) &&
+    !/--blur calc\(0\.4s/.test(cTrans));
   // v3.0.60：原 6 处中第 1485 行 `.idle-awaiting-skip { transition: var(--transition); }`
   // 属双缓动根因，**有意删除**；其余 5 处元素级文字色过渡逐字不动（按内容匹配，不受行号漂移影响）。
   const fiveProtected = [233, 342, 2388, 3071, 3478].map((n) => headIndex.split('\n')[n - 1].trim());
@@ -593,9 +596,10 @@ try {
     .replace(/\/\*[\s\S]*?\*\//g, '');
   ok('「我不回复」按钮已移除元素级 transition（消除双缓动）', !!skipBlock && !/transition:/.test(skipBlock));
   // v3.0.53 追加 --color-nav-active-bg，v3.0.55 补注册 7 个纯色 token（共 +36 条）；
-  // v3.0.63 BUG-1 新增 1 条 --color-checkbox-check（勾号 AA 前景，同为 0.3s linear，共 +37 条）
-  ok('protected 19 项 + 3 blur 保持原有 33 条 transition 且仅追加 37 条（含 v3.0.63 勾号 AA 令牌）',
-    (cTrans.match(/var\(--theme-transition\)/g) || []).length === (hTrans.match(/var\(--transition\)/g) || []).length + 37,
+  // v3.0.63 BUG-1 新增 1 条 --color-checkbox-check（+37）；
+  // v3.0.64 3 个 blur 令牌由 0.4s ease 统一为 var(--theme-transition)（+3）并新增 --auto-contrast-flip-bg（+1），共 +41 条
+  ok('protected 19 项 + 3 blur 保持原有 33 条 transition 且仅追加 41 条（含 v3.0.63/64 令牌与统一 0.3s linear）',
+    (cTrans.match(/var\(--theme-transition\)/g) || []).length === (hTrans.match(/var\(--transition\)/g) || []).length + 41,
     `head=${(hTrans.match(/var\(--transition\)/g) || []).length} cur=${(cTrans.match(/var\(--theme-transition\)/g) || []).length}`);
   // 27 个新增 @property 注册存在性（3 纯色 + 20 停靠点 + 4 毛玻璃 aura 停靠点，拦截漏注册/瞬跳回归）
   const NEW_PROPS = ['--titlebar-border','--titlebar-btn-hover','--titlebar-close-hover-bg',

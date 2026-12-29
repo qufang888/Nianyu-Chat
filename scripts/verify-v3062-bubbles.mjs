@@ -87,8 +87,11 @@ ok('小窗与主窗标题栏 .ctb-right 标注 data-zone="TOP_TOOLBAR"',
   /<div className="ctb-right" data-zone="TOP_TOOLBAR">/.test(titlebarSrc));
 ok('ThemeTooltip 用 el.closest("[data-zone]") 读取区域',
   /el\.closest\('\[data-zone\]'\)/.test(tooltipSrc));
-ok('ThemeTooltip 障碍避让排除同区域相邻按钮',
-  /const anchorZone = anchorEl\?\.closest\('\[data-zone\]'\)/.test(tooltipSrc));
+// v3.0.64：气泡位置固定化，彻底移除障碍避让，新弹窗绝不改变气泡生成位置
+ok('ThemeTooltip 已移除障碍避让（气泡位置固定，不随新弹窗变化）',
+  !/const anchorZone = anchorEl\?\.closest\('\[data-zone\]'\)/.test(tooltipSrc) &&
+  !/overlapArea/.test(tooltipSrc) &&
+  /void obstacles;/.test(tooltipSrc));
 ok('.theme-tooltip-arrow 四向箭头均指向锚点（左右不再错误 rotate）',
   ["bottom", "top", "left", "right"].every((p) =>
     new RegExp(`\\.theme-tooltip\\[data-placement="${p}"\\] \\.theme-tooltip-arrow`).test(css)) &&

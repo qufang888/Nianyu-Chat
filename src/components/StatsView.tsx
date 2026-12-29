@@ -8,6 +8,7 @@ import { AvatarImg } from './ChatList';
 import CustomScrollArea from './CustomScrollArea';
 import { normalizeRelation, RELATION_LABELS } from '../types';
 import { isGroupEnabled, getAnimSpeed } from '../utils/animControl';
+import { useRetract } from '../hooks/useRetract';
 import {
   arcPath,
   buildPiePalette,
@@ -796,6 +797,9 @@ const PieChart: React.FC<{
   const totalSpan = geo.length > 0 ? geo[geo.length - 1].start + geo[geo.length - 1].span : 0;
 
   const hovered = geo.find((g) => g.slice.key === hoverKey) || null;
+  // v3.0.64：饼图悬浮气泡补齐 linear 缩回动画（theme 分组总控）
+  const tipUi = useRetract(hovered ? hovered.slice.key : null, 160, 'theme');
+  const tipHovered = tipUi.shown ? geo.find((g) => g.slice.key === tipUi.shown) || null : null;
 
   return (
     <div className="stats-pie-wrap">
@@ -857,24 +861,24 @@ const PieChart: React.FC<{
             {total}
           </text>
         </svg>
-        {hovered && (
+        {tipHovered && (
           <div
-            className="stats-pie-tip"
+            className={`stats-pie-tip${tipUi.leaving ? ' leaving' : ''}`}
             style={{
               left: '50%',
               top: 0,
               transform: 'translate(-50%, -8px)',
             }}
           >
-            <div className="stats-tip-name">{hovered.slice.name}</div>
+            <div className="stats-tip-name">{tipHovered.slice.name}</div>
             {/* 文字色按扇区实际颜色计算，保证 AA 对比度（浅色扇区也能看清） */}
             <div
               className="stats-tip-val"
-              style={tooltipValueStyle(hovered.slice.color)}
+              style={tooltipValueStyle(tipHovered.slice.color)}
             >
               {t('stats.tipTokens', {
-                n: hovered.slice.tokens,
-                p: ((Number.isFinite(hovered.slice.ratio) ? hovered.slice.ratio : 0) * 100).toFixed(1),
+                n: tipHovered.slice.tokens,
+                p: ((Number.isFinite(tipHovered.slice.ratio) ? tipHovered.slice.ratio : 0) * 100).toFixed(1),
               })}
             </div>
           </div>

@@ -726,6 +726,10 @@ export const ChatWindow: React.FC<{
 
   const moreMenu = useRetract(moreOpen ? morePos : null);
 
+  // v3.0.64：全量气泡缩回动画补齐——@提及候选与好感度气泡此前只有弹出动画、关闭瞬间消失
+  const mentionUi = useRetract(showMention && members.length > 0 ? true : null);
+  const affinityUi = useRetract(affinityPop ? true : null, 160, 'loading');
+
   const [observerMembers, setObserverMembers] = useState<Role[]>([]);
 
   // 群聊内各角色当前心情（头像旁小字显示）
@@ -1339,6 +1343,14 @@ export const ChatWindow: React.FC<{
   // v2.3.48：永久关闭更新提醒（设置项 disableUpdateReminder）——开启后聊天界面不显示更新提示条
 
   const [updateReminderOff, setUpdateReminderOff] = useState(false);
+
+  // v3.0.64：更新提示条补齐 linear 缩回动画（toast 分组总控）
+  const updateBannerShown =
+    !!updateSt && !updateReminderOff &&
+    (updateSt.state === 'available' || updateSt.state === 'downloading' ||
+      updateSt.state === 'verifying' || updateSt.state === 'downloaded') &&
+    updateSt.latestVersion !== dismissedVer;
+  const updateUi = useRetract(updateBannerShown ? true : null, 160, 'toast');
 
   useEffect(() => {
 
@@ -3631,6 +3643,7 @@ export const ChatWindow: React.FC<{
   // 拖悬于输入区时给 body 挂 ny-drop-chat 类 → 全窗「快速导入」遮罩让位（CSS 隐藏）。
 
   const [dragOver, setDragOver] = useState(false);
+  const dropHintUi = useRetract(dragOver ? true : null);
 
   const dragDepth = useRef(0);
 
@@ -4996,15 +5009,9 @@ export const ChatWindow: React.FC<{
 
           v2.3.48：设置中「关闭更新提醒」开启后整个提示条不再显示（设置页手动检查不受影响） */}
 
-      {updateSt &&
+      {updateUi.shown && updateSt && (
 
-        !updateReminderOff &&
-
-        (updateSt.state === 'available' || updateSt.state === 'downloading' || updateSt.state === 'verifying' || updateSt.state === 'downloaded') &&
-
-        updateSt.latestVersion !== dismissedVer && (
-
-          <div className="update-banner">
+          <div className={`update-banner${updateUi.leaving ? ' leaving' : ''}`}>
 
             <span className="update-banner-text">
 
@@ -6507,7 +6514,7 @@ export const ChatWindow: React.FC<{
 
       >
 
-        {dragOver && <div className="drop-hint">📎 {t('chat.dropToAdd')}</div>}
+        {dropHintUi.shown && <div className={`drop-hint${dropHintUi.leaving ? ' leaving' : ''}`}>📎 {t('chat.dropToAdd')}</div>}
 
         {pendingImages.length > 0 && (
 
@@ -6574,9 +6581,9 @@ export const ChatWindow: React.FC<{
 
         </button>
 
-        {showMention && members.length > 0 && (
+        {mentionUi.shown && members.length > 0 && (
 
-          <div className="mention-pop">
+          <div className={`mention-pop${mentionUi.leaving ? ' leaving' : ''}`}>
 
             {members.map((r) => (
 
@@ -7237,7 +7244,7 @@ export const ChatWindow: React.FC<{
         />
       )}
 
-      {affinityPop && <div className="affinity-pop">{affinityPop}</div>}
+      {affinityUi.shown && <div className={`affinity-pop${affinityUi.leaving ? ' leaving' : ''}`}>{affinityPop}</div>}
 
       {(eventState || eventLoading) && (
 

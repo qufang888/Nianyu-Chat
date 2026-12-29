@@ -42,9 +42,9 @@ function cardToRole(p: ParsedCharacter, defaultName: string): Role {
 }
 
 // 首次启动向导：主题 → 模型(必填) → 世界书 → 角色卡导入 → 自我身份
-// v3.0.63 BUG-3：onDone 可携带 needModel 标志，由常驻 App 弹出 3s linear 底部提示
-// （向导卸载后自身 ToastView 也会卸载，故提示必须交给 App 承载）。
-export const OnboardingWizard: React.FC<{ onDone: (result?: { needModel?: boolean }) => void }> = ({ onDone }) => {
+// v3.0.65：用户明确推翻 v3.0.63「无模型也可关闭」——无可用模型时叉/ESC 不能关闭向导，
+// 由向导常驻 ToastView 在底部弹 3s linear 提示；有可用模型时才调用 onDone 关闭。
+export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) => {
   const { toast, showToast } = useToast();
   const { t } = useI18n();
   const { settings, setTheme: applyTheme } = useTheme();
@@ -123,12 +123,19 @@ export const OnboardingWizard: React.FC<{ onDone: (result?: { needModel?: boolea
   };
 
   /**
-   * v3.0.63 BUG-3：关闭叉 / ESC 的语义 = 真的关闭向导（旧实现在无可用模型时拦截并跳回第 2 步，
-   * 造成「点叉关不掉」）。无可用模型时仍关闭，但交由 App 在底部弹 3s linear 提示，
-   * 并由 App 的会话级「已主动关闭」状态阻止自动重开；finish 的必填校验保持原样。
+   * v3.0.65：关闭叉 / ESC 共用本判定。
+   * 用户明确要求「有模型配置才可关闭，否则底部提示请至少添加一个模型配置」：
+   * 无可用模型时不关闭向导、不跳步骤、不调用 onDone，改由向导常驻 ToastView
+   * 弹出 t('onboarding.needModel')，停留 3000ms 后复用 useToast 既有 linear 缩回
+   * （受动画三档总控与 animControl toast 分组门控）；有可用模型时调用 onDone() 正常关闭。
+   * finish 的必填模型校验保持原样。
    */
   const closeWizard = (): void => {
-    onDone({ needModel: !hasUsableModel(models) });
+    if (!hasUsableModel(models)) {
+      showToast(t('onboarding.needModel'), { duration: 3000 });
+      return;
+    }
+    onDone();
   };
 
   // ESC 与关闭按钮走同一判定，避免出现第二条“永不关闭”路径。
@@ -186,7 +193,7 @@ export const OnboardingWizard: React.FC<{ onDone: (result?: { needModel?: boolea
               {t('onboarding.subtitle')}
             </div>
           </div>
-          {/* v3.0.63 BUG-3：叉按钮提示语义为「关闭」，不再挂 onboarding.needModel 误导气泡 */}
+          {/* v3.0.65：叉按钮提示语义为「关闭」；无可用模型时点击在底部弹需要模型的提示，不关闭向导 */}
           <span className="modal-close" onClick={closeWizard} data-custom-title={t('common.close')}>
             ×
           </span>

@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useRetract } from '../hooks/useRetract';
 import { useAnimatedReposition } from '../hooks/useAnimatedReposition';
-import { computeTooltipPosition, type ObstacleRect } from './ThemeTooltip';
+import { computeTooltipPosition } from './ThemeTooltip';
 import { tooltipDurationMs } from '../utils/tooltipTiming';
 
 // 设置项说明提示（v2.3.34 / v3.0.59 统一视觉规范）
@@ -54,26 +54,15 @@ export const Hint: React.FC<{ text?: React.ReactNode; label?: string }> = ({ tex
     if (!ui.shown || !tipRef.current || !iconRef.current) return;
     const r = iconRef.current.getBoundingClientRect();
     const el = tipRef.current;
-    const nodes = document.querySelectorAll<HTMLElement>(
-      'button, a, input, textarea, select, [role="button"], [role="option"], [data-custom-title], [data-zone]'
-    );
-    const anchorZone = iconRef.current?.closest('[data-zone]') || null;
-    const obstacles: ObstacleRect[] = [];
-    nodes.forEach((n) => {
-      if (iconRef.current && (iconRef.current.contains(n) || n.contains(iconRef.current))) return;
-      if (anchorZone && anchorZone.contains(n)) return;
-      const o = n.getBoundingClientRect();
-      if (o.width > 0 && o.height > 0) {
-        obstacles.push({ left: o.left, top: o.top, right: o.right, bottom: o.bottom });
-      }
-    });
+    // v3.0.64：与 ThemeTooltip 同口径——不再收集障碍，气泡固定贴近锚点下方，
+    // 不因新弹窗出现而跳到远处。
     const result = computeTooltipPosition(
       { left: r.left, top: r.top, bottom: r.bottom, width: r.width, height: r.height },
       el.offsetWidth,
       el.offsetHeight,
       window.innerWidth,
       window.innerHeight,
-      obstacles,
+      undefined,
       'DEFAULT'
     );
     const arrowX = Math.max(12, Math.min(el.offsetWidth - 12, r.left + r.width / 2 - result.x));

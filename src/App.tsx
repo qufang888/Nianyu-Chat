@@ -822,12 +822,11 @@ export default function App() {
       {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} />}
       {showOnboarding && (
         <OnboardingWizard
-          onDone={async (result) => {
+          onDone={async () => {
+            // v3.0.65：只有向导判定已有可用模型才会走到这里；无模型拦截与 3s 底部提示
+            // 由向导常驻 ToastView 自行完成，不再由 App 代发 needModel 提示。
             setShowOnboarding(false);
             setOnboardingDismissed(true);
-            // v3.0.63 BUG-3：无可用模型时，底部弹 onboarding.needModel 3s 后 linear 缩回；
-            // 提示由常驻 App 的 ToastView 承载，避免随向导一起卸载而一闪而过。
-            if (result?.needModel) showToast(t('onboarding.needModel'), { duration: 3000 });
             await reloadSettings();
           }}
         />

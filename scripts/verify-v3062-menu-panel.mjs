@@ -32,6 +32,7 @@ type R = { x: number; y: number; width: number; height: number };
 const BALL_WIN = 68, BALL_PAD = 4, BALL_SIZE = 60, DRAG_CLAMP = 72;
 const MENU_W = 180, MENU_H = 140, MENU_GAP = 8;
 const PANEL_W = 320, PANEL_H = 460, PANEL_PAD = 14;
+const CORNER_ZONE = 160;
 let screen: any, ballX = 0, ballY = 0;
 let menuVisible = false, panelVisible = false, menuWindow: any = null, panelWindow: any = null;
 `;
@@ -45,6 +46,10 @@ const grab = (name, nextMarker) => {
 const src = stubs +
   grab('panelOffsetX', '\nfunction panelOffsetY') +
   grab('panelOffsetY', '\nconst DRAG_CLAMP') +
+  grab('cornerZoneFor', '\n/**\n * v3.0.64 / v3.0.65：四角固定布局') +
+  grab('isCornerBall', '\n/** 四角菜单矩形') +
+  grab('calcCornerMenuRect', '\n/** 四角面板矩形') +
+  grab('calcCornerPanelRect', '\n/** v3.0.62 修复 / v3.0.64') +
   grab('calcMenuRectFor', '\nexport function calcMenuRect') +
   grab('calcMenuRect', '\n/**\n * 仅当菜单当前越出工作区') +
   grab('menuNeedsReflow', '\n// 关闭菜单') +
@@ -54,7 +59,8 @@ const js = ts.transpileModule(src, {
   compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS },
 }).outputText;
 const api = new Function('exports', `${js}\nreturn {
-  panelOffsetX, panelOffsetY, calcMenuRectFor, calcMenuRect, menuNeedsReflow,
+  panelOffsetX, panelOffsetY, cornerZoneFor, isCornerBall, calcCornerMenuRect, calcCornerPanelRect,
+  calcMenuRectFor, calcMenuRect, menuNeedsReflow,
   rectsOverlap, calcPanelDir,
   setScreen: (s) => { screen = s; },
   setBall: (x, y) => { ballX = x; ballY = y; },
@@ -72,8 +78,12 @@ const edgeGap = (r, bx, by) => {
 const orientations = (p, m, bx, by) => ({
   panelAbove: p.y + p.height <= by + 4 + 12 && p.y + p.height / 2 < by + 34,
   panelBelow: p.y >= by + 4 + 60 - 12 && p.y + p.height / 2 > by + 34,
+  panelLeft: p.x + p.width <= bx + 4 + 16,
+  panelRight: p.x >= bx + 64 - 16,
   menuLeft: m.x + m.width <= bx + 4 + 12 && m.x + m.width / 2 < bx + 34,
   menuRight: m.x >= bx + 4 + 60 - 12 && m.x + m.width / 2 > bx + 34,
+  menuAbove: m.y + m.height <= by + 4 + 12,
+  menuBelow: m.y >= by + 64 - 12,
 });
 const workAreas = [
   { x: 0, y: 0, width: 1920, height: 1080 },
@@ -82,10 +92,11 @@ const workAreas = [
   { x: -800, y: -600, width: 2560, height: 1440 },
 ];
 const fracs = [0, 0.05, 0.25, 0.5, 0.75, 0.95, 1];
-/** 面板唯一真源：calcPanelDir() + panelOffsetX/Y（完全不含菜单参数） */
+/** 面板唯一真源：四角用 calcCornerPanelRect，其余用 calcPanelDir() + panelOffsetX/Y */
 function panelFor(bx, by, wa) {
   api.setScreen({ getPrimaryDisplay: () => ({ workArea: wa }) });
   api.setBall(bx, by);
+  if (api.isCornerBall(bx, by, wa)) return api.calcCornerPanelRect(bx, by, wa);
   const d = api.calcPanelDir();
   return { x: Math.round(bx + api.panelOffsetX(d.h)), y: Math.round(by + api.panelOffsetY(d.v)), width: 320, height: 460 };
 }
@@ -133,12 +144,12 @@ ok('菜单围绕球不远（中心距≤460 或边距≤48）', bad.menuFar.leng
 ok('面板围绕球（中心距≤400）', bad.panelFar.length === 0, JSON.stringify(bad.panelFar.slice(0, 2)));
 ok('面板方位不随菜单开闭漂移（唯一真源）', bad.orderDrift.length === 0, JSON.stringify(bad.orderDrift.slice(0, 2)));
 
-console.log('\n=== B. 四角方位专项（初始选址保证，不挪面板） ===');
+console.log('\n=== B. 四角方位专项（v3.0.64：面板在球左/右、菜单在球上/下，零挤占） ===');
 const cornerSpecs = [
-  ['右下角', 'bottomright', 'panelAbove', 'menuLeft'],
-  ['左下角', 'bottomleft', 'panelAbove', 'menuRight'],
-  ['右上角', 'topright', 'panelBelow', 'menuLeft'],
-  ['左上角', 'topleft', 'panelBelow', 'menuRight'],
+  ['右下角', 'bottomright', 'panelLeft', 'menuAbove'],
+  ['左下角', 'bottomleft', 'panelRight', 'menuAbove'],
+  ['右上角', 'topright', 'panelLeft', 'menuBelow'],
+  ['左上角', 'topleft', 'panelRight', 'menuBelow'],
 ];
 for (const wa of workAreas) {
   const coords = {
@@ -153,7 +164,7 @@ for (const wa of workAreas) {
     const m = api.calcMenuRectFor(bx, by, p, wa);
     const o = orientations(p, m, bx, by);
     console.log(`  ${wa.width}x${wa.height} ${label} ball=(${bx},${by}) panel=(${p.x},${p.y},${p.width},${p.height}) d=${centerDist(p, bx, by).toFixed(1)} menu=(${m.x},${m.y},${m.width},${m.height}) d=${centerDist(m, bx, by).toFixed(1)}`);
-    ok(`${wa.width}x${wa.height} ${label}：${pKey === 'panelAbove' ? '面板在上' : '面板在下'} + ${mKey === 'menuLeft' ? '菜单在左' : '菜单在右'}`,
+    ok(`${wa.width}x${wa.height} ${label}：${pKey === 'panelLeft' ? '面板在球左' : '面板在球右'} + ${mKey === 'menuAbove' ? '菜单在球上方' : '菜单在球下方'}`,
       o[pKey] && o[mKey] && !overlap(p, m) && inWa(p, wa) && inWa(m, wa),
       `panel=${JSON.stringify(p)} menu=${JSON.stringify(m)}`);
   }
@@ -219,8 +230,9 @@ ok('dragTimer 无角落联合重排，面板换向唯一走 calcPanelDir()',
   !/calcBallPopupsLayout|isBallCorner|panelRectOverride|menuRectOverride/.test(dragSec) &&
   /const want = calcPanelDir\(\);/.test(dragSec) &&
   /panelDir = want\.h;\s*panelVDir = want\.v;/.test(dragSec));
-ok('拖拽中菜单仅在 clamp 顶边或遮球真实域时触发 menu:reflow',
-  /if \(menuVisible && \(hitEdge \|\| rectsOverlap\(menuRectNow, ballRealNow\)\)\) startMenuReflow\(\);/.test(dragSec));
+ok('拖拽中菜单仅在 clamp 顶边、遮球真实域或与面板重叠时触发 menu:reflow',
+  /hitEdge \|\|\s*rectsOverlap\(menuRectNow, ballRealNow\) \|\|\s*\(\!\!panelRectNow && rectsOverlap\(menuRectNow, panelRectNow\)\)/.test(dragSec) &&
+  /startMenuReflow\(\);/.test(dragSec));
 ok('全文件无联合布局/覆盖残留',
   !/calcBallPopupsLayout|panelRectOverride|menuRectOverride|isBallCorner/.test(fb));
 ok('悬浮球气泡功能已彻底取消（无 tipWindow / calcTipRect / TIP_* / tip IPC）',

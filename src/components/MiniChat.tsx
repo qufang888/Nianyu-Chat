@@ -485,6 +485,9 @@ export const MiniChat: React.FC = () => {
   const [usageByMessage, setUsageByMessage] = useState<Record<number, { source: UsageSource; tokens: number }>>({});
   const [avatarMap, setAvatarMap] = useState<Record<string, string>>({});
   const [showMention, setShowMention] = useState(false);
+  // v3.0.64：小窗 @提及与好感度气泡补齐 linear 缩回动画（此前关闭瞬间消失）
+  const mentionUi = useRetract(showMention ? true : null);
+  const affinityUi = useRetract(affinityPop ? true : null, 160, 'loading');
   const [failed, setFailed] = useState<{
     content: string;
     imagePaths: string[];
@@ -2213,6 +2216,7 @@ export const MiniChat: React.FC = () => {
   // 文件拖拽添加（v2.3.51）：图片文件拖入小窗输入区 → 加入待发图片；其他类型 toast 提示后忽略。
   // 拖悬于输入区时给 body 挂 ny-drop-chat 类（与主窗快速导入遮罩让位约定一致）。
   const [dragOver, setDragOver] = useState(false);
+  const dropHintUi = useRetract(dragOver ? true : null);
   const dragDepth = useRef(0);
   const setBodyDropChat = (on: boolean) => {
     try {
@@ -2886,15 +2890,15 @@ export const MiniChat: React.FC = () => {
           void acceptDroppedFiles(e.dataTransfer?.files || null);
         }}
       >
-        {dragOver && <div className="drop-hint">📎 {t('chat.dropToAdd')}</div>}
+        {dropHintUi.shown && <div className={`drop-hint${dropHintUi.leaving ? ' leaving' : ''}`}>📎 {t('chat.dropToAdd')}</div>}
         <button
           className={`scroll-to-bottom mini-scroll-to-bottom${showScrollBtn && !scrollBtnGate ? ' visible' : ''}`}
           onClick={scrollToBottom}
         >
           ⬇ {t('chat.scrollToBottom')}
         </button>
-        {showMention && members.length > 0 && (
-          <div className="mention-pop" style={{ bottom: '100%', left: 10, marginBottom: 4 }}>
+        {mentionUi.shown && members.length > 0 && (
+          <div className={`mention-pop${mentionUi.leaving ? ' leaving' : ''}`} style={{ bottom: '100%', left: 10, marginBottom: 4 }}>
             {members.map((r) => (
               <div key={r.id} className="item" onClick={() => insertMention(r)}>
                 @{r.name}
@@ -3260,7 +3264,7 @@ export const MiniChat: React.FC = () => {
       )}
 
       {/* 好感度变化提示（与主界面一致） */}
-      {affinityPop && <div className="affinity-pop">{affinityPop}</div>}
+      {affinityUi.shown && <div className={`affinity-pop${affinityUi.leaving ? ' leaving' : ''}`}>{affinityPop}</div>}
 
       {(eventState || eventLoading) && (
         <RandomEventModal

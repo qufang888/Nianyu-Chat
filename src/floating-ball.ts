@@ -136,6 +136,22 @@ function baseCSS(): string {
     transition:transform calc(.12s * var(--anim-speed, 1)) ease;}
   .fb-ball:active{cursor:grabbing;transform:scale(.94);}
   .fb-ball svg{width:30px;height:30px;fill:var(--color-primary-text);}
+  /* v3.0.64：仅赛博青柠（cyber）主题悬浮球中心图标优化。
+     球底色与整体色调完全不变，仍为荧光绿 + 深墨绿；原纯黑实心气泡在亮绿底上轮廓糊成一团，
+     现给气泡加柔和亮薄荷描边与轻投影、三点改为荧光绿，层次清晰且保持极客风。
+     其余 13 套主题与本主题的球外所有区域均不受影响。 */
+  [data-theme='cyber'] .fb-ball svg{
+    fill:#0f1412;
+    stroke:#e4fff2;
+    stroke-width:1.1;
+    stroke-linejoin:round;
+    filter:drop-shadow(0 1px 3px rgba(6, 24, 16, 0.55));
+  }
+  [data-theme='cyber'] .fb-ball svg circle{
+    fill:#39ff99;
+    stroke:none;
+    opacity:1;
+  }
   .fb-ball.dragging{cursor:grabbing;transform:scale(.96);}
 
   /* 生视频轮巡进度：外圈环形进度 + 中心百分比（纯显示层，pointer-events:none 不影响交互） */

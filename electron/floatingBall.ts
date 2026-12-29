@@ -45,6 +45,9 @@ const PANEL_H = 460; // 面板窗高
 const MENU_W = 180; // 菜单窗宽（球右键应用菜单，独立窗口渲染）
 const MENU_H = 140; // 菜单窗高
 const MENU_GAP = 8; // 菜单窗与球窗/面板窗之间的间距
+// v3.0.65：近角/贴边判定阈值。旧值 16px 导致「贴右边但距顶边 20~60px」落入通用选址，
+// 出现面板与菜单重叠或菜单被推到远处；扩为 160px（小工作区按 25% 收缩防溢出）。
+const CORNER_ZONE = 160;
 // 面板 DOM 相对面板窗内边距 14（down/right: left/top；left: right；up: bottom），见渲染端 PANEL_PAD。
 // 面板窗相对球窗的偏移（方向不变期间恒定）：
 //   right/down → (+62, +62)：面板 DOM 左/顶缘 = 球缘(BALL_PAD+BALL_SIZE=64) + 12 = 76，窗原点 = 76 - 14 = 62
@@ -112,13 +115,26 @@ let reflipTimer: ReturnType<typeof setTimeout> | null = null; // 换向第二阶
 // v3.0.62 修复：面板方位唯一真源 = calcPanelDir()（球心半区 + 工作区越界翻转）。
 // 面板位置变化**只允许**发生在面板窗越出工作区边界时的既有两阶段换向；
 // 菜单开闭、角落加权、菜单距离一律不得改动 panelWindow 的 bounds/方向。
-function currentPanelBounds(): Electron.Rectangle {
+function panelBoundsFor(
+  bx: number,
+  by: number,
+  wa: Electron.Rectangle,
+  h: 'right' | 'left',
+  v: 'down' | 'up',
+): Electron.Rectangle {
+  // v3.0.64：四角固定布局（右边界角面板在球左、左边界角面板在球右），不侵占菜单通道
+  if (isCornerBall(bx, by, wa)) return calcCornerPanelRect(bx, by, wa);
   return {
-    x: Math.round(ballX + panelOffsetX(panelDir)),
-    y: Math.round(ballY + panelOffsetY(panelVDir)),
+    x: Math.round(bx + panelOffsetX(h)),
+    y: Math.round(by + panelOffsetY(v)),
     width: PANEL_W,
     height: PANEL_H,
   };
+}
+
+function currentPanelBounds(): Electron.Rectangle {
+  const wa = screen.getPrimaryDisplay().workArea;
+  return panelBoundsFor(ballX, ballY, wa, panelDir, panelVDir);
 }
 
 // ===== 菜单窗可见性状态 =====
@@ -239,13 +255,74 @@ function rectsOverlap(a: Electron.Rectangle, b: Electron.Rectangle): boolean {
 // 「菜单跑到很远」远比「与面板短暂共存」糟糕，故面板零重叠优先级高于距离。
 // 候选序列：球四侧 + 面板外缘滑动档 + 视口边缘；右下角等角落由面板外缘滑动档给出
 // 「面板在上 + 菜单在左」的互斥组合（由初始选址保证，不挪面板）。
-/** v3.0.62 修复：纯几何菜单定位（供全量模糊测试直接调用） */
+/**
+ * v3.0.65：近角/贴边区域阈值（小工作区按 25% 收缩，避免面板/菜单在极小屏溢出）。
+ */
+export function cornerZoneFor(wa: Electron.Rectangle): number {
+  return Math.min(CORNER_ZONE, wa.width * 0.25, wa.height * 0.25);
+}
+
+/**
+ * v3.0.64 / v3.0.65：四角固定布局——快捷聊天面板在球左侧（右边界角）/右侧（左边界角），
+ * 右键菜单在球上方（下边界角）/下方（上边界角，上方无空间时的唯一可行方向）。
+ * 两者由同一套几何公式一次性定死，零重叠、不互相挤占、不因弹窗出现而漂移。
+ * v3.0.65 将判定阈值从 16px 扩为 CORNER_ZONE=160，使「贴边且距相邻边 ≤160px」的
+ * 全部近角坐标（含截图 133438/133454 中球贴右边、距顶边 20~60px）都走固定布局。
+ */
+export function isCornerBall(
+  ballX: number,
+  ballY: number,
+  wa: Electron.Rectangle,
+): boolean {
+  const z = cornerZoneFor(wa);
+  const nearLeft = ballX <= wa.x + z;
+  const nearRight = ballX + BALL_WIN >= wa.x + wa.width - z;
+  const nearTop = ballY <= wa.y + z;
+  const nearBottom = ballY + BALL_WIN >= wa.y + wa.height - z;
+  return (nearLeft || nearRight) && (nearTop || nearBottom);
+}
+
+/** 四角菜单矩形：下角在球上方、上角在球下方；靠右角右对齐球、靠左角左对齐球 */
+export function calcCornerMenuRect(
+  ballX: number,
+  ballY: number,
+  wa: Electron.Rectangle,
+): Electron.Rectangle {
+  const clampX = (x: number) => Math.max(wa.x + 4, Math.min(x, wa.x + wa.width - MENU_W - 4));
+  const nearRight = ballX + BALL_WIN >= wa.x + wa.width / 2;
+  const nearBottom = ballY + BALL_WIN >= wa.y + wa.height / 2;
+  const x = Math.round(clampX(nearRight ? ballX + BALL_WIN - MENU_W : ballX + BALL_PAD));
+  const y = Math.round(nearBottom
+    ? ballY - MENU_GAP - MENU_H
+    : ballY + BALL_WIN + MENU_GAP);
+  return { x, y, width: MENU_W, height: MENU_H };
+}
+
+/** 四角面板矩形：在球水平侧（右侧角=球左，左侧角=球右），横向避开菜单通道，纵向居中钳制 */
+export function calcCornerPanelRect(
+  ballX: number,
+  ballY: number,
+  wa: Electron.Rectangle,
+): Electron.Rectangle {
+  const menu = calcCornerMenuRect(ballX, ballY, wa);
+  const nearRight = ballX + BALL_WIN >= wa.x + wa.width / 2;
+  const x = nearRight
+    ? Math.max(wa.x + 4, menu.x - MENU_GAP - PANEL_W)
+    : Math.min(wa.x + wa.width - PANEL_W - 4, menu.x + MENU_W + MENU_GAP);
+  const cy = ballY + BALL_PAD + BALL_SIZE / 2;
+  const y = Math.max(wa.y + 4, Math.min(Math.round(cy - PANEL_H / 2), wa.y + wa.height - PANEL_H - 4));
+  return { x: Math.round(x), y, width: PANEL_W, height: PANEL_H };
+}
+
+/** v3.0.62 修复 / v3.0.64 四角固定布局：纯几何菜单定位（供全量模糊测试直接调用） */
 export function calcMenuRectFor(
   ballX: number,
   ballY: number,
   panelRect: Electron.Rectangle | null,
   wa: Electron.Rectangle,
 ): Electron.Rectangle {
+  // v3.0.64：四角由固定布局唯一决定，菜单必在球上方/下方，面板必在球左/右侧，互不侵占
+  if (isCornerBall(ballX, ballY, wa)) return calcCornerMenuRect(ballX, ballY, wa);
   const clampX = (x: number) => Math.max(wa.x + 4, Math.min(x, wa.x + wa.width - MENU_W - 4));
   const clampY = (y: number) => Math.max(wa.y + 4, Math.min(y, wa.y + wa.height - MENU_H - 4));
   const ballCx = ballX + BALL_WIN / 2;
@@ -274,19 +351,33 @@ export function calcMenuRectFor(
     clampY(ballY),
   ];
   if (panelRect) {
+    const panelCx = panelRect.x + panelRect.width / 2;
+    const panelCy = panelRect.y + panelRect.height / 2;
+    // v3.0.65：绕面板四侧 + 沿面板外缘滑动档（球心对齐档与 ±120px 步进档）。
+    // 与 xs×ys 全网格组合后，菜单可沿面板左/右外缘上下滑动、沿上/下外缘左右滑动，
+    // 常规候选均重叠时仍能在贴近球的位置找到零面板重叠解。
     baseX.push(
       panelRect.x - MENU_GAP - MENU_W,
       panelRect.x + panelRect.width + MENU_GAP,
       clampX(panelRect.x - MENU_GAP - MENU_W),
       clampX(panelRect.x + panelRect.width + MENU_GAP),
+      clampX(panelCx - MENU_W / 2),
+      clampX(panelRect.x - MENU_GAP - MENU_W - 120),
+      clampX(panelRect.x + panelRect.width + MENU_GAP + 120),
     );
     baseY.push(
       panelRect.y - MENU_GAP - MENU_H,
       panelRect.y + panelRect.height + MENU_GAP,
       clampY(panelRect.y - MENU_GAP - MENU_H),
       clampY(panelRect.y + panelRect.height + MENU_GAP),
+      clampY(panelCy - MENU_H / 2),
+      clampY(panelRect.y - MENU_GAP - MENU_H - 120),
+      clampY(panelRect.y + panelRect.height + MENU_GAP + 120),
     );
   }
+  // 绕球四侧的水平/垂直居中档（上/下对球心、左/右对球心）
+  baseX.push(clampX(ballCx - MENU_W / 2));
+  baseY.push(clampY(ballCy - MENU_H / 2));
   baseX.push(wa.x + 4, wa.x + wa.width - MENU_W - 4);
   baseY.push(wa.y + 4, wa.y + wa.height - MENU_H - 4);
 
@@ -1349,11 +1440,8 @@ export function registerBallIPC(): void {
       // 面板窗跟随：面板窗相对球窗的偏移由当前方向决定（方向不变期间恒定）；
       // 仅当面板自身越出工作区才走下方两阶段换向，角落/菜单一律不主动重排面板。
       if (panelVisible && panelWindow && !panelWindow.isDestroyed()) {
-        safeSetPosition(
-          panelWindow,
-          Math.round(nx + panelOffsetX(panelDir)),
-          Math.round(ny + panelOffsetY(panelVDir))
-        );
+        const pf = panelBoundsFor(nx, ny, primary, panelDir, panelVDir);
+        safeSetPosition(panelWindow, pf.x, pf.y);
       }
       // v2.3.110 需求 3 + v3.0.62 修复：菜单窗跟随 —— 与球窗同一个 16ms tick、按同一 delta 平移，
       // 保持菜单与球的相对位置不变（即时无跳动）。仅当平移越出 workArea（clamp 生效）或遮住球
@@ -1374,7 +1462,19 @@ export function registerBallIPC(): void {
             x: Math.round(nx + BALL_PAD), y: Math.round(ny + BALL_PAD),
             width: BALL_SIZE, height: BALL_SIZE,
           };
-          if (menuVisible && (hitEdge || rectsOverlap(menuRectNow, ballRealNow))) startMenuReflow();
+          // v3.0.65：贴近近角阈值边界时面板公式可能切换，除顶边/遮球外还要拦截菜单与面板重叠
+          const panelRectNow =
+            panelVisible && panelWindow && !panelWindow.isDestroyed()
+              ? panelWindow.getBounds()
+              : null;
+          if (
+            menuVisible &&
+            (hitEdge ||
+              rectsOverlap(menuRectNow, ballRealNow) ||
+              (!!panelRectNow && rectsOverlap(menuRectNow, panelRectNow)))
+          ) {
+            startMenuReflow();
+          }
         }
       }
       dragMaxDisp = Math.max(dragMaxDisp, Math.abs(nx - dragStartX) + Math.abs(ny - dragStartY));
@@ -1386,13 +1486,12 @@ export function registerBallIPC(): void {
         try {
           // v2.3.121：复用 drag-start 时捕获的 workArea，不再每 tick（16ms）查一次显示器
           const waNow = primary;
-          const px = ballX + panelOffsetX(panelDir);
-          const py = ballY + panelOffsetY(panelVDir);
+          const pf = panelBoundsFor(ballX, ballY, waNow, panelDir, panelVDir);
           const out =
-            px < waNow.x ||
-            py < waNow.y ||
-            px + PANEL_W > waNow.x + waNow.width ||
-            py + PANEL_H > waNow.y + waNow.height;
+            pf.x < waNow.x ||
+            pf.y < waNow.y ||
+            pf.x + PANEL_W > waNow.x + waNow.width ||
+            pf.y + PANEL_H > waNow.y + waNow.height;
           if (out) {
             const want = calcPanelDir();
             if (want.h !== panelDir || want.v !== panelVDir) {

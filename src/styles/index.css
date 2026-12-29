@@ -5241,7 +5241,13 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
 .select-menu-panel.leaving,
 .chat-model-picker.leaving,
 .list-menu.leaving,
-.more-dropdown.leaving {
+.more-dropdown.leaving,
+/* v3.0.64：全量气泡缩回线性动画补齐（此前这些气泡仅弹出有动画，关闭瞬间消失） */
+.mention-pop.leaving,
+.stats-pie-tip.leaving,
+.affinity-pop.leaving,
+.update-banner.leaving,
+.drop-hint.leaving {
   animation: popupLinearOut calc(0.15s * var(--anim-speed, 1)) linear forwards;
   pointer-events: none;
 }
@@ -5249,7 +5255,8 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
 /* v2.3.90：小窗左侧抽屉 —— 遮罩淡出 + 抽屉向左滑出（与 miniDrawerIn 对称）。
    淡入关键帧 miniMaskIn 已合并进上方 .mini-drawer-mask 原规则，避免重复选择器。 */
 .mini-drawer-mask.leaving {
-  animation: miniMaskOut calc(0.15s * var(--anim-speed, 1)) ease forwards;
+  /* v3.0.64：全量气泡/浮层缩回统一 linear（原 ease 与线性弹出不对称） */
+  animation: miniMaskOut calc(0.15s * var(--anim-speed, 1)) linear forwards;
   pointer-events: none;
 }
 @keyframes miniMaskIn {
@@ -5265,7 +5272,8 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   to { transform: translateX(-100%); }
 }
 .mini-drawer.leaving {
-  animation: miniDrawerOut calc(0.15s * var(--anim-speed, 1)) ease forwards;
+  /* v3.0.64：全量气泡/浮层缩回统一 linear */
+  animation: miniDrawerOut calc(0.15s * var(--anim-speed, 1)) linear forwards;
   pointer-events: none;
 }
 

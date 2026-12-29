@@ -9,8 +9,10 @@
  *    derivePlacement 按实际几何完全分离优先推导；1000 组模糊断言 placement 与几何一致；
  *    全量气泡箭头（theme-tooltip / hint-tip / select-menu-tip / ny-tip / fb-ctx / dc-bubble）
  *    指向触发目标，动态 --arrow-x/--arrow-y 对齐锚点中心；
- * C. OnboardingWizard：叉与 ESC 一律关闭；无可用模型时 App 弹 3s linear 底部提示且
- *    会话级抑制自动重开；finish 必填校验不变；i18n 键全 10 处齐备；
+ * C. OnboardingWizard（v3.0.65 契约）：叉与 ESC 共用 closeWizard——无可用模型时阻止关闭、
+ *    不跳步骤、不调用 onDone，由向导常驻 ToastView 弹 3s linear 底部提示；有可用模型时调用
+ *    onDone() 正常关闭；App 保留会话级抑制自动重开与 reloadSettings；finish 必填校验不变；
+ *    i18n 键全 10 处齐备；
  * D. writeAtomic：唯一 tmp（pid+随机后缀+.nyenc.tmp）、EPERM/EBUSY/EACCES 退避重试、
  *    copyFileSync / 直写兜底、异常清理残留 tmp、NYENC001 与明文兼容不破坏。
  */
@@ -120,7 +122,8 @@ ok('ThemeTooltip derivePlacement 先判几何完全分离（右/左/下/上）�
   /const sepLeft = x \+ tipW <= anchor\.left \+ 2;/.test(tooltipSrc) &&
   /const sepBottom = y >= anchor\.bottom - 2;/.test(tooltipSrc) &&
   /const sepTop = y \+ tipH <= anchor\.top \+ 2;/.test(tooltipSrc) &&
-  tooltipSrc.indexOf('if (hSep) return hSep;') < tooltipSrc.indexOf('const dx = tx - cx;'));
+  tooltipSrc.indexOf('if (hSep) return hSep;') < tooltipSrc.indexOf('const dx = x + tipW / 2 - cx;') &&
+  tooltipSrc.includes('const FIXED_PLACEMENT: Record<TooltipZone, TooltipPlacement>'));
 
 // 从真实 TSX 提取纯函数
 const start = tooltipSrc.indexOf('export function computeTooltipPosition');
@@ -241,7 +244,7 @@ ok('.ny-tip 底部箭头指向 × 按钮；.fb-ctx / .dc-bubble 无反向箭头'
   /\.ny-tip::before/.test(notifySrc) && /border-top-color:\$\{p\.border\}/.test(notifySrc) &&
   !/\.fb-ctx::before|\.dc-bubble::before/.test(fbSrc + read('src/styles/character.css')));
 
-console.log('\n=== C. OnboardingWizard 关闭语义 + 3s linear 提示（v3.0.63 BUG-3）===');
+console.log('\n=== C. OnboardingWizard 关闭语义 + 3s linear 提示（v3.0.65 用户明确契约）===');
 const wizardSrc = read('src/components/OnboardingWizard.tsx');
 const appSrc = read('src/App.tsx');
 const animSrc = read('src/utils/animControl.ts');
@@ -249,22 +252,60 @@ const toastSrc = read('src/components/Toast.tsx');
 const closeFn = wizardSrc.slice(wizardSrc.indexOf('const closeWizard'), wizardSrc.indexOf('// ESC 与关闭按钮'));
 ok('叉按钮提示为 common.close 且点击走 closeWizard',
   /className="modal-close" onClick=\{closeWizard\} data-custom-title=\{t\('common\.close'\)\}/.test(wizardSrc));
-ok('closeWizard 总是调用 onDone（不再拦截/跳回模型步骤）',
-  /onDone\(\{\s*needModel:\s*!hasUsableModel\(models\)\s*\}\)/.test(closeFn) &&
+ok('closeWizard 无可用模型时不关闭、不跳步骤，改弹 3s linear needModel 提示',
+  /if \(!hasUsableModel\(models\)\) \{\s*showToast\(t\('onboarding\.needModel'\), \{ duration: 3000 \}\);\s*return;\s*\}/.test(closeFn) &&
   !/setStep\(2\)/.test(closeFn));
+ok('closeWizard 有可用模型时调用 onDone() 正常关闭', /onDone\(\);/.test(closeFn));
 ok('ESC 与叉走同一 closeWizard 逻辑', /closeWizard\(\)/.test(wizardSrc));
 ok('finish 保留必填模型校验', /const finish = async \(\) => \{[\s\S]{0,160}if \(!hasUsableModel\(models\)\)/.test(wizardSrc));
-ok('App 在无可用模型时弹 onboarding.needModel 3s 后 linear 缩回',
-  /showToast\(t\('onboarding\.needModel'\), \{ duration: 3000 \}\)/.test(appSrc));
+ok('向导常驻 ToastView 承载 3s linear 提示（useToast 默认 linear）',
+  /<ToastView toast=\{toast\} \/>/.test(wizardSrc) &&
+  /animation = 'linear'/.test(toastSrc) &&
+  /id: 'toast'[\s\S]{0,180}'\.mini-toast'/.test(animSrc));
+ok('App 的 onDone 仅保留会话级抑制与 reloadSettings，不再代发 needModel 提示',
+  /setShowOnboarding\(false\);\s*setOnboardingDismissed\(true\);[\s\S]{0,160}await reloadSettings\(\);/.test(appSrc) &&
+  !/result\?\.needModel/.test(appSrc));
+
+// 行为级用例：从真实 TSX/TS 提取 closeWizard 与 hasUsableModel 执行两条分支
+const hasModelJs = transpile(read('src/utils/modelConfig.ts'));
+const hasModelMod = { exports: {} };
+new Function('require', 'module', 'exports', hasModelJs)(
+  () => ({}), hasModelMod, hasModelMod.exports
+);
+const { hasUsableModel } = hasModelMod.exports;
+const closeBody = closeFn.slice(closeFn.indexOf('{') + 1, closeFn.lastIndexOf('}'));
+const runClose = (models) => {
+  const calls = { onDone: 0, toasts: [], steps: [] };
+  const fn = new Function('models', 'hasUsableModel', 'showToast', 't', 'onDone', 'setStep',
+    `${closeBody}`);
+  fn(
+    models,
+    hasUsableModel,
+    (msg, opts) => calls.toasts.push({ msg, opts }),
+    (k) => k,
+    () => { calls.onDone++; },
+    (n) => { calls.steps.push(n); }
+  );
+  return calls;
+};
+const noModel = runClose([]);
+const incompleteModel = runClose([{ name: 'X', model: 'gpt-4o', provider: 'custom', baseUrl: '', enabled: true }]);
+const disabledModel = runClose([{ name: 'X', model: 'gpt-4o', provider: 'openai', baseUrl: '', enabled: false }]);
+const usableModel = runClose([{ name: 'X', model: 'gpt-4o', provider: 'openai', baseUrl: '', enabled: true }]);
+ok('行为级：无模型 / 不完整 / 未启用模型点叉均不关闭、不跳步骤，弹 3s onboarding.needModel',
+  [noModel, incompleteModel, disabledModel].every((c) =>
+    c.onDone === 0 && c.steps.length === 0 && c.toasts.length === 1 &&
+    c.toasts[0].msg === 'onboarding.needModel' && c.toasts[0].opts.duration === 3000),
+  JSON.stringify({ noModel, incompleteModel, disabledModel }));
+ok('行为级：存在可用模型点叉调用 onDone() 且零提示',
+  usableModel.onDone === 1 && usableModel.toasts.length === 0 && usableModel.steps.length === 0,
+  JSON.stringify(usableModel));
 ok('App 会话级 onboardingDismissed 阻止关闭后自动重开',
   /const \[onboardingDismissed, setOnboardingDismissed\] = useState\(false\)/.test(appSrc) &&
   /!onboardingDismissed &&/.test(appSrc) &&
   /setOnboardingDismissed\(true\)/.test(appSrc));
 ok('设置页「重新运行初始设置」仍可显式打开向导',
   /onRerunWizard=\{\(\) => \{ setView\('chats'\); setOnboardingDismissed\(false\); setShowOnboarding\(true\); \}\}/.test(appSrc));
-ok('useToast 默认 linear 且 animControl toast 分组登记 .mini-toast',
-  /animation = 'linear'/.test(toastSrc) &&
-  /id: 'toast'[\s\S]{0,180}'\.mini-toast'/.test(animSrc));
 // i18n 10 处键齐备
 const translations = read('src/i18n/translations.ts');
 ok('translations.ts zh/en 均含 common.close 与 onboarding.needModel',
