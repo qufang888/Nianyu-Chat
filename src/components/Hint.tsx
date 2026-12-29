@@ -18,7 +18,11 @@ export const Hint: React.FC<{ text?: React.ReactNode; label?: string }> = ({ tex
   const tipRef = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
   // v3.0.62：换位置时先播 linear 缩回再换位重弹，不瞬移
-  const pos = useAnimatedReposition<{ x: number; y: number; placement: 'bottom' | 'top' | 'left' | 'right' }>('theme', 150);
+  // v3.0.63 BUG-2：附带箭头落点 arrowX/arrowY（相对气泡左上角），使箭头始终对准「！」图标
+  const pos = useAnimatedReposition<{
+    x: number; y: number; placement: 'bottom' | 'top' | 'left' | 'right';
+    arrowX: number; arrowY: number;
+  }>('theme', 150);
   const [geoVersion, setGeoVersion] = useState(0);
   const ui = useRetract(open ? true : null);
   const dwellRef = useRef<number | null>(null);
@@ -72,8 +76,10 @@ export const Hint: React.FC<{ text?: React.ReactNode; label?: string }> = ({ tex
       obstacles,
       'DEFAULT'
     );
-    pos.request({ x: result.x, y: result.y, placement: result.placement }, (a, b) =>
-      a.x === b.x && a.y === b.y && a.placement === b.placement);
+    const arrowX = Math.max(12, Math.min(el.offsetWidth - 12, r.left + r.width / 2 - result.x));
+    const arrowY = Math.max(12, Math.min(el.offsetHeight - 12, r.top + r.height / 2 - result.y));
+    pos.request({ x: result.x, y: result.y, placement: result.placement, arrowX, arrowY }, (a, b) =>
+      a.x === b.x && a.y === b.y && a.placement === b.placement && a.arrowX === b.arrowX && a.arrowY === b.arrowY);
   }, [ui.shown, textStr, geoVersion]);
   useEffect(() => {
     const onResize = () => setGeoVersion((v) => v + 1);
@@ -113,6 +119,9 @@ export const Hint: React.FC<{ text?: React.ReactNode; label?: string }> = ({ tex
               left: pos.current ? pos.current.x + (tipRef.current?.offsetWidth || 0) / 2 : 0,
               top: pos.current ? pos.current.y : 0,
               visibility: pos.current ? 'visible' : 'hidden',
+              ...(pos.current
+                ? { '--arrow-x': `${pos.current.arrowX}px`, '--arrow-y': `${pos.current.arrowY}px` } as React.CSSProperties
+                : {}),
             }}
           >
             {text}

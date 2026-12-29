@@ -52,7 +52,7 @@ import { createBackup, restoreBackup, peekBackupVersion, convertLegacyBackup, BA
 // v3.0.31：旧版 ZIP 真解析转换（不再走仅整体加密的 convertLegacyBackup）。
 import { analyzeLegacyZip, convertLegacyZipToV2 } from './legacyZipConverter';
 // v3.0.18：对局归档 JSON 也纳入加密范围（dataDir/matches/*.json）。
-import { readBinary, writeBinary, writeText, loadKeyOrThrow, KEY_FILE_NAME } from './secureStore';
+import { readBinary, writeBinary, writeText, loadKeyOrThrow, isLockError, KEY_FILE_NAME } from './secureStore';
 // v3.0.31：用户导入字体（nyfont:// 协议 + font:* IPC；字体存 userData/fonts，不进备份）
 import { importFont, listFonts, removeFont, FONT_DIR_NAME, FONT_EXT_MAGIC } from './fontRegistry';
 // v3.0.30：受控 HTTP 插件工具统一执行桥（IPC 与 AI tool_calls 共用同一安全链路）
@@ -7375,7 +7375,17 @@ function registerIPC(): void {
 
   ipcMain.handle('settings:get', () => dm.getSettings());
   ipcMain.handle('settings:save', (_e, patch) => {
-    const next = dm.saveSettings(patch);
+    // v3.0.63 BUG-4 兜底：dm.saveSettings 已在内存合并 patch，**仅**当落盘偶发文件锁
+    // （EPERM/EBUSY/EACCES）时不向渲染层弹全域错误窗，保留内存态继续广播，下次保存重试；
+    // ENOSPC / EROFS / E_KEY_CORRUPT 等非锁持久化失败必须原样上抛，绝不吞掉真实故障。
+    let next;
+    try {
+      next = dm.saveSettings(patch);
+    } catch (e) {
+      if (!isLockError(e)) throw e;
+      console.error('[settings:save] 文件锁导致原子写盘失败（内存态已保留，下次保存重试）', e);
+      next = dm.getSettings();
+    }
     // v3.0.53：小窗不透明原生圆角窗口的 OS 级底色随主题即时同步
     if (patch && patch.theme !== undefined && miniWindow && !miniWindow.isDestroyed()) {
       try { miniWindow.setBackgroundColor(miniWindowBgFromTheme(next.theme)); } catch { /* 忽略窗口销毁竞态 */ }

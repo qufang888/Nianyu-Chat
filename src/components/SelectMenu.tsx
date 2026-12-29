@@ -46,13 +46,18 @@ const SelectMenu: React.FC<SelectMenuProps> = ({
   const [rect, setRect] = useState<{ top: number; left: number; width: number; below: boolean }>({
     top: 0, left: 0, width: 0, below: true,
   });
-  const [tip, setTip] = useState<{ node: React.ReactNode; x: number; y: number } | null>(null);
+  // v3.0.63 BUG-2：气泡附带 placement / arrowY，箭头对准悬停的选项行
+  type OptionTip = {
+    node: React.ReactNode; x: number; y: number;
+    placement: 'left' | 'right'; arrowY: number;
+  };
+  const [tip, setTip] = useState<OptionTip | null>(null);
   // v3.0.60 BUG-2：关闭时保留最后一次气泡内容与坐标，等 useRetract 的 leaving 阶段
   // 播完 .select-menu-tip.leaving 线性缩回后再卸载 portal（不能再被 tip===null 提前卸载）。
-  const tipDataRef = useRef<{ node: React.ReactNode; x: number; y: number } | null>(null);
+  const tipDataRef = useRef<OptionTip | null>(null);
   const tipUi = useRetract(tip ? true : null);
   // v3.0.62：选项间切换气泡时先播 linear 缩回再换位重弹，不瞬移
-  const tipPos = useAnimatedReposition<{ node: React.ReactNode; x: number; y: number }>('theme', 150);
+  const tipPos = useAnimatedReposition<OptionTip>('theme', 150);
   const tipDwellRef = useRef<number | null>(null);
   const clearTipDwell = () => {
     if (tipDwellRef.current !== null) {
@@ -60,7 +65,7 @@ const SelectMenu: React.FC<SelectMenuProps> = ({
       tipDwellRef.current = null;
     }
   };
-  const setOptionTip = (next: { node: React.ReactNode; x: number; y: number } | null) => {
+  const setOptionTip = (next: OptionTip | null) => {
     clearTipDwell();
     if (!next) {
       tipPos.reset();
@@ -222,7 +227,13 @@ const SelectMenu: React.FC<SelectMenuProps> = ({
                 if (opt.tooltip) {
                   const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
                   const toRight = r.right + 230 < window.innerWidth;
-                  setOptionTip({ node: opt.tooltip, x: toRight ? r.right + 6 : r.left - 236, y: r.top });
+                  const x = toRight ? r.right + 6 : r.left - 236;
+                  setOptionTip({
+                    node: opt.tooltip, x, y: r.top,
+                    // 气泡在选项右侧 → 箭头朝左（placement='left'）；反之朝右
+                    placement: toRight ? 'left' : 'right',
+                    arrowY: Math.max(12, Math.min(ITEM_HEIGHT - 12, r.top + r.height / 2 - r.top)),
+                  });
                 } else {
                   setOptionTip(null);
                 }
@@ -240,7 +251,12 @@ const SelectMenu: React.FC<SelectMenuProps> = ({
       {tipUi.shown && tipDataRef.current && createPortal(
         <div
           className={`select-menu-tip${tipUi.leaving || tipPos.leaving ? ' leaving' : ''}`}
-          style={{ top: (tipPos.current || tipDataRef.current).y, left: (tipPos.current || tipDataRef.current).x }}
+          data-placement={(tipPos.current || tipDataRef.current).placement}
+          style={{
+            top: (tipPos.current || tipDataRef.current).y,
+            left: (tipPos.current || tipDataRef.current).x,
+            '--arrow-y': `${(tipPos.current || tipDataRef.current).arrowY}px`,
+          } as React.CSSProperties}
           role="tooltip"
         >
           {(tipPos.current || tipDataRef.current).node}

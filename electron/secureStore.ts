@@ -71,11 +71,66 @@ function parseKeyFile(raw: string): Buffer {
   return key;
 }
 
-function writeAtomic(filePath: string, data: Buffer): void {
+/**
+ * v3.0.63 BUG-4：健壮原子写盘（Windows 文件锁 / 杀软 / 索引 / 并发写防御）。
+ * 根因：旧实现使用固定 `${filePath}.nyenc.tmp`，多次写竞争同一临时名，且紧接一次 renameSync；
+ * Windows 下目标被短暂持有时 rename 抛 EPERM → settings:save 弹全域错误窗。
+ * 修复：每次写唯一 tmp（pid + 随机后缀 + .nyenc.tmp）；EPERM/EBUSY/EACCES 按
+ * 20/40/80/160ms 短退避重试 5 次；仍失败则回退 copyFileSync + unlinkSync 或安全直写；
+ * 任何异常路径都清理残留 tmp。NYENC001 信封格式与 readText 明文/密文兼容完全不变。
+ */
+const TMP_BACKOFF_MS = [20, 40, 80, 160] as const;
+const LOCK_ERR_CODES: ReadonlySet<string> = new Set(['EPERM', 'EBUSY', 'EACCES']);
+
+/** 判定是否为 Windows 文件锁类可重试错误（供 settings:save 兜底共用同一口径）。 */
+export function isLockError(e: unknown): boolean {
+  return LOCK_ERR_CODES.has((e as NodeJS.ErrnoException | null)?.code || '');
+}
+
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function removeTmp(tmp: string): void {
+  try { fs.unlinkSync(tmp); } catch { /* tmp 已被 rename 消费或不存在 */ }
+}
+
+/** 供 portableBackup / legacyZipConverter 复用的同一套原子写盘实现。 */
+export function writeAtomic(filePath: string, data: Buffer): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.nyenc.tmp`;
-  fs.writeFileSync(tmp, data);
-  fs.renameSync(tmp, filePath);
+  const tmp = `${filePath}.${process.pid}.${randomBytes(6).toString('hex')}.nyenc.tmp`;
+  let lastErr: unknown = null;
+  try {
+    fs.writeFileSync(tmp, data);
+    for (let attempt = 0; attempt <= TMP_BACKOFF_MS.length; attempt++) {
+      try {
+        fs.renameSync(tmp, filePath);
+        return;
+      } catch (e) {
+        if (!isLockError(e)) throw e;
+        lastErr = e;
+        if (attempt < TMP_BACKOFF_MS.length) sleepSync(TMP_BACKOFF_MS[attempt]);
+      }
+    }
+    // 退避耗尽：先尝试 copyFileSync（部分 Windows 锁允许覆盖写、不允许 rename），
+    // 再尝试安全直写；全部失败才抛原始锁错误供上层诊断。
+    try {
+      fs.copyFileSync(tmp, filePath);
+      removeTmp(tmp);
+      return;
+    } catch {
+      try {
+        fs.writeFileSync(filePath, data);
+        removeTmp(tmp);
+        return;
+      } catch {
+        throw lastErr;
+      }
+    }
+  } catch (e) {
+    removeTmp(tmp);
+    throw e;
+  }
 }
 
 /** 读取已有密钥；不存在抛 E_KEY_MISSING（恢复备份时绝不隐式造新密钥）。 */

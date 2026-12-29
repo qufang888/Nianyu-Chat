@@ -6,6 +6,15 @@
 
 基于文档规格实现的 Windows 桌面客户端：**Electron + TypeScript + React**，所有数据本地存储。
 
+## v3.0.63 发版（署名：前方）
+
+- **全软件勾选框勾号可见**：主窗全局自绘复选框勾号改用 `--color-checkbox-check`（旧 `--color-primary-ink` 未染色时恒等于选中底色，导致勾号视觉消失）；新增 WCAG AA 对比度派生 `src/utils/checkboxContrast.ts`，14 套主题 + aura 自定义主色真渲染最低 4.67:1；悬浮球右键菜单保持正常。
+- **左侧边栏悬浮气泡整齐统一**：侧栏标注 `LEFT_NAV`，气泡强制在图标右侧、垂直居中、自动线性缩回，不受主内容区障碍挤压而乱跑。
+- **全量气泡箭头对准目标**：`placement` 按最终几何完全分离关系推导（彻底修复「目标在左、箭头朝上」），箭头落点用 `--arrow-x`/`--arrow-y` 动态对齐锚点中心；Hint / SelectMenu / 通知 / 悬浮球 / 角色窗气泡全量核查。
+- **初始设置向导关闭叉修复**：叉悬停提示为「关闭」、点击总是关闭；已有模型时不弹提示，无模型时关闭并在底部弹出「请至少添加一个模型配置」，3 秒后 linear 缩回（受动画三档总控）；关闭后不再自动重开，设置页「重新运行初始设置」正常。
+- **`settings:save` EPERM 修复**：原子写盘改唯一 tmp + Windows 文件锁退避重试 + 安全兜底，`settings:save` 仅对文件锁错误保留内存态继续广播，非锁错误照常上报，不再弹全域错误窗。
+- **验证**：`npm run build` + `verify:v3063-fixes`、`verify:v3063-checkbox`（Electron 真渲染）及全量核心闸门通过；主题切换保持 0.3s linear 不变，i18n 10 处键集一致。
+
 ## v3.0.62 发版（署名：前方）
 
 - **主题切换全局统一 0.3s linear（永久规则）**：`--theme-transition: calc(0.3s * var(--anim-speed, 1)) linear` 作为主窗、小窗、悬浮球四窗、通知窗、设置、弹层、按钮与全部 `@property` 注册主题色令牌的唯一点插值层；严禁 0.5s、严禁 cubic-bezier、严禁元素级 color/background/border-color 双缓动。
@@ -16,7 +25,7 @@
 - **面板方位唯一真源与四角零重叠（v3.0.62 修复）**：面板方位只由 `calcPanelDir()`（球心半区 + 工作区越界翻转）决定，位置仅在面板越出工作区边界时走两阶段 `panel:hide → panel:layout` 换向；右键菜单开闭绝不改动面板 bounds。菜单独立选址（不越界、不遮球真实域、不与面板重叠、就近），四角右下角面板在上 + 菜单在左、左下 panel 上 + menu 右、右上 panel 下 + menu 左、左上 panel 下 + menu 右，均由初始选址保证，面板与菜单零重叠。
 - **右键菜单置顶勾选框勾号可见（v3.0.62 修复）**：勾号改 `var(--color-primary-text)`，悬浮球独立文档由 `ensurePrimaryTextContrast()` 按目标主题（含 aura 自定义主色）染色，14 套主题下勾号与勾选底色对比度 ≥4.5:1。
 - **QA 二轮追加**：气泡换位置一律先 linear 缩回再重弹（不瞬移）；删除 6 处与可见文字相同的冗余气泡（含「💞 关系值」「小窗」）；右键菜单与快捷聊天面板四侧绝对互斥（右下角分处不同侧）；元素级主题色双缓动清零；临时探测脚本报错与 Electron 闸门入口 `.mjs/.cjs` 笔误修复。
-- **验证**：`npm run build` 与核心闸门全绿，新增 `verify:v3062-floating-ball`、`verify:v3062-bubbles`、`verify:v3062-native-ui`、`verify:v3062-menu-panel` 及多组变异测试；版本号递增至 3.0.62（暂不上传 GitHub，待 QA 验收后统一发版）。
+- **验证**：`npm run build` 与核心闸门全绿，新增 `verify:v3062-floating-ball`、`verify:v3062-bubbles`、`verify:v3062-native-ui`、`verify:v3062-menu-panel` 及多组变异测试；版本号递增至 3.0.62（已随 v3.0.62 发布）。
 
 ## v3.0.61 发版（署名：前方）
 

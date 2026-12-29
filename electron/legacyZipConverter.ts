@@ -20,6 +20,7 @@ import {
   encryptBackup,
   isEncrypted,
   loadKeyOrThrow,
+  writeAtomic,
 } from './secureStore';
 import {
   FORMAT_VERSION,
@@ -255,14 +256,10 @@ export function convertLegacyZipToV2(opts: LegacyConvertOptions): LegacyConvertR
   const header = buildHeader(meta.appVersion, wrap.salt, wrap, payload.length);
   const output = Buffer.concat([header, payload]);
 
-  const tmp = `${destPath}.nyenc.tmp`;
   try {
-    fs.mkdirSync(path.dirname(destPath), { recursive: true });
-    fs.writeFileSync(tmp, output);
-    fs.renameSync(tmp, destPath);
+    // v3.0.63 BUG-4：复用唯一 tmp + EPERM 退避重试的原子写盘，消除固定 .nyenc.tmp 竞争
+    writeAtomic(destPath, output);
   } catch (e) {
-    try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch { /* ignore */ }
-    try { if (fs.existsSync(destPath)) fs.unlinkSync(destPath); } catch { /* ignore */ }
     throw makeError('E_CONVERT_WRITE', `写入转换结果失败：${(e as Error).message}`);
   }
   return { path: destPath, passphrase, report: parsed.report };

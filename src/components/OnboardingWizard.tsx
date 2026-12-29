@@ -42,7 +42,9 @@ function cardToRole(p: ParsedCharacter, defaultName: string): Role {
 }
 
 // 首次启动向导：主题 → 模型(必填) → 世界书 → 角色卡导入 → 自我身份
-export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) => {
+// v3.0.63 BUG-3：onDone 可携带 needModel 标志，由常驻 App 弹出 3s linear 底部提示
+// （向导卸载后自身 ToastView 也会卸载，故提示必须交给 App 承载）。
+export const OnboardingWizard: React.FC<{ onDone: (result?: { needModel?: boolean }) => void }> = ({ onDone }) => {
   const { toast, showToast } = useToast();
   const { t } = useI18n();
   const { settings, setTheme: applyTheme } = useTheme();
@@ -120,14 +122,13 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
     onDone();
   };
 
-  /** 关闭向导：有可用模型直接完成；没有则提示并回到模型步骤。遮罩点击仍不关闭。 */
+  /**
+   * v3.0.63 BUG-3：关闭叉 / ESC 的语义 = 真的关闭向导（旧实现在无可用模型时拦截并跳回第 2 步，
+   * 造成「点叉关不掉」）。无可用模型时仍关闭，但交由 App 在底部弹 3s linear 提示，
+   * 并由 App 的会话级「已主动关闭」状态阻止自动重开；finish 的必填校验保持原样。
+   */
   const closeWizard = (): void => {
-    if (!hasUsableModel(models)) {
-      showToast(t('onboarding.needModel'), { error: true });
-      setStep(2);
-      return;
-    }
-    onDone();
+    onDone({ needModel: !hasUsableModel(models) });
   };
 
   // ESC 与关闭按钮走同一判定，避免出现第二条“永不关闭”路径。
@@ -185,7 +186,8 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
               {t('onboarding.subtitle')}
             </div>
           </div>
-          <span className="modal-close" onClick={closeWizard} data-custom-title={t('onboarding.needModel')}>
+          {/* v3.0.63 BUG-3：叉按钮提示语义为「关闭」，不再挂 onboarding.needModel 误导气泡 */}
+          <span className="modal-close" onClick={closeWizard} data-custom-title={t('common.close')}>
             ×
           </span>
         </div>

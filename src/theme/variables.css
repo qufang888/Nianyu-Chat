@@ -24,6 +24,15 @@
   inherits: true;
   initial-value: #5ad1f5;
 }
+/* v3.0.63 BUG-1：自绘复选框勾号专用前景色。
+   --color-primary-text 是各主题写在 variables.css 的固定前景色（如 wechat #07c160 配 #ffffff
+   仅 2.38:1），主窗 ThemeContext 依据实时 --color-primary 做 AA 对比度派生后写入本变量；
+   未派生时回退 --color-primary-text，避免首帧无色。仍走 0.3s linear 单层过渡。 */
+@property --color-checkbox-check {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #ffffff;
+}
 /* v2.3.101 无障碍修复：把聊天磨砂遮罩**注册为 <color>**。
    原因：`--color-chat-scrim` 的默认值是 `color-mix(in srgb, var(--color-bg) 70%, transparent)`。
    未注册时 `getComputedStyle().getPropertyValue('--color-chat-scrim')` 返回的是**未求值的 token 流**
@@ -172,6 +181,7 @@
   transition:
     --color-text var(--theme-transition), --color-text-secondary var(--theme-transition), --color-text-muted var(--theme-transition),
     --color-primary var(--theme-transition), --color-primary-text var(--theme-transition), --color-primary-ink var(--theme-transition),
+    --color-checkbox-check var(--theme-transition),
     --color-nav-icon var(--theme-transition), --color-nav-active var(--theme-transition), --color-system-msg var(--theme-transition),
     --color-select-text var(--theme-transition), --color-bubble-ai-text var(--theme-transition), --color-bubble-user-text var(--theme-transition),
     --color-input-fg var(--theme-transition), --color-success var(--theme-transition), --color-warn var(--theme-transition), --color-info var(--theme-transition),
@@ -196,6 +206,8 @@
      一旦 ChatWindow/MiniChat 依据背景主体色染色，会内联覆盖本变量为对比达标值；
      移除内联覆盖后自动回落到 var(--color-primary)，与 @property initial-value 一同兜底。 */
   --color-primary-ink: var(--color-primary);
+  /* v3.0.63 BUG-1：勾号前景回退到 --color-primary-text（由 ThemeContext 按 AA 覆写为对比安全值） */
+  --color-checkbox-check: var(--color-primary-text);
   /* v2.3.101：聊天背景磨砂遮罩色。压在背景图上的文字必须 ≥4.5:1，而 --color-chat-bg
      自身 alpha 极低（如 0.09~0.10）几乎无遮罩作用，故单独引入本 scrim 令牌。
      默认取「主题背景色 70% 不透明度」——浅色主题给浅遮罩（衬深字）、深色主题给深遮罩
@@ -331,6 +343,7 @@
 [data-theme='wechat'] {
   --color-primary: #07c160;
   --color-primary-text: #ffffff;
+  --color-checkbox-check: #000000;
   --color-bg: #ededed;
   --color-panel: #ffffff;
   --color-panel-alt: #f7f7f7;
@@ -383,6 +396,7 @@
 [data-theme='dark'] {
   --color-primary: #4a9eff;
   --color-primary-text: #ffffff;
+  --color-checkbox-check: #000000;
   --color-bg: #0d0d0d;
   --color-panel: #1a1a1a;
   --color-panel-alt: #141414;
@@ -421,6 +435,7 @@
 [data-theme='vibrant'] {
   --color-primary: #ff6fa5;
   --color-primary-text: #ffffff;
+  --color-checkbox-check: #000000;
   --color-bg: linear-gradient(135deg, #ffd1e8 0%, #d6e4ff 100%);
   --color-panel: #ffffff;
   --color-panel-alt: #fff4fa;
@@ -484,6 +499,7 @@
 [data-theme='azure'] {
   --color-primary: #3688d8;
   --color-primary-text: #ffffff;
+  --color-checkbox-check: #000000;
   --color-bg: #151923;
   --color-panel: #242a38;
   --color-panel-alt: #1c212e;
@@ -521,6 +537,7 @@
 [data-theme='galaxy'] {
   --color-primary: #9376e0;
   --color-primary-text: #ffffff;
+  --color-checkbox-check: #000000;
   --color-bg: #191724;
   --color-panel: #2a273b;
   --color-panel-alt: #211f2e;
@@ -558,6 +575,7 @@
 [data-theme='pine'] {
   --color-primary: #2a9d8f;
   --color-primary-text: #ffffff;
+  --color-checkbox-check: #000000;
   --color-bg: #141c1b;
   --color-panel: #232f2d;
   --color-panel-alt: #1a2422;
@@ -595,6 +613,7 @@
 [data-theme='ember'] {
   --color-primary: #f27127;
   --color-primary-text: #ffffff;
+  --color-checkbox-check: #000000;
   --color-bg: #1a1817;
   --color-panel: #2e2a27;
   --color-panel-alt: #23201e;
@@ -632,6 +651,7 @@
 [data-theme='frost'] {
   --color-primary: #2478d0;
   --color-primary-text: #ffffff;
+  --color-checkbox-check: #000000;
   --color-bg: #f7f8fa;
   --color-panel: #ffffff;
   --color-panel-alt: #f1f3f7;
@@ -672,6 +692,7 @@
 [data-theme='rose'] {
   --color-primary: #c97386;
   --color-primary-text: #ffffff;
+  --color-checkbox-check: #000000;
   --color-bg: #20191c;
   --color-panel: #34282d;
   --color-panel-alt: #291f23;
@@ -746,6 +767,7 @@
 [data-theme='graphite'] {
   --color-primary: #7a869a;
   --color-primary-text: #ffffff;
+  --color-checkbox-check: #000000;
   --color-bg: #17181a;
   --color-panel: #27292d;
   --color-panel-alt: #1e2023;
@@ -783,6 +805,7 @@
 [data-theme='indigo'] {
   --color-primary: #255b9c;
   --color-primary-text: #ffffff;
+  --color-checkbox-check: #ffffff;
   --color-bg: #101620;
   --color-panel: #1d283a;
   --color-panel-alt: #161e2d;
@@ -820,6 +843,7 @@
 [data-theme='sand'] {
   --color-primary: #a16f49;
   --color-primary-text: #ffffff;
+  --color-checkbox-check: #000000;
   --color-bg: #f6f1e9;
   --color-panel: #fffcf7;
   --color-panel-alt: #f4eee3;

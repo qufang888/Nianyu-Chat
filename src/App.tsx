@@ -135,6 +135,10 @@ export default function App() {
   );
   const [aboutOpen, setAboutOpen] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  // v3.0.63 BUG-3：本次会话「已主动关闭初始设置向导」的会话级状态。
+  // 阻止下方 useEffect 在 !firstRunDone || !hasUsableModel 时立刻把刚关掉的向导又弹回来；
+  // 设置页「重新运行初始设置」会显式置回 false，入口不受影响。
+  const [onboardingDismissed, setOnboardingDismissed] = useState(false);
   // 聊天侧边栏缩进：true=收起会话列表，聊天区占满整页
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   // 设置页导航重置信号：再次点击左侧「设置」图标时从二级页退回设置主界面
@@ -331,9 +335,11 @@ export default function App() {
   const currentEdit = editQueue[0] || null;
 
   // 首次启动向导：未走过初始设置 或 没有配置模型时弹出，添加模型为必填。
+  // v3.0.63 BUG-3：尊重本会话主动关闭（onboardingDismissed），不再「关了又弹回来」。
   useEffect(() => {
-    if (!showSplash && settings && (!settings.firstRunDone || !hasUsableModel(settings.models))) setShowOnboarding(true);
-  }, [showSplash, settings]);
+    if (!showSplash && settings && !onboardingDismissed &&
+        (!settings.firstRunDone || !hasUsableModel(settings.models))) setShowOnboarding(true);
+  }, [showSplash, settings, onboardingDismissed]);
 
   // v2.3.111 需求 6（渲染层兜底）：设置异步到达后若「开屏欢迎语」动画组被关
   // （总控全关 / 自定义档关掉该项），立刻结束开屏——与主进程创建窗口时的
@@ -700,7 +706,7 @@ export default function App() {
       {view === 'compare' && <ModelCompare />}
       {view === 'settings' && (
         <Settings
-          onRerunWizard={() => { setView('chats'); setShowOnboarding(true); }}
+          onRerunWizard={() => { setView('chats'); setOnboardingDismissed(false); setShowOnboarding(true); }}
           // T04：重跑新手引导后一键直达小念对话（小念卡不存在时静默跳过）
           onOpenTutorChat={() => {
             setView('chats');
@@ -816,8 +822,12 @@ export default function App() {
       {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} />}
       {showOnboarding && (
         <OnboardingWizard
-          onDone={async () => {
+          onDone={async (result) => {
             setShowOnboarding(false);
+            setOnboardingDismissed(true);
+            // v3.0.63 BUG-3：无可用模型时，底部弹 onboarding.needModel 3s 后 linear 缩回；
+            // 提示由常驻 App 的 ToastView 承载，避免随向导一起卸载而一闪而过。
+            if (result?.needModel) showToast(t('onboarding.needModel'), { duration: 3000 });
             await reloadSettings();
           }}
         />

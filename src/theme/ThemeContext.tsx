@@ -3,6 +3,7 @@ import { api } from '../ipc';
 import { type AppSettings, type FontAsset, type ThemeName } from '../types';
 import { applyAnimControl } from '../utils/animControl';
 import { auraPrimaryText, isValidAuraAccent } from '../utils/auraAccent';
+import { checkboxCheckColor } from '../utils/checkboxContrast';
 import { ensureFontFaces, resolveFontStack } from '../utils/fontRegistry';
 
 interface ThemeCtx {
@@ -96,6 +97,35 @@ export const ThemeProvider: React.FC<{
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
+
+  /**
+   * v3.0.63 BUG-1：主窗口 / 小窗自绘复选框勾号的 AA 前景色派生。
+   * 用离屏探针读取目标主题令牌的**终态**（禁 transition，避免读到 0.3s 插值中间值），
+   * 再按 WCAG 对比度择优写入 `--color-checkbox-check`：保留主题 primary-text，
+   * 不达 4.5:1 时在 #ffffff / #000000 中取对比更高者（与悬浮球 v3.0.62 同口径）。
+   */
+  useEffect(() => {
+    const root = document.documentElement;
+    const auraAccent = isValidAuraAccent(settings?.auraAccent) ? (settings?.auraAccent as string) : '';
+    const probe = document.createElement('div');
+    probe.setAttribute('data-theme', theme);
+    probe.style.cssText = 'position:fixed;left:-9999px;top:-9999px;transition:none!important;';
+    root.appendChild(probe);
+    let primary = '#5ad1f5';
+    let primaryText = '#ffffff';
+    try {
+      const cs = getComputedStyle(probe);
+      primary = cs.getPropertyValue('--color-primary').trim() || primary;
+      primaryText = cs.getPropertyValue('--color-primary-text').trim() || primaryText;
+    } finally {
+      probe.remove();
+    }
+    if (theme === 'aura' && auraAccent) {
+      primary = auraAccent;
+      primaryText = auraPrimaryText(auraAccent);
+    }
+    root.style.setProperty('--color-checkbox-check', checkboxCheckColor(primary, primaryText));
+  }, [theme, settings?.auraAccent]);
 
   // 应用自定义圆角（内联变量优先级高于主题 CSS）
   useEffect(() => {

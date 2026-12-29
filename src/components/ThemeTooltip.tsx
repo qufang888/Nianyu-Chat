@@ -90,6 +90,14 @@ export function computeTooltipPosition(
   const centerX = cx - tipW / 2;
   const centerY = cy - tipH / 2;
 
+  // v3.0.63 BUG-2：左侧导航图标气泡强制在图标右侧，不受主内容区障碍挤压；
+  // y 按锚点垂直居中并做视口钳制，placement 恒定 'right'（箭头朝左指向图标）。
+  if (zone === 'LEFT_NAV') {
+    const x = Math.max(TOOLTIP_EDGE, Math.min(rightX, viewW - tipW - TOOLTIP_EDGE));
+    const y = Math.max(TOOLTIP_EDGE, Math.min(centerY, viewH - tipH - TOOLTIP_EDGE));
+    return { x, y, placement: 'right' };
+  }
+
   // 按优先级生成候选位置
   const candidates: { x: number; y: number; placement: TooltipPlacement }[] = [];
   for (const placement of priority) {
@@ -158,10 +166,24 @@ export function computeTooltipPosition(
   const derivePlacement = (x: number, y: number): TooltipPlacement => {
     const tx = x + tipW / 2;
     const ty = y + tipH / 2;
-    if (y >= anchor.bottom - 2) return 'bottom';
-    if (y + tipH <= anchor.top + 2) return 'top';
-    if (x >= anchor.left + anchor.width - 2) return 'right';
-    if (x + tipW <= anchor.left + 2) return 'left';
+    // v3.0.63 BUG-2：先按**实际几何完全分离关系**判定箭头方向。
+    // 旧实现先判 y >= anchor.bottom - 2 → 'bottom'，导致气泡明明整体在锚点右侧、
+    // 只是底边对齐时箭头却朝上，正好复现「目标在左边、箭头朝上」的错位。
+    const sepRight = x >= anchor.left + anchor.width - 2;
+    const sepLeft = x + tipW <= anchor.left + 2;
+    const sepBottom = y >= anchor.bottom - 2;
+    const sepTop = y + tipH <= anchor.top + 2;
+    const hSep: TooltipPlacement | null = sepRight ? 'right' : sepLeft ? 'left' : null;
+    const vSep: TooltipPlacement | null = sepBottom ? 'bottom' : sepTop ? 'top' : null;
+    if (hSep && vSep) {
+      // 斜向完全分离：箭头挂在离锚点更近的那条边，取水平/垂直净距较小者
+      const hGap = sepRight ? x - (anchor.left + anchor.width) : anchor.left - (x + tipW);
+      const vGap = sepBottom ? y - anchor.bottom : anchor.top - (y + tipH);
+      return hGap <= vGap ? hSep : vSep;
+    }
+    if (hSep) return hSep;
+    if (vSep) return vSep;
+    // 无完全分离（部分重叠 / 视口钳制压近）：按气泡中心与锚点中心的主轴距离择优
     const dx = tx - cx;
     const dy = ty - cy;
     return Math.abs(dy) >= Math.abs(dx) ? (dy >= 0 ? 'bottom' : 'top') : (dx >= 0 ? 'right' : 'left');
@@ -430,6 +452,19 @@ const TitleTooltipHost: React.FC = () => {
 
   if (!ui.shown || !tip) return null;
 
+  // v3.0.63 BUG-2：箭头沿气泡边的落点动态对齐锚点中心（并钳制在气泡内，避免滑出边角），
+  // 覆盖停靠档横向滑动 / 视口钳制导致的 50% 固定中心不对准问题。
+  const tipW = tipElRef.current?.offsetWidth || 0;
+  const tipH = tipElRef.current?.offsetHeight || 0;
+  const anchorCx = tip.anchor.left + tip.anchor.width / 2;
+  const anchorCy = tip.anchor.top + tip.anchor.height / 2;
+  const arrowX = pos.current && tipW > 0
+    ? Math.max(12, Math.min(tipW - 12, anchorCx - pos.current.x))
+    : null;
+  const arrowY = pos.current && tipH > 0
+    ? Math.max(12, Math.min(tipH - 12, anchorCy - pos.current.y))
+    : null;
+
   return createPortal(
     <div
       ref={tipElRef}
@@ -440,6 +475,8 @@ const TitleTooltipHost: React.FC = () => {
         left: pos.current ? pos.current.x : 0,
         top: pos.current ? pos.current.y : 0,
         visibility: pos.current ? 'visible' : 'hidden',
+        ...(arrowX !== null ? { '--arrow-x': `${arrowX}px` } as React.CSSProperties : {}),
+        ...(arrowY !== null ? { '--arrow-y': `${arrowY}px` } as React.CSSProperties : {}),
       }}
     >
       <span className="theme-tooltip-arrow" />

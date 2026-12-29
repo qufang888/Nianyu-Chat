@@ -126,11 +126,23 @@ const computeTooltipPosition = new Function('exports', `${js}\nreturn computeToo
 const overlap = (x, y, w, h, r) =>
   Math.min(x + w, r.right) - Math.max(x, r.left) > 2 &&
   Math.min(y + h, r.bottom) - Math.max(y, r.top) > 2;
+// v3.0.63 BUG-2：断言口径同步收紧为「实际几何完全分离优先」——
+// 旧口径先判上下再判左右，会放过「气泡在锚点右侧、底边对齐却箭头朝上」的缺陷；
+// 新口径先判水平/垂直完全分离（斜向取净距较小边），无完全分离才按中心主轴距离。
 const expectedPlacement = (x, y, w, h, a) => {
-  if (y >= a.bottom - 2) return 'bottom';
-  if (y + h <= a.top + 2) return 'top';
-  if (x >= a.left + a.width - 2) return 'right';
-  if (x + w <= a.left + 2) return 'left';
+  const sepRight = x >= a.left + a.width - 2;
+  const sepLeft = x + w <= a.left + 2;
+  const sepBottom = y >= a.bottom - 2;
+  const sepTop = y + h <= a.top + 2;
+  const hSep = sepRight ? 'right' : sepLeft ? 'left' : null;
+  const vSep = sepBottom ? 'bottom' : sepTop ? 'top' : null;
+  if (hSep && vSep) {
+    const hGap = sepRight ? x - (a.left + a.width) : a.left - (x + w);
+    const vGap = sepBottom ? y - a.bottom : a.top - (y + h);
+    return hGap <= vGap ? hSep : vSep;
+  }
+  if (hSep) return hSep;
+  if (vSep) return vSep;
   const dx = x + w / 2 - (a.left + a.width / 2);
   const dy = y + h / 2 - (a.top + a.height / 2);
   return Math.abs(dy) >= Math.abs(dx) ? (dy >= 0 ? 'bottom' : 'top') : (dx >= 0 ? 'right' : 'left');

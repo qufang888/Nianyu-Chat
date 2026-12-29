@@ -97,12 +97,15 @@ input[type='checkbox']:checked {
   background: var(--color-primary);
   border-color: var(--color-primary);
 }
+/* v3.0.63 BUG-1：勾号改用 --color-primary-text 体系（经 ThemeContext AA 派生写入
+   --color-checkbox-check），彻底消除旧 --color-primary-ink 未染色时与 :checked 底色同色
+   「只有颜色没有勾」的根因；14 套主题对比度全部 ≥4.5:1。 */
 input[type='checkbox']::after {
   content: '';
   width: 8px;
   height: 4px;
-  border-left: 2px solid var(--color-primary-ink, var(--color-text));
-  border-bottom: 2px solid var(--color-primary-ink, var(--color-text));
+  border-left: 2px solid var(--color-checkbox-check, var(--color-primary-text));
+  border-bottom: 2px solid var(--color-checkbox-check, var(--color-primary-text));
   transform: rotate(-45deg) translate(0.5px, -1px);
   opacity: 0;
 }
@@ -1017,20 +1020,22 @@ input[type='range']::-moz-range-thumb {
   border-color: transparent;
   display: block;
 }
+/* v3.0.63 BUG-2：箭头落点由 Hint.tsx 按锚点中心写入 --arrow-x / --arrow-y，
+   横向滑动时仍对准「！」图标，不再固定 50% 造成错位。 */
 .hint-tip[data-placement='bottom']::before {
-  top: -12px; left: 50%; transform: translateX(-50%);
+  top: -12px; left: var(--arrow-x, 50%); transform: translateX(-50%);
   border-bottom-color: var(--color-border); border-top-width: 0;
 }
 .hint-tip[data-placement='top']::before {
-  bottom: -12px; left: 50%; transform: translateX(-50%);
+  bottom: -12px; left: var(--arrow-x, 50%); transform: translateX(-50%);
   border-top-color: var(--color-border); border-bottom-width: 0;
 }
 .hint-tip[data-placement='left']::before {
-  right: -12px; top: 50%; transform: translateY(-50%);
+  right: -12px; top: var(--arrow-y, 50%); transform: translateY(-50%);
   border-left-color: var(--color-border); border-right-width: 0;
 }
 .hint-tip[data-placement='right']::before {
-  left: -12px; top: 50%; transform: translateY(-50%);
+  left: -12px; top: var(--arrow-y, 50%); transform: translateY(-50%);
   border-right-color: var(--color-border); border-left-width: 0;
 }
 .hint-tip {
@@ -2761,6 +2766,19 @@ body.cursor-native-hidden * {
 }
 /* v3.0.60：线性缩回（与弹出同为 linear，受 ctxmenu 分组总控） */
 .select-menu-tip.leaving { animation: popupLinearOut calc(0.15s * var(--anim-speed, 1)) linear forwards; }
+/* v3.0.63 BUG-2：选项说明气泡按需在左/右缘补指向箭头，对准触发的选项行 */
+.select-menu-tip::before {
+  content: ''; position: absolute; width: 0; height: 0; display: block;
+  border-width: 6px; border-style: solid; border-color: transparent;
+}
+.select-menu-tip[data-placement='left']::before {
+  left: -12px; top: var(--arrow-y, 50%); transform: translateY(-50%);
+  border-right-color: var(--color-border); border-left-width: 0;
+}
+.select-menu-tip[data-placement='right']::before {
+  right: -12px; top: var(--arrow-y, 50%); transform: translateY(-50%);
+  border-left-color: var(--color-border); border-right-width: 0;
+}
 
 /* 开屏欢迎语 */
 .splash {
@@ -8534,14 +8552,14 @@ html.theme-snap *, html.theme-snap *::before, html.theme-snap *::after {
 }
 .theme-tooltip[data-placement="bottom"] .theme-tooltip-arrow {
   top: -12px;
-  left: 50%;
+  left: var(--arrow-x, 50%);
   transform: translateX(-50%);
   border-bottom-color: var(--color-border);
   border-top-width: 0;
 }
 .theme-tooltip[data-placement="top"] .theme-tooltip-arrow {
   bottom: -12px;
-  left: 50%;
+  left: var(--arrow-x, 50%);
   transform: translateX(-50%);
   border-top-color: var(--color-border);
   border-bottom-width: 0;
@@ -8551,14 +8569,14 @@ html.theme-snap *, html.theme-snap *::before, html.theme-snap *::after {
    即指向右（气泡在锚点左侧时用），border-right-color 三角形指向左（气泡在锚点右侧时用）。 */
 .theme-tooltip[data-placement="left"] .theme-tooltip-arrow {
   right: -12px;
-  top: 50%;
+  top: var(--arrow-y, 50%);
   transform: translateY(-50%);
   border-left-color: var(--color-border);
   border-right-width: 0;
 }
 .theme-tooltip[data-placement="right"] .theme-tooltip-arrow {
   left: -12px;
-  top: 50%;
+  top: var(--arrow-y, 50%);
   transform: translateY(-50%);
   border-right-color: var(--color-border);
   border-left-width: 0;

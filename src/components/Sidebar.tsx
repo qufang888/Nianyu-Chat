@@ -23,8 +23,9 @@ export const Sidebar: React.FC<{ view: View; onChange: (v: View) => void; extra?
   extra,
 }) => {
   const { t } = useI18n();
+  // v3.0.63 BUG-2：标注左侧导航区域，ThemeTooltip 据此把图标气泡强制排在图标右侧
   return (
-    <div className="sidebar">
+    <div className="sidebar" data-zone="LEFT_NAV">
       {items.map((it) => (
         <div
           key={it.key}

@@ -30,6 +30,7 @@ import {
   isEncrypted,
   loadKeyOrThrow,
   resetKeyCache,
+  writeAtomic,
 } from './secureStore';
 
 // ===== 固化常量（QA 直接读取断言，禁止漂移）=====
@@ -372,13 +373,8 @@ function addTree(
   walk(root, '');
 }
 
-/** 原子写盘：同目录 .nyenc.tmp + renameSync，杜绝半容器。 */
-function writeAtomic(filePath: string, data: Buffer): void {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.nyenc.tmp`;
-  fs.writeFileSync(tmp, data);
-  fs.renameSync(tmp, filePath);
-}
+/* v3.0.63 BUG-4：原子写盘统一复用 secureStore.writeAtomic（唯一 tmp + EPERM 退避重试 + 残留清理），
+   杜绝固定 .nyenc.tmp 并发写竞争与半容器。 */
 
 /**
  * 创建 v2 可携带备份：生成一次性口令 → 封装主密钥 → 全量收集打包 → 整包加密 → 写盘。

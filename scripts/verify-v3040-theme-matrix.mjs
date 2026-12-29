@@ -592,9 +592,10 @@ try {
   const skipBlock = (curIndex.match(/\.idle-awaiting-skip\s*\{[^}]*\}/)?.[0] || '')
     .replace(/\/\*[\s\S]*?\*\//g, '');
   ok('「我不回复」按钮已移除元素级 transition（消除双缓动）', !!skipBlock && !/transition:/.test(skipBlock));
-  // v3.0.53 追加 --color-nav-active-bg，v3.0.55 补注册 7 个纯色 token（共 +36 条）
-  ok('protected 19 项 + 3 blur 保持原有 36 条 transition 且仅追加 36 条',
-    (cTrans.match(/var\(--theme-transition\)/g) || []).length === (hTrans.match(/var\(--transition\)/g) || []).length + 36,
+  // v3.0.53 追加 --color-nav-active-bg，v3.0.55 补注册 7 个纯色 token（共 +36 条）；
+  // v3.0.63 BUG-1 新增 1 条 --color-checkbox-check（勾号 AA 前景，同为 0.3s linear，共 +37 条）
+  ok('protected 19 项 + 3 blur 保持原有 33 条 transition 且仅追加 37 条（含 v3.0.63 勾号 AA 令牌）',
+    (cTrans.match(/var\(--theme-transition\)/g) || []).length === (hTrans.match(/var\(--transition\)/g) || []).length + 37,
     `head=${(hTrans.match(/var\(--transition\)/g) || []).length} cur=${(cTrans.match(/var\(--theme-transition\)/g) || []).length}`);
   // 27 个新增 @property 注册存在性（3 纯色 + 20 停靠点 + 4 毛玻璃 aura 停靠点，拦截漏注册/瞬跳回归）
   const NEW_PROPS = ['--titlebar-border','--titlebar-btn-hover','--titlebar-close-hover-bg',
