@@ -111,8 +111,13 @@ def ensure_tag(commit_sha):
     st, tag = req("GET", f"/git/ref/tags/{TAG}")
     if st == 200:
         obj = tag["object"]
+        # push-remote --tag 创建的是轻量标签：ref 直接指向 commit
         if obj["sha"] == commit_sha:
             print("tag already points at", commit_sha[:10]); return
+        # 附注标签：解引用后比对
+        st2, t = req("GET", f"/git/tags/{obj['sha']}")
+        if st2 == 200 and t.get("object", {}).get("sha") == commit_sha:
+            print("annotated tag already points at", commit_sha[:10]); return
         print("tag exists at different sha:", obj["sha"]); sys.exit(1)
     st2, t = req("POST", "/git/tags", {
         "tag": TAG, "message": f"念语 v3.0.66（{TAG}）", "object": commit_sha, "type": "commit",
@@ -230,8 +235,15 @@ if __name__ == "__main__":
     local = git("rev-parse", "HEAD").strip()
     print(f"remote main={sha} local HEAD={local}")
     if sha != local:
-        print("remote main != local HEAD —— 请先运行 push-remote.py 同步 commit")
-        sys.exit(1)
+        # push-remote.py 通过 REST 重建远端 commit（SHA 必然与本地 commit 不同），
+        # 只要远端 main 的父提交链包含本地 HEAD（或 tree 一致）即视为已同步。
+        st_c, cm = req("GET", f"/git/commits/{sha}")
+        remote_tree = cm.get("tree", {}).get("sha") if st_c == 200 else None
+        loc_tree = git("rev-parse", "HEAD^{tree}").strip()
+        if st_c != 200 or remote_tree != loc_tree:
+            print(f"remote main != local HEAD 且 tree 不一致（remote_tree={remote_tree} local_tree={loc_tree}）—— 请先运行 push-remote.py 同步 commit")
+            sys.exit(1)
+        print("REST 重建 commit 导致 SHA 不同，但 tree 一致 → 视为已同步")
     ensure_tag(sha)
     expect_sha = sha
     sha256 = upload_release()
