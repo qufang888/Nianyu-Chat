@@ -337,13 +337,15 @@ export default function QueueDock() {
       {/* 贴边把手：22×56px 贴右缘，只能沿右缘上下拖动。
           用 <button> 而非 <div>：图标本身就是一个「展开/收起」控件，
           键盘可达（Enter/空格）+ aria-expanded/aria-haspopup 都依赖原生按钮语义。 */}
+      {/* v3.0.68：data-custom-title 仅面板收起时提供（展开时置 undefined）——原气泡按 RIGHT_PANEL
+          规则向左侧弹出，正好盖住展开的请求队列面板。 */}
       <button
         type="button"
         ref={handleRef}
         id="queue-dock-handle"
         className={`queue-dock-handle${dragging ? ' dragging' : ''}`}
         style={{ top: clampY(dockY) }}
-        data-custom-title={t('queue.dockTip')}
+        data-custom-title={expanded ? undefined : t('queue.dockTip')}
         data-zone="RIGHT_PANEL"
         aria-label={t('queue.title')}
         aria-expanded={expanded}

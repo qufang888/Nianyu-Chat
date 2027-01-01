@@ -119,7 +119,6 @@ export const ModelPresetSelector: React.FC<ModelPresetSelectorProps> = (props) =
                 cursor: selected ? 'default' : 'pointer',
               }}
               onClick={() => handlePresetClick(preset)}
-              data-custom-title={t(preset.nameKey)}
             >
               {t(preset.nameKey)}
             </button>

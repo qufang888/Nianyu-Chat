@@ -488,13 +488,14 @@ export const ANIM_GROUPS: AnimGroupDef[] = [
     // 在 tick 内另行门控（CSS 门禁管不到 WebGL），两者共同构成 character 分组的双通道。
     id: 'character',
     labelKey: 'animCtl.groupCharacter',
-    selectors: ['.dc-svg', '.dc-modelimg', '.stage-bubble', '.stage-model'],
+    // v3.0.68：占位角色 SVG 的内联 transform 过渡（身体呼吸/倾斜、挥手）也纳入 character 分组总控
+    selectors: ['.dc-svg', '.dc-modelimg', '.stage-bubble', '.stage-model', '.dc-body-group', '.dc-arm', '.dc-name'],
     docSelectors: {
       // v3.0.3：显式补登 .dc-bubble.closing（气泡收回态）。
       // .dc-bubble 已能命中同一元素，但显式登记可防后续改类名时静默失效 ——
       // 闸门脚本 verify-desktop-character.mjs 对此有断言。
       // ⚠️ 禁止把 .dc-bubble 挪进 bubble 组：那会让主窗消息气泡的开关误伤桌宠气泡。
-      character: ['.dc-svg', '.dc-modelimg', '.dc-bubble', '.dc-bubble.closing', '.dc-menu', '.dc-err'],
+      character: ['.dc-svg', '.dc-modelimg', '.dc-bubble', '.dc-bubble.closing', '.dc-menu', '.dc-err', '.dc-body-group', '.dc-arm', '.dc-name'],
     },
   },
   {

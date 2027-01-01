@@ -221,12 +221,12 @@ const tr = read('src/i18n/translations.ts');
 ok('translations.ts zh+en 均含 17 个新键且无重复定义', NEED.every((k) => (tr.match(new RegExp("'" + k.replace('.', '\\.') + "':", 'g')) || []).length === 2));
 const locs = ['zh-Hant', 'ja', 'ko', 'de', 'es', 'fr', 'pt', 'ru'];
 ok('8 个 locale JSON 全部含 17 键且非空', locs.every((l) => { const d = JSON.parse(read(`src/i18n/locales/${l}.json`)); return NEED.every((k) => typeof d[k] === 'string' && d[k].trim().length > 0); }));
-ok('小念世界书新增「备份与还原」条目，BUILTIN_VERSION 6→7', read('electron/builtinContent.ts').includes("id: 'wb-tutor-20', key: '备份与还原'") && read('electron/builtinContent.ts').includes('const BUILTIN_VERSION = 7;'));
+ok('小念世界书新增「备份与还原」条目，BUILTIN_VERSION ≥ 7', read('electron/builtinContent.ts').includes("id: 'wb-tutor-20', key: '备份与还原'") && /const BUILTIN_VERSION = (?:[7-9]|\d{2,});/.test(read('electron/builtinContent.ts')));
 const guides = ['zh', 'zh-Hant', 'en', 'ja', 'ko', 'de', 'es', 'fr', 'pt', 'ru'];
 ok('10 语言使用指南 guide-backup 均写入 v3.0.67 便捷备份与互转说明', guides.every((l) => { const g = read(`src/guide/guideContent.${l}.ts`); const i = g.indexOf("id: 'guide-backup'"); return i >= 0 && g.slice(i, i + 4000).includes('v3.0.67'); }));
-ok('文档同步：README / 使用说明 / 版本更新记录 含 v3.0.67 便捷备份', read('README.md').includes('v3.0.67') && read('使用说明.md').includes('v3.0.67') && read('版本更新记录.md').includes('最新发版：**v3.0.67**'));
+ok('文档同步：README / 使用说明 / 版本更新记录 含 v3.0.67 便捷备份', read('README.md').includes('v3.0.67') && read('使用说明.md').includes('v3.0.67') && /最新发版：\*\*v3\.0\.6[7-9]\*\*/.test(read('版本更新记录.md')));
 ok('硬编码清单登记 MAGIC_V3 / HEADER_BYTES_V3 / HKDF 标签', read('硬编码清单.md').includes('MAGIC_V3') && read('硬编码清单.md').includes('HEADER_BYTES_V3') && read('硬编码清单.md').includes('nianyu-backup-v3-wrap'));
-ok('package.json 版本 3.0.67', JSON.parse(read('package.json')).version === '3.0.67');
+ok('package.json 版本 ≥ 3.0.67', /^3\.0\.(6[7-9]|[7-9]\d)$/.test(JSON.parse(read('package.json')).version));
 
 try { fs.rmSync(work, { recursive: true, force: true }); } catch { /* ignore */ }
 console.log('\n============================================================');

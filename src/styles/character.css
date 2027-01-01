@@ -140,7 +140,8 @@ body {
   padding: 1px 8px;
   white-space: nowrap;
   opacity: 0;
-  transition: opacity 0.2s ease;
+  /* v3.0.68：悬停名牌气泡改为线性过渡并随 character 分组总控调速 */
+  transition: opacity calc(0.2s * var(--anim-speed, 1)) linear;
   pointer-events: none;
 }
 .dc-character:hover .dc-name {
@@ -321,12 +322,18 @@ html.anim-off .dc-bubble,
 html.anim-off .dc-bubble.closing,
 html.anim-off .dc-menu,
 html.anim-off .dc-err,
+html.anim-off .dc-body-group,
+html.anim-off .dc-arm,
+html.anim-off .dc-name,
 html[data-anim-off~='character'] .dc-svg,
 html[data-anim-off~='character'] .dc-modelimg,
 html[data-anim-off~='character'] .dc-bubble,
 html[data-anim-off~='character'] .dc-bubble.closing,
 html[data-anim-off~='character'] .dc-menu,
-html[data-anim-off~='character'] .dc-err {
+html[data-anim-off~='character'] .dc-err,
+html[data-anim-off~='character'] .dc-body-group,
+html[data-anim-off~='character'] .dc-arm,
+html[data-anim-off~='character'] .dc-name {
   animation: none !important;
   transition: none !important;
 }

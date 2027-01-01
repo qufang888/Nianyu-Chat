@@ -71,6 +71,22 @@ interface TipState {
  *
  * v3.0.58.1 侧向滑动：左/右侧候选除居中外，追加「底边对齐」「顶边对齐」两个纵向滑动档。
  */
+/**
+ * v3.0.68：气泡文字与它指向的控件自身可见文字相同 → 视为冗余气泡，不显示。
+ * 归一化：去空白 / 变体选择符 / 零宽字符、忽略大小写，并去掉首尾装饰符号（emoji / × / 箭头等）。
+ */
+export function isRedundantTooltipText(elText: string, tipText: string): boolean {
+  const norm = (v: string) =>
+    String(v || '')
+      .replace(/[\s\uFE0F\u200D\u200B]+/g, '')
+      .toLowerCase();
+  const trimDeco = (v: string) => v.replace(/^[^\p{L}\p{N}]+/u, '').replace(/[^\p{L}\p{N}]+$/u, '');
+  const a = trimDeco(norm(elText));
+  const b = trimDeco(norm(tipText));
+  if (!a || !b) return false;
+  return a === b;
+}
+
 export function computeTooltipPosition(
   anchor: AnchorRect,
   tipW: number,
@@ -133,20 +149,49 @@ export function computeTooltipPosition(
       case 'right': return { x: rightX, y: centerY };
     }
   };
-  const fits = (x: number, y: number) =>
-    x >= TOOLTIP_EDGE && y >= TOOLTIP_EDGE &&
-    x + tipW <= viewW - TOOLTIP_EDGE && y + tipH <= viewH - TOOLTIP_EDGE;
 
-  // 固定方向优先；仅当该方向完全越出视口时，才按区域优先级选择下一个可行方向
+  // v3.0.68：先按候选方向「原始几何」尝试 —— 该方向放得下（在保留边距的视口内）才采用；
+  // 放不下就换优先级里的下一个方向（真正翻转，如底部放不下 → 翻到上方），
+  // 只有所有方向都放不下时才做钳制兜底。
+  // 旧实现先 clampPos 再判 fits —— clamp 后的结果永远"在视口内"，导致翻转分支从不生效：
+  // 菜单靠底部的行（如「其他操作」里的跟随人物模型行）气泡会被钳到视口底边、压在行上，
+  // 视觉上气泡位置与指向目标差异很大。
   const order: TooltipPlacement[] = [FIXED_PLACEMENT[zone]];
   for (const p of priority) if (!order.includes(p)) order.push(p);
+  const clampX = (v: number) => Math.max(TOOLTIP_EDGE, Math.min(v, Math.max(TOOLTIP_EDGE, viewW - tipW - TOOLTIP_EDGE)));
+  const clampYv = (v: number) => Math.max(TOOLTIP_EDGE, Math.min(v, Math.max(TOOLTIP_EDGE, viewH - tipH - TOOLTIP_EDGE)));
+  /** 候选方向的可放置位置（垂直于弹出方向做居中钳制，弹出方向保持原始间距）与是否放得下 */
+  const placeFor = (p: TooltipPlacement): { x: number; y: number; ok: boolean } => {
+    if (p === 'bottom') {
+      const y = bottomY;
+      return { x: clampX(centerX), y, ok: y >= TOOLTIP_EDGE && y + tipH <= viewH - TOOLTIP_EDGE };
+    }
+    if (p === 'top') {
+      const y = topY;
+      return { x: clampX(centerX), y, ok: y >= TOOLTIP_EDGE && y + tipH <= viewH - TOOLTIP_EDGE };
+    }
+    if (p === 'left') {
+      const x = leftX;
+      return { x, y: clampYv(centerY), ok: x >= TOOLTIP_EDGE && x + tipW <= viewW - TOOLTIP_EDGE };
+    }
+    const x = rightX;
+    return { x, y: clampYv(centerY), ok: x >= TOOLTIP_EDGE && x + tipW <= viewW - TOOLTIP_EDGE };
+  };
+  for (const p of order) {
+    const c = placeFor(p);
+    if (c.ok) return { x: c.x, y: c.y, placement: derivePlacement(c.x, c.y) };
+  }
+  // 所有方向都放不下（极小视口 / 超大气泡）：按顺序取钳制后不遮住锚点的第一个候选，否则首个候选
+  const coversAnchor = (x: number, y: number) =>
+    x < anchor.left + anchor.width && x + tipW > anchor.left &&
+    y < anchor.bottom && y + tipH > anchor.top;
   for (const p of order) {
     const raw = candidateFor(p);
     const pos = clampPos(raw.x, raw.y);
-    if (fits(pos.x, pos.y)) return { ...pos, placement: derivePlacement(pos.x, pos.y) };
+    if (!coversAnchor(pos.x, pos.y)) return { ...pos, placement: derivePlacement(pos.x, pos.y) };
   }
-  // 极端小视口兜底：固定方向 + 视口钳制
-  const fallback = clampPos(centerX, bottomY);
+  const first = candidateFor(order[0]);
+  const fallback = clampPos(first.x, first.y);
   return { ...fallback, placement: derivePlacement(fallback.x, fallback.y) };
 }
 
@@ -239,6 +284,9 @@ const TitleTooltipHost: React.FC = () => {
     const schedule = (el: HTMLElement) => {
       const text = el.getAttribute('data-custom-title') || '';
       if (!text) { hide(); return; }
+      // v3.0.68：气泡文字与目标控件自身可见文字相同 → 冗余气泡直接不弹（等同删除）
+      const ownText = (el.innerText ?? el.textContent ?? '').trim();
+      if (isRedundantTooltipText(ownText, text)) { hide(); return; }
       clearTimer();
       activeRef.current = el;
       // 从元素自身或最近祖先的 data-zone 读取区域，默认 DEFAULT
