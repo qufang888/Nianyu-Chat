@@ -4226,7 +4226,7 @@ export const Settings: React.FC<{
               const trigger: NormalTrigger = cfg.normal?.trigger || 'delay';
               return (
                 <div key={role.id} className="diary-comment-config">
-                  <label className="diary-check" data-custom-title={role.name}>
+                  <label className="diary-check">
                     <input
                       type="checkbox"
                       aria-label={t('diary.enablePerRole')}

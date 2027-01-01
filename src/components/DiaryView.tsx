@@ -1084,7 +1084,7 @@ export const DiaryView: React.FC<{
                         {roles.length === 0 && <div className="diary-hint">{t('diary.noRoles')}</div>}
                         <div className="diary-role-list">
                           {roles.map((r) => (
-                            <label key={r.id} className="diary-check" data-custom-title={r.name}>
+                            <label key={r.id} className="diary-check">
                               <input
                                 type="checkbox"
                                 checked={editor.visibleRoleIds.includes(r.id)}

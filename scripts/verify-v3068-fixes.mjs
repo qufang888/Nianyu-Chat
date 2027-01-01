@@ -46,7 +46,15 @@ ok('符号按钮「✕」vs 气泡「清空」→ 不冗余（保留）', R('✕
 ok('「×」vs「移除该条件」→ 不冗余（保留）', R('×', '移除该条件') === false);
 ok('「导入并编辑」vs 更长的解释气泡 → 不冗余', R('导入并编辑', '导入并编辑 — 没有可编辑项') === false);
 ok('空文本不误判', R('', '随便') === false && R('随便', '') === false);
-ok('ThemeTooltip.schedule 调用 isRedundantTooltipText 并直接 hide()', /const ownText = \(el\.innerText \?\? el\.textContent \?\? ''\)\.trim\(\);\s*\n\s*if \(isRedundantTooltipText\(ownText, text\)\) \{ hide\(\); return; \}/.test(tooltipSrc));
+ok('ThemeTooltip.schedule 调用 isRedundantTooltipText 并直接 hide()', /const ownText = \(el\.innerText \?\? el\.textContent \?\? ''\)\.trim\(\);/.test(tooltipSrc) && /if \(!truncated && isRedundantTooltipText\(ownText, text\)\) \{ hide\(\); return; \}/.test(tooltipSrc));
+ok('截断（省略号）文本不抑制气泡（保留看全文价值）', /const truncated = el\.scrollWidth > el\.clientWidth \+ 1 \|\| el\.scrollHeight > el\.clientHeight \+ 1;/.test(tooltipSrc));
+ok('ComboBox 选项 / 角色勾选 label / 统计用量 chip / 点赞收藏按钮 的重复气泡已静态删除',
+  !read('src/components/ComboBox.tsx').includes('data-custom-title={m}') &&
+  !read('src/components/DiaryView.tsx').includes('className="diary-check" data-custom-title={r.name}') &&
+  !read('src/components/Settings.tsx').includes('className="diary-check" data-custom-title={role.name}') &&
+  !read('src/components/StatsView.tsx').includes('data-custom-title={usageSourceLabel(source, t)}') &&
+  !read('src/components/MomentsView.tsx').includes("data-custom-title={t('moments.like')}") &&
+  !read('src/components/MomentsView.tsx').includes("data-custom-title={t('moments.favorite')}"));
 const mp = read('src/components/ModelPresetSelector.tsx');
 ok('ModelPresetSelector 预设按钮已删除与按钮文字相同的冗余气泡', !mp.includes('data-custom-title={t(preset.nameKey)}'));
 

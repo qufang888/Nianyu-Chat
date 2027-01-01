@@ -458,14 +458,12 @@ export const MomentsView: React.FC = () => {
                 <div className="moment-actions">
                   <button
                     className={`moment-act ${m.liked ? 'on' : ''}`}
-                    data-custom-title={t('moments.like')}
                     onClick={() => handleToggle(m.id, 'liked')}
                   >
                     {m.liked ? '❤️' : '🤍'} {m.liked ? t('moments.liked') : t('moments.like')}
                   </button>
                   <button
                     className={`moment-act ${m.favorited ? 'on' : ''}`}
-                    data-custom-title={t('moments.favorite')}
                     onClick={() => handleToggle(m.id, 'favorited')}
                   >
                     {m.favorited ? '⭐' : '☆'} {m.favorited ? t('moments.favorited') : t('moments.favorite')}

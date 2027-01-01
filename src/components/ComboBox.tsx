@@ -205,7 +205,6 @@ export const ComboBox: React.FC<ComboBoxProps> = ({
                 data-idx={i}
                 role="option"
                 aria-selected={m === value}
-                data-custom-title={m}
                 className={'select-menu-item' + (i === active ? ' active' : '') + (m === value ? ' selected' : '')}
                 onMouseEnter={() => setActive(i)}
                 onMouseDown={(e) => {

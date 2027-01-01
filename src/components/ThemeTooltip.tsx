@@ -284,9 +284,11 @@ const TitleTooltipHost: React.FC = () => {
     const schedule = (el: HTMLElement) => {
       const text = el.getAttribute('data-custom-title') || '';
       if (!text) { hide(); return; }
-      // v3.0.68：气泡文字与目标控件自身可见文字相同 → 冗余气泡直接不弹（等同删除）
+      // v3.0.68：气泡文字与目标控件自身可见文字相同 → 冗余气泡直接不弹（等同删除）；
+      // 但被 CSS 截断（省略号）的文本例外——此时气泡承担「显示完整文本」的职责，不算冗余。
       const ownText = (el.innerText ?? el.textContent ?? '').trim();
-      if (isRedundantTooltipText(ownText, text)) { hide(); return; }
+      const truncated = el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
+      if (!truncated && isRedundantTooltipText(ownText, text)) { hide(); return; }
       clearTimer();
       activeRef.current = el;
       // 从元素自身或最近祖先的 data-zone 读取区域，默认 DEFAULT

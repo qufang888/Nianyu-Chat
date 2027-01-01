@@ -618,7 +618,6 @@ export const StatsView: React.FC = () => {
                     className="usage-source-chip"
                     data-usage-source={source}
                     style={USAGE_CHIP_STYLE}
-                    data-custom-title={usageSourceLabel(source, t)}
                   >
                     <span style={USAGE_CHIP_LABEL_STYLE}>{usageSourceLabel(source, t)}</span>
                     <b>{agg.tokens}</b>
@@ -630,7 +629,6 @@ export const StatsView: React.FC = () => {
                 className="usage-source-chip"
                 data-usage-bucket="unattributed"
                 style={USAGE_CHIP_STYLE}
-                data-custom-title={usageBucketLabel('unattributed', t)}
               >
                 <span style={USAGE_CHIP_LABEL_STYLE}>{usageBucketLabel('unattributed', t)}</span>
                 <b>{summary?.unattributed?.tokens ?? 0}</b>
@@ -640,7 +638,6 @@ export const StatsView: React.FC = () => {
                 className="usage-source-chip"
                 data-usage-bucket="archived"
                 style={USAGE_CHIP_STYLE}
-                data-custom-title={usageBucketLabel('archived', t)}
               >
                 <span style={USAGE_CHIP_LABEL_STYLE}>{usageBucketLabel('archived', t)}</span>
                 <b>{summary?.archived?.tokens ?? 0}</b>
