@@ -2268,5 +2268,22 @@
   "worldbook.protected": "「念語使用教學」為小念內建世界書，不可更改或刪除",
   "worldbook.save": "保存世界書",
   "worldbook.select": "世界書",
-  "worldbook.title": "世界書 / 共享世界觀"
+  "worldbook.title": "世界書 / 共享世界觀",
+  "settings.backupFormat": "新建備份格式",
+  "settings.backupFormatV3": "便捷備份（推薦）",
+  "settings.backupFormatV2": "安全備份（口令）",
+  "settings.backupFormatV3Desc": "內建金鑰加密：複製到任意電腦的念語拖入即可還原，無需口令",
+  "settings.backupFormatV2Desc": "一次性口令加密：換機還原需輸入口令，口令僅顯示一次",
+  "settings.backupDoneV3": "已建立便捷備份：{dest}（任意電腦的念語可直接還原）",
+  "settings.backupConvertTitle": "備份格式轉換",
+  "settings.backupConvertFlowDesc": "把選中的備份（舊 ZIP / 安全備份 / 便捷備份）另存為另一種格式，原檔不動",
+  "settings.backupConvertToV3": "轉為便捷備份",
+  "settings.backupConvertToV2": "轉為安全備份",
+  "settings.backupConvertSame": "該備份已是所選格式，無需轉換",
+  "settings.backupConvertDoneV2": "已轉為安全備份：{path}（口令見彈窗，僅顯示一次）",
+  "settings.backupConvertDoneV3": "已轉為便捷備份：{path}（任意電腦的念語可直接還原）",
+  "settings.backupConvertFailed": "轉換失敗：{err}",
+  "settings.backupConvertPassTitle": "輸入源備份口令",
+  "settings.backupConvertPassDesc": "要把它轉成其他格式，需要先用原口令解開這份安全備份。",
+  "settings.restoreV3Confirm": "這是便捷備份（無需口令）。還原將以備份內容覆蓋本機全部資料並自動重啟，是否繼續？"
 }

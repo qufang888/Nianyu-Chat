@@ -10,6 +10,7 @@ import { type ParsedCharacter } from '../utils/characterCard';
 import { backupBus } from '../utils/backupBus';
 import { hasUsableModel } from '../utils/modelConfig';
 import { useToast, ToastView } from './Toast';
+import PassphraseDialog from './PassphraseDialog';
 
 const TOTAL = 5;
 
@@ -52,6 +53,12 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
   const [step, setStep] = useState(1);
   const [theme, setTheme] = useState<ThemeName>(settings?.theme || 'galaxy');
   const [convertedPath, setConvertedPath] = useState<string>('');
+  // v3.0.67：初始设置面板内的备份格式互转（v2 源 → 任意目标需源口令）
+  const [convPassOpen, setConvPassOpen] = useState(false);
+  const [convPassErr, setConvPassErr] = useState('');
+  const [convBusy, setConvBusy] = useState(false);
+  const [convSrc, setConvSrc] = useState('');
+  const [convTarget, setConvTarget] = useState<'v2' | 'v3'>('v3');
   const [models, setModels] = useState<ModelConfig[]>(settings?.models || []);
   const [worldBook, setWorldBook] = useState<string>(settings?.worldBook || '');
   const [selfRoles, setSelfRoles] = useState<SelfRole[]>(settings?.selfRoles || []);
@@ -159,6 +166,51 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
     if (!file) return;
     // 统一交给挂在 main.tsx 顶层的 BackupRestoreHost：v2 弹口令、旧 ZIP 真解析转换、v1 走原通道。
     backupBus.requestRestore({ path: file, source: 'settings' });
+  };
+
+  // v3.0.67：任意备份（旧 ZIP / v2 / v3）→ 目标格式（v3 便捷免口令 / v2 安全口令），另存新文件不覆盖源。
+  const convertFormat = async (target: 'v2' | 'v3'): Promise<void> => {
+    const file = await api.pickRestoreFile();
+    if (!file) return;
+    try {
+      const info = await api.peekBackupInfo(file);
+      if (info.kind === target) {
+        showToast(t('settings.backupConvertSame'), { error: true });
+        return;
+      }
+      if (info.kind === 'v2') {
+        setConvSrc(file);
+        setConvTarget(target);
+        setConvPassErr('');
+        setConvPassOpen(true);
+        return;
+      }
+      const res = await api.convertBackupFormat(file, target, '');
+      setConvertedPath(res.path);
+      backupBus.showCreated(res);
+      showToast(t(res.passphrase ? 'settings.backupConvertDoneV2' : 'settings.backupConvertDoneV3', { path: res.path }));
+    } catch (e: any) {
+      showToast(t('settings.backupConvertFailed', { err: e?.message || String(e) }), { error: true });
+    }
+  };
+
+  const submitConvertPass = async (pass: string): Promise<void> => {
+    if (!convSrc || convBusy) return;
+    setConvBusy(true);
+    setConvPassErr('');
+    try {
+      const res = await api.convertBackupFormat(convSrc, convTarget, pass);
+      setConvPassOpen(false);
+      setConvSrc('');
+      setConvertedPath(res.path);
+      backupBus.showCreated(res);
+      showToast(t(res.passphrase ? 'settings.backupConvertDoneV2' : 'settings.backupConvertDoneV3', { path: res.path }));
+    } catch (e: any) {
+      const msg = String(e?.message || e || '');
+      setConvPassErr(msg.includes('E_BAD_PASSPHRASE') ? t('settings.restorePassWrong') : t('settings.restoreFailed', { err: msg }));
+    } finally {
+      setConvBusy(false);
+    }
   };
 
   /** 旧 ZIP → 新版备份：独立新文件 + 一次性口令弹窗 + 迁移报告，原文件不动。 */
@@ -436,6 +488,12 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
             <button className="btn-ghost" onClick={convertLegacy} data-custom-title={t('settings.legacyConvertDesc')}>
               🔁 {t('settings.legacyConvertBtn')}
             </button>
+            <button className="btn-ghost" onClick={() => void convertFormat('v3')} data-custom-title={t('settings.backupConvertFlowDesc')}>
+              {t('settings.backupConvertToV3')}
+            </button>
+            <button className="btn-ghost" onClick={() => void convertFormat('v2')} data-custom-title={t('settings.backupConvertFlowDesc')}>
+              {t('settings.backupConvertToV2')}
+            </button>
             {convertedPath && (
               <button
                 className="btn-ghost"
@@ -462,6 +520,22 @@ export const OnboardingWizard: React.FC<{ onDone: () => void }> = ({ onDone }) =
           </div>
         </div>
 
+        {convPassOpen && (
+          <PassphraseDialog
+            mode="input"
+            open={convPassOpen}
+            error={convPassErr}
+            busy={convBusy}
+            title={t('settings.backupConvertPassTitle')}
+            description={t('settings.backupConvertPassDesc')}
+            submitLabel={t('settings.restorePassSubmit')}
+            cancelLabel={t('confirm.cancel')}
+            showLabel={t('settings.passShow')}
+            hideLabel={t('settings.passHide')}
+            onSubmit={(pass) => void submitConvertPass(pass)}
+            onClose={() => { if (!convBusy) { setConvPassOpen(false); setConvSrc(''); } }}
+          />
+        )}
         {modelEditorOpen && (
           <ModelEditor
             initial={modelInitial}

@@ -3,6 +3,7 @@ import { api } from '../ipc';
 import ErrorDiagnosisGuide from './ErrorDiagnosisGuide';
 import { DIAGNOSIS_CATALOG } from '../utils/errorDiagnosis';
 import { backupBus } from '../utils/backupBus';
+import PassphraseDialog from './PassphraseDialog';
 import { useTheme } from '../theme/ThemeContext';
 import { useI18n } from '../i18n/I18nContext';
 import { LANGS, localeOf, type Lang } from '../i18n/translations';
@@ -377,6 +378,8 @@ const SETTING_SEARCH_INDEX: SettingSearchItem[] = [
   { id: 'sec-closebehavior', key: 'settings.closeBehavior', kw: ['关闭', '退出', 'close', '退出行为'] },
   { id: 'sec-errorlog', key: 'settings.errorLog', kw: ['错误', '日志', 'error', 'log', '报错'] },
   { id: 'sec-backup', key: 'settings.backup', kw: ['备份', 'backup', '恢复', '转换', 'converter', 'zip', 'ny', '格式转换', '口令', 'passphrase', '换机', 'portable', '可携带'] },
+  { id: 'sec-backup-format', key: 'settings.backupFormat', kw: ['备份格式', '便捷备份', '安全备份', '免口令', '口令', 'v2', 'v3', 'zip', '换机', 'backup format', 'portable'] },
+  { id: 'sec-backup-convert-v3', key: 'settings.backupConvertTitle', kw: ['备份转换', '格式转换', '转换', '互转', 'zip', 'v2', 'v3', 'convert', 'backup convert'] },
   { id: 'sec-reset', key: 'settings.resetSettings', kw: ['重置', 'reset', '恢复默认', '清空'] },
   // v3.0.44 IA：补漏采的 5 个锚点（无 id 标题补 id 并静态登记）
   { id: 'sec-auto-contrast', key: 'settings.autoContrast', kw: ['自动对比度', '对比度', 'auto contrast'] },
@@ -640,6 +643,12 @@ export const Settings: React.FC<{
 
   const [busy, setBusy] = useState(false);
   const [convertedPath, setConvertedPath] = useState<string>('');
+  // v3.0.67：备份格式互转弹层（v2 源 → v3 需先输入源口令）
+  const [convPassOpen, setConvPassOpen] = useState(false);
+  const [convPassErr, setConvPassErr] = useState('');
+  const [convBusy, setConvBusy] = useState(false);
+  const [convSrc, setConvSrc] = useState('');
+  const [convTarget, setConvTarget] = useState<'v2' | 'v3'>('v3');
   const [editorOpen, setEditorOpen] = useState(false);
   const [editorInitial, setEditorInitial] = useState<ModelConfig | undefined>(undefined);
   // 模型能力筛选：选中的能力键集合（视觉/工具/JSON/推理/NSFW），空集合=不过滤
@@ -2076,10 +2085,11 @@ export const Settings: React.FC<{
       return;
     }
     try {
-      // v3.0.19：v2 可携带备份，口令仅随返回值交给 Host 一次性展示
-      const result = await api.createPortableBackup(dest);
+      // v3.0.67：按当前选择的格式创建（v3 便捷免口令 / v2 安全口令）；v2 口令仅随返回值交给 Host 一次性展示
+      const mode = draft?.backupFormat === 'v2' ? 'v2' : 'v3';
+      const result = await api.createPortableBackup(dest, mode);
       await reloadSettings();
-      setStatus(t('settings.backupDone', { dest: result.path }));
+      setStatus(t(result.passphrase ? 'settings.backupDone' : 'settings.backupDoneV3', { dest: result.path }));
       backupBus.showCreated(result);
     } catch (e: any) {
       setStatus(t('settings.backupFailed', { err: e?.message || String(e) }));
@@ -2131,6 +2141,54 @@ export const Settings: React.FC<{
     setBusy(false);
   };
 
+  // v3.0.67：备份格式互转 —— 选源文件 → 目标 v2/v3。
+  // v3→v2 免输入直接出结果（新口令弹窗）；v2→v3 需先在弹层输入源口令；旧 ZIP 由主进程真解析转换。
+  const convertFormat = async (target: 'v2' | 'v3'): Promise<void> => {
+    setBusy(true);
+    try {
+      const src = await api.pickRestoreFile();
+      if (!src) return;
+      const info = await api.peekBackupInfo(src);
+      if (info.kind === target) {
+        showToast(t('settings.backupConvertSame'), { error: true });
+        return;
+      }
+      if (info.kind === 'v2') {
+        // 需要源口令解密后才能改头 → 弹口令输入框
+        setConvSrc(src);
+        setConvTarget(target);
+        setConvPassErr('');
+        setConvPassOpen(true);
+        return;
+      }
+      const res = await api.convertBackupFormat(src, target, '');
+      setStatus(t(res.passphrase ? 'settings.backupConvertDoneV2' : 'settings.backupConvertDoneV3', { path: res.path }));
+      backupBus.showCreated(res);
+    } catch (e: any) {
+      showToast(t('settings.backupConvertFailed', { err: e?.message || String(e) }), { error: true });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitConvertPass = async (pass: string): Promise<void> => {
+    if (!convSrc || convBusy) return;
+    setConvBusy(true);
+    setConvPassErr('');
+    try {
+      const res = await api.convertBackupFormat(convSrc, convTarget, pass);
+      setConvPassOpen(false);
+      setConvSrc('');
+      setStatus(t(res.passphrase ? 'settings.backupConvertDoneV2' : 'settings.backupConvertDoneV3', { path: res.path }));
+      backupBus.showCreated(res);
+    } catch (e: any) {
+      const msg = String(e?.message || e || '');
+      setConvPassErr(msg.includes('E_BAD_PASSPHRASE') ? t('settings.restorePassWrong') : t('settings.restoreFailed', { err: msg }));
+    } finally {
+      setConvBusy(false);
+    }
+  };
+
   // 选择默认备份目录
   const chooseBackupDir = async () => {
     const dir = await api.pickBackupDir();
@@ -2156,9 +2214,10 @@ export const Settings: React.FC<{
   const exportBackup = async () => {
     setBusy(true);
     try {
-      const result = await api.exportPortable();
+      const mode = draft?.backupFormat === 'v2' ? 'v2' : 'v3';
+      const result = await api.exportPortable(mode);
       await reloadSettings();
-      setStatus(t('settings.backupDone', { dest: result.path }));
+      setStatus(t(result.passphrase ? 'settings.backupDone' : 'settings.backupDoneV3', { dest: result.path }));
       backupBus.showCreated(result);
     } catch (e: any) {
       setStatus(t('settings.exportFailed', { err: e?.message || String(e) }));
@@ -6513,6 +6572,35 @@ export const Settings: React.FC<{
             </button>
           )}
         </div>
+        {/* v3.0.67：新建备份格式选择（便捷免口令跨机 / 安全口令） */}
+        <div id="sec-backup-format" data-setting-group="backup-format" style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', marginBottom: 10, maxWidth: 620 }}>
+          <span style={{ fontSize: 13, whiteSpace: 'nowrap' }}>{t('settings.backupFormat')}</span>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer' }} data-setting-label={t('settings.backupFormatV3')}>
+            <input
+              type="radio"
+              name="backup-format"
+              value="v3"
+              aria-label={t('settings.backupFormatV3')}
+              checked={(draft.backupFormat || 'v3') !== 'v2'}
+              onChange={() => { patch({ backupFormat: 'v3' }); void api.saveSettings({ backupFormat: 'v3' }).then(reloadSettings); }}
+            />
+            {t('settings.backupFormatV3')}
+          </label>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer' }} data-setting-label={t('settings.backupFormatV2')}>
+            <input
+              type="radio"
+              name="backup-format"
+              value="v2"
+              aria-label={t('settings.backupFormatV2')}
+              checked={draft.backupFormat === 'v2'}
+              onChange={() => { patch({ backupFormat: 'v2' }); void api.saveSettings({ backupFormat: 'v2' }).then(reloadSettings); }}
+            />
+            {t('settings.backupFormatV2')}
+          </label>
+          <span data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+            {draft.backupFormat === 'v2' ? t('settings.backupFormatV2Desc') : t('settings.backupFormatV3Desc')}
+          </span>
+        </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <button className="btn-primary" onClick={backup} disabled={busy}>
             {t('settings.backupBtn')}
@@ -6530,6 +6618,13 @@ export const Settings: React.FC<{
           </button>
           <button className="btn-ghost" onClick={() => void convertLegacy()} disabled={busy} data-custom-title={t('settings.legacyConvertDesc')}>
             {t('settings.legacyConvertBtn')}
+          </button>
+          {/* v3.0.67：旧 ZIP / v2 / v3 三种备份格式互转（另存新文件，不覆盖源） */}
+          <button id="sec-backup-convert-v3" className="btn-ghost" onClick={() => void convertFormat('v3')} disabled={busy} data-custom-title={t('settings.backupConvertFlowDesc')}>
+            {t('settings.backupConvertToV3')}
+          </button>
+          <button id="sec-backup-convert-v2" className="btn-ghost" onClick={() => void convertFormat('v2')} disabled={busy} data-custom-title={t('settings.backupConvertFlowDesc')}>
+            {t('settings.backupConvertToV2')}
           </button>
           {convertedPath && (
             <button
@@ -6553,6 +6648,22 @@ export const Settings: React.FC<{
             </>
           )}
         </div>
+        {convPassOpen && (
+          <PassphraseDialog
+            mode="input"
+            open={convPassOpen}
+            error={convPassErr}
+            busy={convBusy}
+            title={t('settings.backupConvertPassTitle')}
+            description={t('settings.backupConvertPassDesc')}
+            submitLabel={t('settings.restorePassSubmit')}
+            cancelLabel={t('confirm.cancel')}
+            showLabel={t('settings.passShow')}
+            hideLabel={t('settings.passHide')}
+            onSubmit={(pass) => void submitConvertPass(pass)}
+            onClose={() => { if (!convBusy) { setConvPassOpen(false); setConvSrc(''); } }}
+          />
+        )}
         {/* 高级设置折叠区（v2.3.102 需求 3）：调试模式 / 数据路径 / 错误日志 / 重置 —— 技术性项收进此处。
            v2.3.123：备份与还原已移出折叠区（备份是常用功能，不该埋在高级设置里），见上方直接可见区。 */}
         <AdvancedSection

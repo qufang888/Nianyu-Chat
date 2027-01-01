@@ -2268,5 +2268,22 @@
   "worldbook.protected": "«Руководство по Nianyu» — встроенная книга мира, привязанная к Сяонянь; её нельзя изменить или удалить",
   "worldbook.save": "Сохранить мировую книгу",
   "worldbook.select": "Мировая книга",
-  "worldbook.title": "Мировая книга / общая настройка мира"
+  "worldbook.title": "Мировая книга / общая настройка мира",
+  "settings.backupFormat": "Формат новой резервной копии",
+  "settings.backupFormatV3": "Удобная копия (рекомендуется)",
+  "settings.backupFormatV2": "Защищённая копия (пароль)",
+  "settings.backupFormatV3Desc": "Шифруется встроенным ключом: скопируйте на любой ПК и перетащите в Nianyu для восстановления — пароль не нужен",
+  "settings.backupFormatV2Desc": "Шифруется одноразовым паролем: для восстановления на другом ПК нужен пароль, показывается один раз",
+  "settings.backupDoneV3": "Удобная копия создана: {dest} (восстанавливается на любом ПК с Nianyu)",
+  "settings.backupConvertTitle": "Преобразование формата копии",
+  "settings.backupConvertFlowDesc": "Сохраняет выбранную копию (старый ZIP / защищённая / удобная) в другом формате; исходный файл не изменяется",
+  "settings.backupConvertToV3": "В удобную",
+  "settings.backupConvertToV2": "В защищённую",
+  "settings.backupConvertSame": "Эта копия уже в выбранном формате",
+  "settings.backupConvertDoneV2": "Преобразовано в защищённую копию: {path} (пароль показывается один раз в диалоге)",
+  "settings.backupConvertDoneV3": "Преобразовано в удобную копию: {path} (восстанавливается на любом ПК с Nianyu)",
+  "settings.backupConvertFailed": "Ошибка преобразования: {err}",
+  "settings.backupConvertPassTitle": "Введите пароль исходной копии",
+  "settings.backupConvertPassDesc": "Чтобы преобразовать её в другой формат, сначала нужно разблокировать эту защищённую копию исходным паролем.",
+  "settings.restoreV3Confirm": "Это удобная копия (без пароля). Восстановление перезапишет все локальные данные и перезапустит Nianyu. Продолжить?"
 }

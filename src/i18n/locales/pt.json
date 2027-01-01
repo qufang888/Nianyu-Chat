@@ -2268,5 +2268,22 @@
   "worldbook.protected": "\"Guia de Uso do Nianyu\" é um livro de mundo integrado vinculado ao Xiaonian e não pode ser alterado ou excluído",
   "worldbook.save": "Salvar livro do mundo",
   "worldbook.select": "Livro de mundo",
-  "worldbook.title": "Livro do mundo / configuração de mundo compartilhada"
+  "worldbook.title": "Livro do mundo / configuração de mundo compartilhada",
+  "settings.backupFormat": "Formato do novo backup",
+  "settings.backupFormatV3": "Backup portátil (recomendado)",
+  "settings.backupFormatV2": "Backup seguro (senha)",
+  "settings.backupFormatV3Desc": "Criptografado com a chave integrada: copie para qualquer PC e solte no Nianyu para restaurar, sem senha",
+  "settings.backupFormatV2Desc": "Criptografado com senha de uso único: restaurar em outro PC exige a senha, exibida apenas uma vez",
+  "settings.backupDoneV3": "Backup portátil criado: {dest} (restaurável em qualquer PC com Nianyu)",
+  "settings.backupConvertTitle": "Conversão de formato de backup",
+  "settings.backupConvertFlowDesc": "Salva o backup selecionado (ZIP antigo / seguro / portátil) em outro formato; o arquivo de origem não é alterado",
+  "settings.backupConvertToV3": "Converter para portátil",
+  "settings.backupConvertToV2": "Converter para seguro",
+  "settings.backupConvertSame": "Este backup já está no formato selecionado",
+  "settings.backupConvertDoneV2": "Convertido para backup seguro: {path} (senha exibida uma vez no diálogo)",
+  "settings.backupConvertDoneV3": "Convertido para backup portátil: {path} (restaurável em qualquer PC com Nianyu)",
+  "settings.backupConvertFailed": "Falha na conversão: {err}",
+  "settings.backupConvertPassTitle": "Digite a senha do backup de origem",
+  "settings.backupConvertPassDesc": "Para convertê-lo a outro formato, primeiro é preciso desbloquear este backup seguro com a senha original.",
+  "settings.restoreV3Confirm": "Este é um backup portátil (sem senha). Restaurar substituirá todos os dados locais e reiniciará o Nianyu. Continuar?"
 }

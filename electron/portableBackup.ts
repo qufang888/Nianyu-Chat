@@ -14,7 +14,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes, scryptSync } from 'node:crypto';
 import AdmZip from 'adm-zip';
 import type {
   BackupKind,
@@ -38,6 +38,39 @@ export const MAGIC_V2 = 'NYENC002';
 export const MAGIC_V1 = 'NYENC001';
 export const FORMAT_VERSION = 2;
 export const HEADER_BYTES = 112;
+/**
+ * v3.0.67：便捷备份 v3 容器（NYENC003）—— 与 v2 同为 112B 头 + v1 信封载荷，
+ * 唯一区别是「封装主密钥的钥匙」：v2 用「用户口令 → scrypt」，v3 用「软件内置密钥材料 + 本包随机盐 → HKDF」。
+ * 于是任意一台装了念语的电脑都能免口令解开并还原；包本身仍是 AES-256-GCM 密文，普通工具打不开。
+ */
+export const MAGIC_V3 = 'NYENC003';
+export const FORMAT_VERSION_V3 = 3;
+export const HEADER_BYTES_V3 = 112;
+/** 备份格式（创建 / 转换的目标）：v3 便捷（免口令跨机）、v2 安全（需口令跨机）。 */
+export type BackupFormat = 'v2' | 'v3';
+/**
+ * v3 内置密钥材料：不写成字面常量，三段分片（字节数组 / base64 / hex）运行时异或再 HMAC 混淆，
+ * 避免被字符串检索直接捞走。分片已登记 硬编码清单.md（v3.0.67）。
+ */
+const APP_KEY_SHARD_A: readonly number[] = [192,0,206,235,45,152,142,100,201,95,129,195,159,97,14,209,195,154,211,21,18,237,161,247,5,200,87,82,191,237,181,43];
+const APP_KEY_SHARD_B_B64 = 'LKM2pcIP0i/LODfjxLiyVHQBaVrG6V3kKlwOiavakJA=';
+const APP_KEY_SHARD_C_HEX = '4b4f36ad1f4945adb81197104b71e20ee33cc2535e9b310d4101b3e76baf86a6';
+let appKeyCache: Buffer | null = null;
+/** 软件内置密钥材料（32B，运行时合成并缓存；不落盘、不进日志）。 */
+export function appBackupSecret(): Buffer {
+  if (appKeyCache) return appKeyCache;
+  const a = Buffer.from(APP_KEY_SHARD_A);
+  const b = Buffer.from(APP_KEY_SHARD_B_B64, 'base64');
+  const c = Buffer.from(APP_KEY_SHARD_C_HEX, 'hex');
+  const x = Buffer.alloc(a.length);
+  for (let i = 0; i < a.length; i++) x[i] = a[i] ^ b[i] ^ c[i];
+  appKeyCache = createHmac('sha256', x).update('nianyu-backup-v3-app-key-v1').digest();
+  return appKeyCache;
+}
+/** v3 每包唯一钥匙：HKDF-SHA256(内置密钥材料, 本包随机盐, 用途标签) → 32B。 */
+export function deriveKeyV3(salt: Buffer): Buffer {
+  return Buffer.from(hkdfSync('sha256', appBackupSecret(), salt, Buffer.from('nianyu-backup-v3-wrap'), KDF.keylen));
+}
 /** Crockford base32 字母表：去掉 I/L/O/U 易混字符。 */
 export const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 export const RAW_KEY_BYTES = 15;
@@ -100,6 +133,8 @@ export interface PortableCreateOptions {
   appVersion: string;
   /** QA / 测试可注入主密钥；生产省略时从 userData/nianyu-master.key 读取。 */
   masterKey?: Buffer;
+  /** v3.0.67：v3 = 便捷备份（默认，免口令跨机可还原）；v2 = 安全备份（一次性口令）。 */
+  mode?: BackupFormat;
 }
 
 export interface PortableRestoreOptions {
@@ -176,14 +211,14 @@ export function deriveKey(pass: string, salt: Buffer): Buffer {
   });
 }
 
-/** AAD 前 44 字节：MAGIC+VER+HDR_LEN+APP_VERSION(16B)+SALT。 */
-function buildAadPrefix(appVersion: string, salt: Buffer): Buffer {
+/** AAD 前 44 字节：MAGIC+VER+HDR_LEN+APP_VERSION(16B)+SALT（v2/v3 共用构造，仅魔数/版本不同）。 */
+function buildAadPrefix(appVersion: string, salt: Buffer, magic: string = MAGIC_V2, version: number = FORMAT_VERSION, headerBytes: number = HEADER_BYTES): Buffer {
   const app = Buffer.alloc(16);
   Buffer.from(String(appVersion || ''), 'utf-8').subarray(0, 16).copy(app);
   return Buffer.concat([
-    Buffer.from(MAGIC_V2, 'ascii'),
-    u16be(FORMAT_VERSION),
-    u16be(HEADER_BYTES),
+    Buffer.from(magic, 'ascii'),
+    u16be(version),
+    u16be(headerBytes),
     app,
     salt,
   ]);
@@ -271,10 +306,93 @@ export function unwrapMasterKey(header: Buffer, pass: string): Buffer {
   }
 }
 
+// ===== v3.0.67 便捷备份 v3 容器（NYENC003）：结构同 v2，封装钥匙改为「内置密钥材料 + 本包盐」=====
+
+/** 用内置密钥材料（+本包随机盐）封装 32B 主密钥；appVersion 参与 AAD。 */
+export function wrapMasterKeyV3(masterKey: Buffer, appVersion = ''): WrappedKey {
+  if (!Buffer.isBuffer(masterKey) || masterKey.length !== KDF.keylen) {
+    throw makeError('E_BACKUP_FORMAT', '主密钥长度无效');
+  }
+  const salt = randomBytes(KDF.saltBytes);
+  const iv = randomBytes(WRAP_IV_BYTES);
+  const cipher = createCipheriv(ALG, deriveKeyV3(salt), iv);
+  cipher.setAAD(buildAadPrefix(appVersion, salt, MAGIC_V3, FORMAT_VERSION_V3, HEADER_BYTES_V3));
+  const ciphertext = Buffer.concat([cipher.update(masterKey), cipher.final()]);
+  return { salt, iv, tag: cipher.getAuthTag(), ciphertext };
+}
+
+/** v3 头字节 → 结构化字段；长度/魔数/版本自校验。 */
+export function parseHeaderV3(buf: Buffer): V2Header {
+  if (!Buffer.isBuffer(buf) || buf.length < HEADER_BYTES_V3) {
+    throw makeError('E_BACKUP_FORMAT', '容器头长度不足');
+  }
+  const magic = buf.subarray(0, 8).toString('ascii');
+  if (magic !== MAGIC_V3) throw makeError('E_BACKUP_FORMAT', '容器魔数不符（非 v3 便捷备份）');
+  const formatVersion = buf.readUInt16BE(8);
+  const headerBytes = buf.readUInt16BE(10);
+  if (formatVersion !== FORMAT_VERSION_V3 || headerBytes !== HEADER_BYTES_V3) {
+    throw makeError('E_BACKUP_FORMAT', '容器版本或头长度不符');
+  }
+  return {
+    magic,
+    formatVersion,
+    headerBytes,
+    appVersion: buf.subarray(12, 28).toString('utf-8').replace(/\0+$/, ''),
+    salt: Buffer.from(buf.subarray(28, 44)),
+    wrapIv: Buffer.from(buf.subarray(44, 56)),
+    wrapTag: Buffer.from(buf.subarray(56, 72)),
+    wrappedKey: Buffer.from(buf.subarray(72, 104)),
+    payloadLen: Number(buf.readBigUInt64BE(104)),
+  };
+}
+
+/** 112B v3 明文头：只含版本元信息与「内置钥匙封装的」主密钥密文，无任何用户内容。 */
+export function buildHeaderV3(
+  appVersion: string,
+  salt: Buffer,
+  wrap: WrappedKey,
+  payloadLen: number
+): Buffer {
+  const app = Buffer.alloc(16);
+  Buffer.from(String(appVersion || ''), 'utf-8').subarray(0, 16).copy(app);
+  const len = Buffer.alloc(PAYLOAD_LEN_BYTES);
+  len.writeBigUInt64BE(BigInt(payloadLen), 0);
+  const header = Buffer.concat([
+    Buffer.from(MAGIC_V3, 'ascii'),
+    u16be(FORMAT_VERSION_V3),
+    u16be(HEADER_BYTES_V3),
+    app,
+    salt,
+    wrap.iv,
+    wrap.tag,
+    wrap.ciphertext,
+    len,
+  ]);
+  if (header.length !== HEADER_BYTES_V3) throw makeError('E_BACKUP_FORMAT', '容器头长度构造异常');
+  return header;
+}
+
+/** 解封 v3 主密钥：头部任一字段被篡改 / 非本软件产物 → 认证失败。 */
+export function unwrapMasterKeyV3(header: Buffer): Buffer {
+  const h = parseHeaderV3(header);
+  try {
+    const decipher = createDecipheriv(ALG, deriveKeyV3(h.salt), h.wrapIv);
+    decipher.setAAD(header.subarray(0, AAD_BYTES));
+    decipher.setAuthTag(h.wrapTag);
+    const key = Buffer.concat([decipher.update(h.wrappedKey), decipher.final()]);
+    if (key.length !== KDF.keylen) throw makeError('E_BACKUP_FORMAT', '解封主密钥长度无效');
+    return key;
+  } catch (e) {
+    if ((e as Error & { code?: string }).code === 'E_BACKUP_FORMAT') throw e;
+    throw makeError('E_BACKUP_FORMAT', '备份头校验失败（文件可能已损坏或被篡改）');
+  }
+}
+
 /** 三态识别真源：只按魔数/首字节，绝不看扩展名。 */
 export function detectBackupKind(buf: Buffer): BackupKind {
   if (!Buffer.isBuffer(buf) || buf.length < 8) return 'unknown';
   const head = buf.subarray(0, 8).toString('ascii');
+  if (head === MAGIC_V3) return 'v3';
   if (head === MAGIC_V2) return 'v2';
   if (head === MAGIC_V1) return 'v1';
   if (buf[0] === 0x50 && buf[1] === 0x4b) return 'zip'; // 'PK'
@@ -299,6 +417,7 @@ export function isExcludedFromBackup(relPath: string): boolean {
 }
 
 export function needsPassphrase(kind: BackupKind): boolean {
+  // v3（便捷备份）内置钥匙自动解封，无需口令；v2（安全备份）仍需用户口令。
   return kind === 'v2';
 }
 
@@ -383,10 +502,14 @@ function addTree(
 export function createPortableBackup(opts: PortableCreateOptions): PortableCreateResult {
   const { dataDir, userData, dest, appVersion } = opts;
   if (!dest) throw makeError('E_BACKUP_FORMAT', '备份保存路径为空');
-  const passphrase = generatePassphrase();
+  const mode: BackupFormat = opts.mode === 'v2' ? 'v2' : 'v3';
+  // v3 便捷备份：不生成口令（passphrase 恒为空串）；v2 安全备份：生成一次性口令。
+  const passphrase = mode === 'v2' ? generatePassphrase() : '';
   const masterKey = opts.masterKey || loadKeyOrThrow(path.join(userData, KEY_FILE_NAME));
   const sources = collectFullStateSources(dataDir, userData);
-  const wrap = wrapMasterKey(masterKey, passphrase, appVersion);
+  const wrap = mode === 'v2'
+    ? wrapMasterKey(masterKey, passphrase, appVersion)
+    : wrapMasterKeyV3(masterKey, appVersion);
 
   const zip = new AdmZip();
   addTree(zip, dataDir, 'data', isExcludedFromBackup);
@@ -399,6 +522,7 @@ export function createPortableBackup(opts: PortableCreateOptions): PortableCreat
     appVersion: String(appVersion || ''),
     createdAt: new Date().toISOString(),
     format: FORMAT_VERSION,
+    backupMode: mode,
     sources: sources.map((s) => ({
       key: s.key,
       prefix: s.prefix,
@@ -409,16 +533,26 @@ export function createPortableBackup(opts: PortableCreateOptions): PortableCreat
   zip.addFile(META_NAME, Buffer.from(JSON.stringify(meta, null, 2), 'utf-8'));
 
   const payload = encryptBackup(zip.toBuffer(), masterKey);
-  const header = buildHeader(appVersion, wrap.salt, wrap, payload.length);
+  const header = mode === 'v2'
+    ? buildHeader(appVersion, wrap.salt, wrap, payload.length)
+    : buildHeaderV3(appVersion, wrap.salt, wrap, payload.length);
   writeAtomic(dest, Buffer.concat([header, payload]));
-  return { path: dest, passphrase };
+  return { path: dest, passphrase, kind: mode };
 }
 
-/** 只读头、免口令的元信息探测；v1/zip 读清单（无本机密钥时 appVersion=null）。 */
+/** 只读头、免口令的元信息探测；v3/v2 读明文头；v1/zip 读清单（无本机密钥时 appVersion=null）。 */
 export function peekBackupInfo(backupPath: string): BackupPeekInfo {
   const raw = fs.readFileSync(backupPath);
   const size = raw.length;
   const kind = detectBackupKind(raw);
+  if (kind === 'v3') {
+    try {
+      const h = parseHeaderV3(raw);
+      return { kind, appVersion: h.appVersion || null, format: h.formatVersion, size };
+    } catch {
+      return { kind, appVersion: null, format: null, size };
+    }
+  }
   if (kind === 'v2') {
     try {
       const h = parseHeader(raw);
@@ -639,16 +773,21 @@ export class AtomicRestorer {
 export function restorePortableBackup(opts: PortableRestoreOptions): void {
   const { backupPath, passphrase, dataDir, userData } = opts;
   const raw = fs.readFileSync(backupPath);
-  if (detectBackupKind(raw) !== 'v2') {
-    throw makeError('E_BACKUP_FORMAT', '不是 v2 可携带备份（v1 / 旧 zip 请走既有还原）');
+  const kind = detectBackupKind(raw);
+  if (kind !== 'v2' && kind !== 'v3') {
+    throw makeError('E_BACKUP_FORMAT', '不是可携带备份（v1 / 旧 zip 请走既有还原）');
   }
-  const header = parseHeader(raw);
-  if (raw.length !== HEADER_BYTES + header.payloadLen) {
+  const headerBytes = kind === 'v3' ? HEADER_BYTES_V3 : HEADER_BYTES;
+  const header = kind === 'v3' ? parseHeaderV3(raw) : parseHeader(raw);
+  if (raw.length !== headerBytes + header.payloadLen) {
     throw makeError('E_BACKUP_FORMAT', '容器总长度与载荷长度不符（可能被追加或截断）');
   }
   // —— 阶段 0：以下全部零写入 ——
-  const masterKey = unwrapMasterKey(raw.subarray(0, HEADER_BYTES), passphrase);
-  const plain = decryptBackup(raw.subarray(HEADER_BYTES), masterKey);
+  // v3 便捷备份用内置密钥材料解封（无需口令）；v2 安全备份仍走口令 scrypt。
+  const masterKey = kind === 'v3'
+    ? unwrapMasterKeyV3(raw.subarray(0, HEADER_BYTES_V3))
+    : unwrapMasterKey(raw.subarray(0, HEADER_BYTES), passphrase);
+  const plain = decryptBackup(raw.subarray(headerBytes), masterKey);
   const zip = new AdmZip(plain);
   const ts = Date.now();
   const parent = path.dirname(dataDir);
@@ -688,6 +827,73 @@ export function restorePortableBackup(opts: PortableRestoreOptions): void {
   }
 }
 
+// ===== v3.0.67 备份格式互转（v2 ⇄ v3；旧 ZIP 由 main.ts 先转 v2 再走本函数）=====
+export interface ConvertPortableOptions {
+  backupPath: string;
+  /** 转换目标：v3 便捷（免口令跨机）或 v2 安全（一次性口令）。 */
+  target: BackupFormat;
+  /** 源为 v2 时必须提供源口令；源为 v3 忽略。 */
+  passphrase?: string;
+  /** 输出路径（调用方保证不覆盖；为空则由 backupPath 同目录派生）。 */
+  destPath?: string;
+  appVersion: string;
+}
+
+export interface ConvertPortableResult {
+  path: string;
+  passphrase: string;
+  kind: BackupFormat;
+}
+
+/**
+ * v2 ⇄ v3 真转换：只重包「头」（换封装钥匙），载荷字节原样搬运（已 AES-256-GCM 认证，逐字节不变）。
+ * 转换前先用解出的主密钥验证载荷可解密，失败在写盘前抛出（零写入）。
+ * 注意：同一快照的主密钥随包内头一起保留，因此转换后仍能在任意装有念语、且持有新钥匙（v2 口令 / v3 内置）的机器还原。
+ */
+export function convertPortableBackup(opts: ConvertPortableOptions): ConvertPortableResult {
+  const src = opts.backupPath;
+  const target: BackupFormat = opts.target === 'v2' ? 'v2' : 'v3';
+  if (!src) throw makeError('E_BACKUP_FORMAT', '备份路径为空');
+  const raw = fs.readFileSync(src);
+  const kind = detectBackupKind(raw);
+  if (kind !== 'v2' && kind !== 'v3') {
+    throw makeError('E_BACKUP_FORMAT', '仅支持 v2 / v3 备份互转（旧 ZIP 请先转为新格式）');
+  }
+  if (kind === target) throw makeError('E_BACKUP_SAME_FORMAT', '源备份已是目标格式');
+  const headerBytes = kind === 'v3' ? HEADER_BYTES_V3 : HEADER_BYTES;
+  const header = kind === 'v3' ? parseHeaderV3(raw) : parseHeader(raw);
+  if (raw.length !== headerBytes + header.payloadLen) {
+    throw makeError('E_BACKUP_FORMAT', '容器总长度与载荷长度不符（可能被追加或截断）');
+  }
+  const masterKey = kind === 'v3'
+    ? unwrapMasterKeyV3(raw.subarray(0, HEADER_BYTES_V3))
+    : unwrapMasterKey(raw.subarray(0, HEADER_BYTES), String(opts.passphrase || ''));
+  const payload = raw.subarray(headerBytes);
+  // 完整性预检：载荷必须能用刚解出的主密钥解开，否则拒绝产出「坏包」
+  try {
+    decryptBackup(payload, masterKey);
+  } catch (e) {
+    throw makeError('E_BACKUP_FORMAT', `备份载荷校验失败：${(e as Error).message}`);
+  }
+  const appVersion = String(opts.appVersion || header.appVersion || '');
+  const dest = opts.destPath
+    || path.join(path.dirname(src), `${path.basename(src, path.extname(src))}_${target}${'.ny'}`);
+  if (fs.existsSync(dest)) throw makeError('E_BACKUP_FORMAT', '转换目标已存在，拒绝覆盖');
+  let passphrase = '';
+  let wrap: WrappedKey;
+  let outHeader: Buffer;
+  if (target === 'v2') {
+    passphrase = generatePassphrase();
+    wrap = wrapMasterKey(masterKey, passphrase, appVersion);
+    outHeader = buildHeader(appVersion, wrap.salt, wrap, payload.length);
+  } else {
+    wrap = wrapMasterKeyV3(masterKey, appVersion);
+    outHeader = buildHeaderV3(appVersion, wrap.salt, wrap, payload.length);
+  }
+  writeAtomic(dest, Buffer.concat([outHeader, payload]));
+  return { path: dest, passphrase, kind: target };
+}
+
 /** 服务门面：路径注入一次后，方法签名与架构类图一致。 */
 export class PortableBackupService {
   constructor(
@@ -695,13 +901,14 @@ export class PortableBackupService {
     readonly userData: string
   ) {}
 
-  createPortableBackup(dest: string, appVersion: string, masterKey?: Buffer): PortableCreateResult {
+  createPortableBackup(dest: string, appVersion: string, masterKey?: Buffer, mode?: BackupFormat): PortableCreateResult {
     return createPortableBackup({
       dataDir: this.dataDir,
       userData: this.userData,
       dest,
       appVersion,
       masterKey,
+      mode,
     });
   }
 

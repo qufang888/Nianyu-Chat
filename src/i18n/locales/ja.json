@@ -2268,5 +2268,22 @@
   "worldbook.protected": "「念語使用ガイド」は小念に紐づく内蔵ワールドブックのため、変更・削除できません",
   "worldbook.save": "世界書を保存",
   "worldbook.select": "世界書",
-  "worldbook.title": "世界書 / 共有世界観"
+  "worldbook.title": "世界書 / 共有世界観",
+  "settings.backupFormat": "新規バックアップ形式",
+  "settings.backupFormatV3": "お手軽バックアップ（推奨）",
+  "settings.backupFormatV2": "安全バックアップ（パスフレーズ）",
+  "settings.backupFormatV3Desc": "内蔵キーで暗号化：任意の PC にコピーして念語へドロップするだけで復元、パスフレーズ不要",
+  "settings.backupFormatV2Desc": "ワンタイムパスフレーズで暗号化：別 PC での復元時にパスフレーズ入力が必要（表示は一度きり）",
+  "settings.backupDoneV3": "お手軽バックアップを作成：{dest}（任意の PC の念語で復元可能）",
+  "settings.backupConvertTitle": "バックアップ形式の変換",
+  "settings.backupConvertFlowDesc": "選択したバックアップ（旧 ZIP / 安全 / お手軽）を別形式で保存します（元ファイルは変更しません）",
+  "settings.backupConvertToV3": "お手軽に変換",
+  "settings.backupConvertToV2": "安全に変換",
+  "settings.backupConvertSame": "このバックアップはすでに選択した形式です",
+  "settings.backupConvertDoneV2": "安全バックアップに変換：{path}（パスフレーズはダイアログに一度だけ表示）",
+  "settings.backupConvertDoneV3": "お手軽バックアップに変換：{path}（任意の PC の念語で復元可能）",
+  "settings.backupConvertFailed": "変換失敗：{err}",
+  "settings.backupConvertPassTitle": "元のバックアップのパスフレーズ",
+  "settings.backupConvertPassDesc": "別形式に変換するには、まず元のパスフレーズでこの安全バックアップを開く必要があります。",
+  "settings.restoreV3Confirm": "これはお手軽バックアップ（パスフレーズ不要）です。復元すると本機の全データが上書きされ自動再起動します。続行しますか？"
 }

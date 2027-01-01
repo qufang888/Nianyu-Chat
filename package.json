@@ -1,6 +1,6 @@
 {
   "name": "nianyu-client",
-  "version": "3.0.66",
+  "version": "3.0.67",
   "description": "念语 - AI 数字人聊天客户端 (Electron + React + TypeScript)",
   "main": "dist-electron/electron/main.js",
   "author": "前方",
@@ -105,7 +105,8 @@
     "verify:v3065-fixes": "node scripts/verify-v3065-fixes.mjs",
     "fetch:tinyasr": "node scripts/fetch-tinyasr.mjs",
     "predist": "node scripts/fetch-tinyasr.mjs",
-    "verify:v3066-fixes": "node scripts/verify-v3066-fixes.mjs"
+    "verify:v3066-fixes": "node scripts/verify-v3066-fixes.mjs",
+    "verify:v3067-fixes": "node scripts/verify-v3067-fixes.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",

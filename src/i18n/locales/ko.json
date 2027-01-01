@@ -2268,5 +2268,22 @@
   "worldbook.protected": "「논어 사용 안내」는 소념에 연결된 내장 월드북으로 변경하거나 삭제할 수 없습니다",
   "worldbook.save": "세계 책 저장",
   "worldbook.select": "세계책",
-  "worldbook.title": "세계 책 / 공유된 세계관"
+  "worldbook.title": "세계 책 / 공유된 세계관",
+  "settings.backupFormat": "새 백업 형식",
+  "settings.backupFormatV3": "간편 백업(권장)",
+  "settings.backupFormatV2": "안전 백업(패스프레이즈)",
+  "settings.backupFormatV3Desc": "내장 키로 암호화: 아무 PC 의 念语에 복사해 드롭하면 바로 복원, 패스프레이즈 불필요",
+  "settings.backupFormatV2Desc": "일회용 패스프레이즈 암호화: 다른 PC 복원 시 입력 필요, 한 번만 표시",
+  "settings.backupDoneV3": "간편 백업 생성됨: {dest}(아무 PC 의 念语에서 바로 복원 가능)",
+  "settings.backupConvertTitle": "백업 형식 변환",
+  "settings.backupConvertFlowDesc": "선택한 백업(이전 ZIP / 안전 / 간편)을 다른 형식으로 저장합니다. 원본 파일은 그대로",
+  "settings.backupConvertToV3": "간편 형식으로 변환",
+  "settings.backupConvertToV2": "안전 형식으로 변환",
+  "settings.backupConvertSame": "이미 선택한 형식의 백업입니다",
+  "settings.backupConvertDoneV2": "안전 백업으로 변환됨: {path}(패스프레이즈는 대화상자에 한 번만 표시)",
+  "settings.backupConvertDoneV3": "간편 백업으로 변환됨: {path}(아무 PC 의 念语에서 바로 복원 가능)",
+  "settings.backupConvertFailed": "변환 실패: {err}",
+  "settings.backupConvertPassTitle": "원본 백업 패스프레이즈 입력",
+  "settings.backupConvertPassDesc": "다른 형식으로 변환하려면 먼저 원본 패스프레이즈로 이 안전 백업을 열어야 합니다.",
+  "settings.restoreV3Confirm": "간편 백업(패스프레이즈 불필요)입니다. 복원하면 이 PC 의 모든 데이터를 덮어쓰고 자동 재시작합니다. 계속할까요?"
 }

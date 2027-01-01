@@ -51,7 +51,7 @@ import {
 // v3.0.66：内置离线语音识别（tinyasr WASM，主进程 Worker 线程）
 import { decodeWavToMono16k } from './tinyasrWav';
 import { transcribeBuiltinPcm, warmupBuiltinAsr, disposeBuiltinAsr } from './builtinAsr';
-import { createBackup, restoreBackup, peekBackupVersion, convertLegacyBackup, BACKUP_EXTENSION, createPortableBackup, restorePortableBackup, peekBackupInfo } from './backup';
+import { createBackup, restoreBackup, peekBackupVersion, convertLegacyBackup, BACKUP_EXTENSION, createPortableBackup, restorePortableBackup, peekBackupInfo, convertPortableBackup } from './backup';
 // v3.0.31：旧版 ZIP 真解析转换（不再走仅整体加密的 convertLegacyBackup）。
 import { analyzeLegacyZip, convertLegacyZipToV2 } from './legacyZipConverter';
 // v3.0.18：对局归档 JSON 也纳入加密范围（dataDir/matches/*.json）。
@@ -8066,23 +8066,64 @@ function registerIPC(): void {
   });
 
   // ===== v3.0.19 可携带备份（全部追加；上面既有 backup 通道一行未动）=====
-  // 创建：防覆盖改名 → 生成一次性口令并封装主密钥 → 全量收集打包。口令仅随返回值回传一次。
-  ipcMain.handle('backup:createPortable', (_e, destPath: string) => {
+  // 创建：防覆盖改名 → 封装主密钥 → 全量收集打包。
+  // v3.0.67：mode=v3 便捷备份（默认，内置钥匙封装、免口令跨机可还原）；mode=v2 安全备份（一次性口令，仅返回值回传一次）。
+  const resolveBackupMode = (explicit?: string): 'v2' | 'v3' => {
+    if (explicit === 'v2' || explicit === 'v3') return explicit;
+    return dm.getSettings().backupFormat === 'v2' ? 'v2' : 'v3';
+  };
+  ipcMain.handle('backup:createPortable', (_e, destPath: string, mode?: string) => {
     const dest = uniquifyBackupDest(String(destPath || ''));
     if (!dest) throw new Error('备份保存路径为空');
-    const result = createPortableBackup(dm.dataDirectory, dest, app.getVersion());
+    const result = createPortableBackup(dm.dataDirectory, dest, app.getVersion(), resolveBackupMode(mode));
     dm.saveSettings({ lastBackupTime: new Date().toISOString() });
     return result;
   });
   // 一键导出：复用默认备份目录与文件名生成器，无原生对话框。
-  ipcMain.handle('backup:exportPortable', () => {
+  ipcMain.handle('backup:exportPortable', (_e, mode?: string) => {
     const s = dm.getSettings();
     if (!s.backupDir) throw new Error('尚未设置默认备份目录');
     fs.mkdirSync(s.backupDir, { recursive: true });
     const dest = uniquifyBackupDest(path.join(s.backupDir, backupFileName()));
-    const result = createPortableBackup(dm.dataDirectory, dest, app.getVersion());
+    const result = createPortableBackup(dm.dataDirectory, dest, app.getVersion(), resolveBackupMode(mode));
     dm.saveSettings({ lastBackupTime: new Date().toISOString() });
     return result;
+  });
+  // v3.0.67：备份格式互转（旧 ZIP / v2 / v3 → v2 安全备份 或 v3 便捷备份）。
+  // 新文件写源文件同目录、绝不覆盖源文件；v2→v3 需源口令；zip 先真解析转 v2 再按目标转发。
+  ipcMain.handle('backup:convertFormat', (_e, srcPath: string, target: string, passphrase?: string) => {
+    const src = String(srcPath || '');
+    if (!src || !fs.existsSync(src)) throw new Error('备份文件不存在');
+    const tgt: 'v2' | 'v3' = target === 'v2' ? 'v2' : 'v3';
+    const dir = path.dirname(src);
+    const stem = path.basename(src, path.extname(src));
+    const rawHead = fs.readFileSync(src).subarray(0, 8);
+    const isZip = rawHead.length >= 2 && rawHead[0] === 0x50 && rawHead[1] === 0x4b;
+    if (isZip) {
+      const tmpV2 = path.join(app.getPath('temp'), `nianyu-conv-${Date.now()}.ny`);
+      const converted = convertLegacyZipToV2({
+        zipPath: src,
+        destPath: tmpV2,
+        userData: app.getPath('userData'),
+        appVersion: app.getVersion(),
+      });
+      try {
+        if (tgt === 'v2') {
+          // 旧 ZIP → v2：转换器产物即目标格式，搬到源同目录（不覆盖）
+          const dest = uniquifyBackupDest(path.join(dir, `${stem}_v2${BACKUP_EXTENSION}`));
+          fs.copyFileSync(converted.path, dest);
+          return { path: dest, passphrase: converted.passphrase, kind: 'v2' };
+        }
+        const dest = uniquifyBackupDest(path.join(dir, `${stem}_v3${BACKUP_EXTENSION}`));
+        const res = convertPortableBackup(converted.path, 'v3', converted.passphrase, dest);
+        return { path: res.path, passphrase: '', kind: 'v3' };
+      } finally {
+        try { if (fs.existsSync(tmpV2)) fs.unlinkSync(tmpV2); } catch { /* ignore */ }
+      }
+    }
+    const dest = uniquifyBackupDest(path.join(dir, `${stem}_${tgt}${BACKUP_EXTENSION}`));
+    const res = convertPortableBackup(src, tgt, String(passphrase || ''), dest);
+    return { path: res.path, passphrase: res.passphrase, kind: res.kind };
   });
   // 还原：仅成功返回后才 reload + relaunch + exit；任何失败都在替换前抛出，数据零写入。
   ipcMain.handle('backup:restorePortable', (_e, backupPath: string, passphrase: string) => {

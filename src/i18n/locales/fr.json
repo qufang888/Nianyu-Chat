@@ -2268,5 +2268,22 @@
   "worldbook.protected": "« Guide d'utilisation de Nianyu » est un livre de monde intégré lié à Xiaonian et ne peut être ni modifié ni supprimé",
   "worldbook.save": "Enregistrer le livre du monde",
   "worldbook.select": "Livre de monde",
-  "worldbook.title": "Livre du monde / réglage partagé du monde"
+  "worldbook.title": "Livre du monde / réglage partagé du monde",
+  "settings.backupFormat": "Format de la nouvelle sauvegarde",
+  "settings.backupFormatV3": "Sauvegarde portable (recommandée)",
+  "settings.backupFormatV2": "Sauvegarde sécurisée (phrase secrète)",
+  "settings.backupFormatV3Desc": "Chiffrée avec la clé intégrée : copiez-la sur n'importe quel PC et déposez-la dans Nianyu pour restaurer, sans phrase secrète",
+  "settings.backupFormatV2Desc": "Chiffrée par phrase secrète à usage unique : la restauration sur un autre PC exige cette phrase, affichée une seule fois",
+  "settings.backupDoneV3": "Sauvegarde portable créée : {dest} (restaurable sur n'importe quel PC avec Nianyu)",
+  "settings.backupConvertTitle": "Conversion de format de sauvegarde",
+  "settings.backupConvertFlowDesc": "Enregistre la sauvegarde sélectionnée (ZIP ancien / sécurisée / portable) dans un autre format ; le fichier source reste intact",
+  "settings.backupConvertToV3": "Convertir en portable",
+  "settings.backupConvertToV2": "Convertir en sécurisée",
+  "settings.backupConvertSame": "Cette sauvegarde est déjà au format sélectionné",
+  "settings.backupConvertDoneV2": "Convertie en sauvegarde sécurisée : {path} (phrase secrète affichée une fois dans la boîte de dialogue)",
+  "settings.backupConvertDoneV3": "Convertie en sauvegarde portable : {path} (restaurable sur n'importe quel PC avec Nianyu)",
+  "settings.backupConvertFailed": "Échec de la conversion : {err}",
+  "settings.backupConvertPassTitle": "Phrase secrète de la sauvegarde source",
+  "settings.backupConvertPassDesc": "Pour la convertir dans un autre format, il faut d'abord déverrouiller cette sauvegarde sécurisée avec sa phrase secrète d'origine.",
+  "settings.restoreV3Confirm": "Ceci est une sauvegarde portable (sans phrase secrète). La restauration écrasera toutes les données locales et redémarrera Nianyu. Continuer ?"
 }

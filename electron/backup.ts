@@ -9,7 +9,9 @@ import {
   createPortableBackup as createPortableBackupFile,
   restorePortableBackup as restorePortableBackupFile,
   peekBackupInfo as peekBackupInfoFile,
+  convertPortableBackup as convertPortableBackupFile,
 } from './portableBackup';
+import type { BackupFormat, ConvertPortableResult } from './portableBackup';
 import type { BackupPeekInfo, PortableCreateResult } from '../src/types';
 // 门控纯函数的唯一真源再导出，供 IPC / QA 共用（不另写魔数判断）。
 export {
@@ -158,31 +160,49 @@ export function peekBackupVersion(zipPath: string): string | null {
 
 // ===== v3.0.19 可携带备份 v2 转发（追加；上面 v1 / 转换器 / peek 实现逐字未动）=====
 
-/** 创建 v2 备份：路径由主进程注入，口令只随返回值回传一次。 */
+/** 创建可携带备份：mode=v3（默认，便捷免口令跨机）/ v2（一次性口令，仅随返回值回传一次）。 */
 export function createPortableBackup(
   dataDir: string,
   dest: string,
-  appVersion?: string
+  appVersion?: string,
+  mode?: BackupFormat
 ): PortableCreateResult {
   return createPortableBackupFile({
     dataDir,
     userData: app.getPath('userData'),
     dest,
     appVersion: appVersion || getAppVersion(),
+    mode,
   });
 }
 
-/** 还原 v2 备份：全量原子替换 + 主密钥采纳；失败在替换前抛出，不重启。 */
+/** 还原可携带备份（v3 免口令 / v2 需口令）：全量原子替换 + 主密钥采纳；失败在替换前抛出，不重启。 */
 export function restorePortableBackup(
   backupPath: string,
   dataDir: string,
-  passphrase: string
+  passphrase: string = ''
 ): void {
   restorePortableBackupFile({
     backupPath,
     passphrase,
     dataDir,
     userData: app.getPath('userData'),
+  });
+}
+
+/** v3.0.67：备份格式互转（v2 ⇄ v3），只换头不重编码载荷。 */
+export function convertPortableBackup(
+  backupPath: string,
+  target: BackupFormat,
+  passphrase: string,
+  destPath: string
+): ConvertPortableResult {
+  return convertPortableBackupFile({
+    backupPath,
+    target,
+    passphrase,
+    destPath,
+    appVersion: getAppVersion(),
   });
 }
 

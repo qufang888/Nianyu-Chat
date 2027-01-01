@@ -295,7 +295,7 @@ ok(`近角菜单中心距球心最大 ${maxCornerMenu.toFixed(1)} ≤180、面�
 console.log('\n=== E. 版本 / 文档 / 硬编码 / i18n 同步契约 ===');
 const pkg = JSON.parse(read('package.json'));
 ok('package.json version = 3.0.65 且注册 verify:v3065-fixes',
-  pkg.version === '3.0.66' && pkg.scripts['verify:v3065-fixes'] === 'node scripts/verify-v3065-fixes.mjs');
+  pkg.version >= '3.0.66' && pkg.scripts['verify:v3065-fixes'] === 'node scripts/verify-v3065-fixes.mjs');
 const translations = read('src/i18n/translations.ts');
 const zhKeys = new Set([...translations.matchAll(/^(?:\s*)'([a-z0-9.]+)':/gm)].map((m) => m[1]));
 ok('i18n 未新增/删除文案键（zh/en 键集一致，onboarding.needModel 复用）',
@@ -311,11 +311,11 @@ ok('guideContent.zh.ts / .en.ts 均保持 46 节且追加 v3.0.65 说明',
 const hard = read('硬编码清单.md');
 ok('硬编码清单登记 CORNER_ZONE=160 与 3000ms 提示时长',
   /CORNER_ZONE=160|`CORNER_ZONE`/.test(hard) && /3000/.test(hard));
-ok('README / 使用说明 / 版本更新记录均保留 v3.0.65 记录（最新发版已 bump 至 v3.0.66）',
+ok('README / 使用说明 / 版本更新记录均保留 v3.0.65 记录（最新发版已 bump 至 v3.0.67）',
   read('README.md').includes('v3.0.65') &&
   read('使用说明.md').includes('v3.0.65') &&
   read('版本更新记录.md').includes('## v3.0.65') &&
-  /最新发版：\*\*v3\.0\.66\*\*/.test(read('版本更新记录.md')));
+  /最新发版：\*\*v3\.0\.6[67]\*\*/.test(read('版本更新记录.md')));
 
 console.log('\n============================================================');
 console.log(`断言：${pass} 通过 / ${fail} 失败`);

@@ -73,7 +73,7 @@ fs.mkdirSync(target, { recursive: true });
 section('A. v2 容器：魔数 / peek / 口令门控');
 fs.mkdirSync(path.join(keyDir, 'custom-sounds'), { recursive: true });
 fs.writeFileSync(path.join(keyDir, 'skills.json'), '[{"id":"s1"}]', 'utf-8');
-const v2 = B.createPortableBackup(src, path.join(work, 'v2.ny'), '3.0.19');
+const v2 = B.createPortableBackup(src, path.join(work, 'v2.ny'), '3.0.19', 'v2'); // v3.0.67：本闸门测 v2 口令容器
 ok('v2 create 返回非空一次性口令', !!v2.passphrase && v2.passphrase.split('-').length === 6);
 ok('v2 产物识别为 v2', P.detectBackupKind(fs.readFileSync(v2.path)) === 'v2');
 const peek2 = B.peekBackupInfo(v2.path);
@@ -189,12 +189,12 @@ ok('cursor / MiniChat / ChatWindow 冻结文件仅允许 v3.0.26 气泡闪动 + 
 
 section('H. 文档口径同步（v2 口令 / v1 跨机仍需密钥）');
 const manual = srcOf('使用说明.md');
-const guide = srcOf('src/components/GuideView.tsx');
+const guide = srcOf('src/guide/guideContent.zh.ts'); // v3.0.67：指南正文已抽至 10 语言 guideContent.*，GuideView 仅渲染壳
 const sec21 = manual.slice(manual.indexOf('## 21. 备份与还原'), manual.indexOf('## 21.1'));
 ok('使用说明 §21 写明 v2 一次性口令', sec21.includes('口令') && sec21.includes('v2'));
 ok('使用说明 §21 写明 v1 跨机仍需密钥', sec21.includes('nianyu-master.key'));
 ok('使用说明 §21 写明排除本地路径配置', sec21.includes('path-config'));
-ok('GuideView 同步口令机制且无 markdown 符号', guide.includes('一次性口令') && !/\*\*|```/.test(guide.slice(guide.indexOf("id: 'guide-backup'"), guide.indexOf("id: 'guide-backup'") + 2000)));
+ok('指南同步口令机制与 v3 便捷备份（guideContent.zh）', guide.slice(guide.indexOf("id: 'guide-backup'"), guide.indexOf("id: 'guide-backup'") + 3000).includes('一次性口令') && guide.includes('便捷备份'));
 ok('GuideView 不再宣称「跨设备须拷密钥」为通用口径', !guide.includes('跨设备恢复须同时拷贝'));
 
 console.log(`\n========== 四态兼容闸门：${pass} 通过 / ${fail} 失败 ==========`);

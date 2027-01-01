@@ -1114,6 +1114,7 @@ export interface AppSettings {
   chatBackgrounds: Record<string, string>; // key: "single:roleId" or "group:groupId"
   chatSoundPaths: Record<string, string>; // 每个聊天的自定义通知铃声路径，key 同上。空 = 使用全局通知音
   backupDir: string; // 自定义备份目录（空 = 每次手动选择）
+  backupFormat?: 'v3' | 'v2'; // v3.0.67：新建备份默认格式；v3=便捷备份（免口令跨机可还原，默认）/ v2=安全备份（一次性口令）
   diaryAutoSummarize?: boolean; // v3.0.25：AI 自动总结日记（默认开；缺省/老用户视为开，仅显式 false 关闭）
   // v3.0.24：按角色（全局跨身份）配置自动留言排程；无字段 = 全部角色保持 v3.0.23 立即生成行为
   diaryCommentSchedules?: Record<string, DiaryCommentConfig>;
@@ -1616,6 +1617,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   chatBackgrounds: {},
   chatSoundPaths: {},
   backupDir: '',
+  backupFormat: 'v3',
   diaryAutoSummarize: true, // v3.0.25：默认开启自动总结（老用户 undefined 也按开启处理）
   diaryCommentSchedules: {}, // v3.0.24：默认无人物启用自动留言排程
   uiRadius: 10,
@@ -2116,7 +2118,7 @@ export interface MomentMediaStatusEvent {
 
 // ===== v3.0.19 可携带备份（一次性口令 + 跨机全量还原）=====
 /** 备份容器三态识别：v2(NYENC002) / v1(NYENC001) / 旧明文 zip(PK) / 未知。 */
-export type BackupKind = 'v2' | 'v1' | 'zip' | 'unknown';
+export type BackupKind = 'v3' | 'v2' | 'v1' | 'zip' | 'unknown';
 /** 全量还原目标 key（6 类源 + 1 个采纳主密钥）。 */
 export type BackupSourceKey = 'data' | 'skills' | 'proactive' | 'sounds' | 'runtime' | 'master-key';
 
@@ -2133,8 +2135,10 @@ export interface BackupPeekInfo {
 export interface PortableCreateResult {
   /** 实际写入路径（已过 uniquifyBackupDest）。 */
   path: string;
-  /** 24 位 Crockford base32，6 组 ×4，带 '-'；仅此一次返回，不落盘。 */
+  /** v2 安全备份：24 位 Crockford base32，6 组 ×4，带 '-'；仅此一次返回，不落盘。v3 便捷备份为空串。 */
   passphrase: string;
+  /** v3.0.67：备份格式（v3 = 便捷免口令跨机 / v2 = 安全口令）。 */
+  kind?: 'v2' | 'v3';
 }
 
 export interface RestoreRequest {

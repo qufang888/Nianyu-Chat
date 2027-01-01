@@ -424,10 +424,11 @@ export interface NianyuAPI {
   exportBackup: () => Promise<string>;
   peekBackupVersion: (zipPath: string) => Promise<string | null>;
   // v3.0.19 可携带备份（只追加；上面 v1 签名保持不变）
-  createPortableBackup: (destPath: string) => Promise<PortableCreateResult>;
-  exportPortable: () => Promise<PortableCreateResult>;
-  restorePortableBackup: (path: string, passphrase: string) => Promise<void>;
+  createPortableBackup: (destPath: string, mode?: 'v2' | 'v3') => Promise<PortableCreateResult>;
+  exportPortable: (mode?: 'v2' | 'v3') => Promise<PortableCreateResult>;
+  restorePortableBackup: (path: string, passphrase?: string) => Promise<void>;
   peekBackupInfo: (path: string) => Promise<BackupPeekInfo>;
+  convertBackupFormat: (srcPath: string, target: 'v2' | 'v3', passphrase?: string) => Promise<PortableCreateResult>;
   // v3.0.31 旧 ZIP 真解析转换 / 兼容导入
   convertLegacyToV2: (zipPath: string) => Promise<LegacyConvertResult>;
   importLegacyZip: (zipPath: string) => Promise<{ report: LegacyConversionReport }>;
@@ -927,10 +928,11 @@ export const api: NianyuAPI = {
   convertLegacyBackup: (zipPath) => raw.convertLegacyBackup(zipPath),
 
   // ===== v3.0.19 可携带备份（同名同签名透传，追加）=====
-  createPortableBackup: (destPath) => raw.createPortableBackup(destPath),
-  exportPortable: () => raw.exportPortable(),
+  createPortableBackup: (destPath, mode) => raw.createPortableBackup(destPath, mode),
+  exportPortable: (mode) => raw.exportPortable(mode),
   restorePortableBackup: (path, passphrase) => raw.restorePortableBackup(path, passphrase),
   peekBackupInfo: (path) => raw.peekBackupInfo(path),
+  convertBackupFormat: (srcPath, target, passphrase) => raw.convertBackupFormat(srcPath, target, passphrase),
   convertLegacyToV2: (zipPath) => raw.convertLegacyToV2(zipPath),
   importLegacyZip: (zipPath) => raw.importLegacyZip(zipPath),
 };

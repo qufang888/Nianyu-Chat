@@ -55,7 +55,7 @@ function throwsCode(fn, code) {
 }
 
 const dest = path.join(work, 'backup.ny');
-const created = P.createPortableBackup({ dataDir, userData, dest, appVersion: '3.0.19', masterKey });
+const created = P.createPortableBackup({ dataDir, userData, dest, appVersion: '3.0.19', masterKey, mode: 'v2' }); // v3.0.67：本闸门专测 v2 口令容器语义
 const raw = fs.readFileSync(dest);
 const header = raw.subarray(0, 112);
 const payload = raw.subarray(112);

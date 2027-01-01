@@ -98,7 +98,7 @@ fs.writeFileSync(path.join(Au, 'custom-data-path.txt'), 'A机路径\n', 'utf-8')
 fs.writeFileSync(path.join(Au, 'nianyu-master.key'), JSON.stringify({ v: 1, alg: 'aes-256-gcm', key: Akey.toString('base64') }), 'utf-8');
 
 const backupPath = path.join(work, 'full.ny');
-const created = P.createPortableBackup({ dataDir: Ad, userData: Au, dest: backupPath, appVersion: '3.0.19', masterKey: Akey });
+const created = P.createPortableBackup({ dataDir: Ad, userData: Au, dest: backupPath, appVersion: '3.0.19', masterKey: Akey, mode: 'v2' }); // v3.0.67：本闸门专测 v2 口令还原语义
 const container = fs.readFileSync(backupPath);
 const plainZip = S.decryptBackup(container.subarray(112), Akey);
 const zip = new AdmZip(plainZip);

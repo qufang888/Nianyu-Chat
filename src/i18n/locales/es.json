@@ -2268,5 +2268,22 @@
   "worldbook.protected": "«Guía de uso de Nianyu» es un libro de mundo integrado vinculado a Xiaonian y no se puede modificar ni eliminar",
   "worldbook.save": "Guardar libro de mundo",
   "worldbook.select": "Libro de mundo",
-  "worldbook.title": "Libro de mundo / ajuste de mundo compartido"
+  "worldbook.title": "Libro de mundo / ajuste de mundo compartido",
+  "settings.backupFormat": "Formato de copia nueva",
+  "settings.backupFormatV3": "Copia portátil (recomendada)",
+  "settings.backupFormatV2": "Copia segura (contraseña)",
+  "settings.backupFormatV3Desc": "Cifrada con la clave integrada: cópiala a cualquier PC y suéltala en Nianyu para restaurar, sin contraseña",
+  "settings.backupFormatV2Desc": "Cifrada con contraseña de un solo uso: restaurar en otro PC requiere introducir la contraseña, que se muestra una sola vez",
+  "settings.backupDoneV3": "Copia portátil creada: {dest} (restaurable en cualquier PC con Nianyu)",
+  "settings.backupConvertTitle": "Conversión de formato de copia",
+  "settings.backupConvertFlowDesc": "Guarda la copia seleccionada (ZIP antiguo / segura / portátil) en otro formato; el archivo original no se modifica",
+  "settings.backupConvertToV3": "Convertir a portátil",
+  "settings.backupConvertToV2": "Convertir a segura",
+  "settings.backupConvertSame": "Esta copia ya está en el formato seleccionado",
+  "settings.backupConvertDoneV2": "Convertida a copia segura: {path} (la contraseña se muestra una vez en el diálogo)",
+  "settings.backupConvertDoneV3": "Convertida a copia portátil: {path} (restaurable en cualquier PC con Nianyu)",
+  "settings.backupConvertFailed": "Error de conversión: {err}",
+  "settings.backupConvertPassTitle": "Introduce la contraseña de la copia origen",
+  "settings.backupConvertPassDesc": "Para convertirla a otro formato primero hay que desbloquear esta copia segura con su contraseña original.",
+  "settings.restoreV3Confirm": "Esta es una copia portátil (sin contraseña). Restaurar sobrescribirá todos los datos locales y reiniciará Nianyu. ¿Continuar?"
 }

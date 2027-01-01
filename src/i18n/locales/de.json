@@ -2268,5 +2268,22 @@
   "worldbook.protected": "„Nianyu-Nutzungsanleitung\" ist ein integriertes Weltbuch von Xiaonian und kann nicht geändert oder gelöscht werden",
   "worldbook.save": "Weltbuch speichern",
   "worldbook.select": "Weltbuch",
-  "worldbook.title": "Weltbuch / gemeinsam genutzte Weltansicht"
+  "worldbook.title": "Weltbuch / gemeinsam genutzte Weltansicht",
+  "settings.backupFormat": "Format neuer Backups",
+  "settings.backupFormatV3": "Portables Backup (empfohlen)",
+  "settings.backupFormatV2": "Sicheres Backup (Passphrase)",
+  "settings.backupFormatV3Desc": "Mit eingebautem Schlüssel verschlüsselt: auf beliebigen PC kopieren und in Nianyu ziehen – kein Passwort nötig",
+  "settings.backupFormatV2Desc": "Einmal-Passphrase-Verschlüsselung: Wiederherstellung auf anderem PC erfordert die nur einmal angezeigte Passphrase",
+  "settings.backupDoneV3": "Portables Backup erstellt: {dest} (auf jedem PC mit Nianyu wiederherstellbar)",
+  "settings.backupConvertTitle": "Backup-Format umwandeln",
+  "settings.backupConvertFlowDesc": "Das gewählte Backup (altes ZIP / sicher / portabel) in ein anderes Format speichern; Quelldatei bleibt unverändert",
+  "settings.backupConvertToV3": "In portabel umwandeln",
+  "settings.backupConvertToV2": "In sicher umwandeln",
+  "settings.backupConvertSame": "Dieses Backup hat bereits das gewählte Format",
+  "settings.backupConvertDoneV2": "In sicheres Backup umgewandelt: {path} (Passphrase wird einmalig im Dialog angezeigt)",
+  "settings.backupConvertDoneV3": "In portables Backup umgewandelt: {path} (auf jedem PC mit Nianyu wiederherstellbar)",
+  "settings.backupConvertFailed": "Umwandlung fehlgeschlagen: {err}",
+  "settings.backupConvertPassTitle": "Passphrase des Quell-Backups",
+  "settings.backupConvertPassDesc": "Um es in ein anderes Format umzuwandeln, muss dieses sichere Backup zuerst mit der ursprünglichen Passphrase entsperrt werden.",
+  "settings.restoreV3Confirm": "Dies ist ein portables Backup (ohne Passphrase). Die Wiederherstellung überschreibt alle lokalen Daten und startet Nianyu neu. Fortfahren?"
 }

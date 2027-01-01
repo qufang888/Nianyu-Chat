@@ -110,7 +110,7 @@ for (const rel of [
 section('D. 设置页 / 动画 / 样式接线');
 const settings = fs.readFileSync(path.join(ROOT, 'src/components/Settings.tsx'), 'utf-8');
 ok('设置页备份区渲染 backupPortableDesc', settings.includes("t('settings.backupPortableDesc')"));
-ok('设置页创建 / 导出调用 portable 通道', settings.includes('api.createPortableBackup(dest)') && settings.includes('api.exportPortable()'));
+ok('设置页创建 / 导出调用 portable 通道', /api\.createPortableBackup\(dest(,\s*mode)?\)/.test(settings) && /api\.exportPortable\((mode)?\)/.test(settings));
 ok('设置页创建 / 导出经 bus 一次性展示', (settings.match(/backupBus\.showCreated\(/g) || []).length >= 2);
 ok('设置页还原经 bus 请求（三态下沉 Host）', settings.includes("backupBus.requestRestore({ path: zip, source: 'settings' })"));
 ok('sec-backup 搜索索引补新关键词', /sec-backup[^\n]*passphrase[^\n]*portable/.test(settings));
@@ -120,7 +120,9 @@ ok('Dialog / Host 复用 theme 动画组', dialog.includes("'theme'") && host.in
 const anim = fs.readFileSync(path.join(ROOT, 'src/utils/animControl.ts'), 'utf-8');
 ok('theme 组已登记 .modal-mask / .quick-import-overlay', anim.includes("'.modal-mask'") && anim.includes("'.quick-import-overlay'"));
 const css = fs.readFileSync(path.join(ROOT, 'src/styles/index.css'), 'utf-8');
-const passCss = css.slice(css.indexOf('/* ===== v3.0.19 可携带备份'));
+const passStart = css.indexOf('/* ===== v3.0.19 可携带备份');
+const passNext = css.indexOf('/* v3.0.57', passStart + 10) >= 0 ? css.indexOf('/* v3.0.57', passStart + 10) : css.length;
+const passCss = css.slice(passStart, passNext);
 ok('新增 CSS 段无硬编码色值', !/#[0-9a-fA-F]{3,8}\b/.test(passCss));
 ok('新增 CSS 正文用 var(--color-text)', passCss.includes('var(--color-text)'));
 ok('不新增关键帧（复用 theme 组）', !/@keyframes/.test(passCss));
