@@ -311,11 +311,11 @@ ok('guideContent.zh.ts / .en.ts 均保持 46 节且追加 v3.0.65 说明',
 const hard = read('硬编码清单.md');
 ok('硬编码清单登记 CORNER_ZONE=160 与 3000ms 提示时长',
   /CORNER_ZONE=160|`CORNER_ZONE`/.test(hard) && /3000/.test(hard));
-ok('README / 使用说明 / 版本更新记录均保留 v3.0.65 记录（最新发版已 bump 至 v3.0.68）',
+ok('README / 使用说明 / 版本更新记录均保留 v3.0.65 记录（最新发版已 bump 至 v3.0.69）',
   read('README.md').includes('v3.0.65') &&
   read('使用说明.md').includes('v3.0.65') &&
   read('版本更新记录.md').includes('## v3.0.65') &&
-  /最新发版：\*\*v3\.0\.6[678]\*\*/.test(read('版本更新记录.md')));
+  /最新发版：\*\*v3\.0\.6[6789]\*\*/.test(read('版本更新记录.md')));
 
 console.log('\n============================================================');
 console.log(`断言：${pass} 通过 / ${fail} 失败`);

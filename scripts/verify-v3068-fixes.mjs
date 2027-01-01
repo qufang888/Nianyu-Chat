@@ -178,7 +178,7 @@ ok('其余 tsx 内联 transition 全部由动画总控门控（animOn / isGroupE
 
 // ===== F. 版本 / 文档 =====
 section('F. 版本与文档同步');
-ok('package.json 版本 3.0.68', JSON.parse(read('package.json')).version === '3.0.68');
+ok('package.json 版本 ≥ 3.0.68', /^3\.0\.(6[89]|[7-9]\d)$/.test(JSON.parse(read('package.json')).version));
 ok('版本更新记录 / 使用说明 含 v3.0.68 记录', read('版本更新记录.md').includes('v3.0.68') && read('使用说明.md').includes('v3.0.68'));
 
 console.log('\n============================================================');
