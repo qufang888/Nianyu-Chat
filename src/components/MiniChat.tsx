@@ -2432,6 +2432,8 @@ export const MiniChat: React.FC = () => {
     () => computeInterruptedAnchorId(allMessagesUnique),
     [allMessagesUnique],
   );
+  // v3.0.66：重发条关闭先播 .leaving linear 缩回再卸载（与主窗同一契约）
+  const resendUi = useRetract(interruptedAnchorId);
 
   // 是否处于「对方正在回复」状态：发送中，或仍有流式占位气泡在飞
   const replying = sending || Object.keys(streamingMsgs).length > 0;
@@ -2762,7 +2764,8 @@ export const MiniChat: React.FC = () => {
                 prevTimestamp={i > 0 ? allMessagesUnique[i - 1].timestamp : undefined}
                 timeThresholdMs={chatTimeThreshold}
                 // v2.3.102 需求 1：打断后重发
-                interruptedAnchorId={interruptedAnchorId}
+                interruptedAnchorId={resendUi.shown}
+                resendLeaving={resendUi.leaving}
                 onResendInterrupted={handleResendInterrupted}
                 // v3.0.38：与主窗同口径的逐消息来源标识 + 三态单位
                 usageInfo={usageInfoFor(m)}
@@ -3517,6 +3520,8 @@ const MiniMessageRow: React.FC<{
   timeThresholdMs?: number;
   // v2.3.102 需求 1：若本条用户消息 id 等于唯一锚点 id，则在其 .msg-body 内渲染「重发」按钮
   interruptedAnchorId?: number | null;
+  // v3.0.66：重发条处于 linear 缩回阶段（加 .leaving 播 popupLinearOut，禁指针）
+  resendLeaving?: boolean;
   onResendInterrupted?: (m: ChatMessage) => void;
   // v3.0.38：账本派生的逐消息来源与 Token 数（null 时安全降级为旧 token_used 显示）
   usageInfo?: { source: UsageSource; tokens: number } | null;
@@ -3524,7 +3529,7 @@ const MiniMessageRow: React.FC<{
 }> = ({
   msg, onImage, avatarPath, userAvatarPath, showTts, ttsState, onAiAction, showAiActions, aiActionBusy, hideReasoning, onSpeak, onReplayTts, onRegenerateTts, onReasoningCopied,
   onQuickMemory, onSaveImageMemory, onRollback, onDeleteMsg, onCopy, onTranslate, onMarkNode, onViewPrompt, onForkFromHere, onSelectCopy, failed, searchResults, onOpenSearch,
-  pseudoOn, pseudoSpeed, pseudoKey, prevTimestamp, timeThresholdMs, interruptedAnchorId, onResendInterrupted, usageInfo, tokenDisplayMode,
+  pseudoOn, pseudoSpeed, pseudoKey, prevTimestamp, timeThresholdMs, interruptedAnchorId, resendLeaving, onResendInterrupted, usageInfo, tokenDisplayMode,
 }) => {
   const { t } = useI18n();
   const isUser = msg.sender_type === 'user';
@@ -3893,7 +3898,7 @@ const MiniMessageRow: React.FC<{
         {/* v2.3.107 需求 3：移入 .msg-body 内部 + 仅在确为锚点时渲染（与主窗同构）。
             原先挂在 .msg-row 下会被 row-reverse 横向 flex 挤到最右并裁掉。 */}
         {onResendInterrupted && interruptedAnchorId === msg.id && (
-          <div className="msg-action-bar msg-resend-bar is-in">
+          <div className={`msg-action-bar msg-resend-bar is-in${resendLeaving ? ' leaving' : ''}`}>
             <button
               type="button"
               className="msg-resend-btn"

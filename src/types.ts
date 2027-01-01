@@ -330,6 +330,9 @@ export interface VoiceSettings {
   // ===== ASR 上传格式（修复第三方 ASR 返回 400 的核心配置）=====
   asrFormat?: 'wav' | 'mp3' | 'webm' | 'm4a' | 'flac'; // 上传给服务器的音频容器格式；默认 wav（兼容性最好）
   asrLanguage?: string; // 可选：强制识别语言（如 zh / en），空=自动检测
+  // ===== v3.0.66：语音识别引擎 =====
+  asrEngine?: 'builtin' | 'api'; // builtin=内置离线 tinyasr 中文模型（默认，随安装包内置）；api=使用下方的 ASR API 配置
+  asrBuiltinLang?: 'zh-Hans' | 'zh-Hant'; // 内置模型输出语言（简体 / 繁体），默认 zh-Hans
   ttsScopes?: { dialogue?: boolean; narration?: boolean; psyche?: boolean }; // 朗读范围（全局）：勾选的类别才会被朗读；默认仅对话
   ttsRegenerate?: boolean; // 朗读音频缓存：false（默认）=已合成过的文本直接复用音频，不重复调用 API 不消耗 token；true=每次重新合成
   // ===== 数字人角色独立音色 / 语音 API（按角色配置 TTS 输出音色与调用端点）=====
@@ -1630,6 +1633,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     ttsEnabled: true,
     asrFormat: 'wav',
     asrLanguage: '',
+    asrEngine: 'builtin', // v3.0.66：新安装默认使用内置离线 tinyasr 中文模型
+    asrBuiltinLang: 'zh-Hans',
     ttsVoices: {},
     ttsScopes: { dialogue: true, narration: false, psyche: false }, // 朗读范围默认仅对话
     ttsRegenerate: false, // 默认复用已合成音频（重复朗读不消耗 token）

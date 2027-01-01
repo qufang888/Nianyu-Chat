@@ -144,6 +144,9 @@ export interface MediaApiConfigEditorProps {
   voiceOptions?: string[];
   /** 可选的绑定来源（TTS 按角色音色时用：列出全部 TTS 配置供人物绑定） */
   roleBind?: boolean;
+  /** v3.0.66：用户显式把某条配置设为当前使用 / 新增并设为当前使用时的回调
+   *  （ASR 用：自动把「语音识别引擎」切到自定义 API，避免选了 API 却仍走内置模型） */
+  onActivate?: () => void;
 }
 
 /**
@@ -170,6 +173,7 @@ export const MediaApiConfigEditor: React.FC<MediaApiConfigEditorProps> = ({
   refreshing = false,
   voiceOptions = [],
   roleBind = false,
+  onActivate,
 }) => {
   const { t } = useI18n();
   /** 展开编辑中的配置 id；null=全部收起 */
@@ -209,6 +213,7 @@ export const MediaApiConfigEditor: React.FC<MediaApiConfigEditorProps> = ({
     const list = [...configs, cfg];
     emit(list, cfg.id);
     setEditingId(cfg.id);
+    onActivate?.();
   };
 
   /** 复制一条：插到原条目之后，字段全带过来，命名为「xxx 副本」 */
@@ -308,7 +313,7 @@ export const MediaApiConfigEditor: React.FC<MediaApiConfigEditorProps> = ({
                     name={`media-cfg-active-${kind}`}
                     checked={isCurrent}
                     aria-label={t('settings.mcfg.setActive')}
-                    onChange={() => emit(configs, c.id)}
+                    onChange={() => { emit(configs, c.id); onActivate?.(); }}
                   />
                   <span>{c.name || t('settings.mcfg.defaultName')}</span>
                 </label>

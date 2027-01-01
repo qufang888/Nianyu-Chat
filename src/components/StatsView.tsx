@@ -8,7 +8,7 @@ import { AvatarImg } from './ChatList';
 import CustomScrollArea from './CustomScrollArea';
 import { normalizeRelation, RELATION_LABELS } from '../types';
 import { isGroupEnabled, getAnimSpeed } from '../utils/animControl';
-import { useRetract } from '../hooks/useRetract';
+import { RETRACT_MS, scaledRetractMs, useRetract } from '../hooks/useRetract';
 import {
   arcPath,
   buildPiePalette,
@@ -1477,6 +1477,16 @@ const RolePicker: React.FC<{
   const inputRef = useRef<HTMLInputElement>(null);
   /** CustomScrollArea 的滚动容器（键盘移动高亮时用它把该项滚入可视区） */
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  // v3.0.66：关闭先播 linear 缩回（.leaving）再卸载 —— 与全软件气泡同一契约，
+  // 不再「瞬间消失」。缩回时长按 --anim-speed 缩放，播完才回调 onClose 卸载。
+  const [closing, setClosing] = useState(false);
+  const closingRef = useRef(false);
+  const requestClose = React.useCallback(() => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    setClosing(true);
+    window.setTimeout(() => onClose(), scaledRetractMs(RETRACT_MS));
+  }, [onClose]);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -1510,7 +1520,7 @@ const RolePicker: React.FC<{
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        onClose();
+        requestClose();
       } else if (e.key === 'ArrowDown') {
         if (!shown.length) return;
         e.preventDefault();
@@ -1528,7 +1538,7 @@ const RolePicker: React.FC<{
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [onClose, onPick, shown, active]);
+  }, [requestClose, onPick, shown, active]);
 
   // 键盘移动时把高亮项滚入可视区：只改 CustomScrollArea 自身的 scrollTop，
   // 不用 scrollIntoView（后者会连带滚动外层祖先容器）
@@ -1544,11 +1554,11 @@ const RolePicker: React.FC<{
   }, [active]);
 
   return (
-    <div className="stats-role-pick-mask" onClick={onClose}>
-      <div className="stats-role-pick" onClick={(e) => e.stopPropagation()}>
+    <div className={`stats-role-pick-mask${closing ? ' leaving' : ''}`} onClick={requestClose}>
+      <div className={`stats-role-pick${closing ? ' leaving' : ''}`} onClick={(e) => e.stopPropagation()}>
         <div className="stats-role-pick-head">
           <span>{t('stats.favPickTitle')}</span>
-          <button className="stats-role-pick-close" onClick={onClose} data-custom-title={t('common.close')}>
+          <button className="stats-role-pick-close" onClick={requestClose} data-custom-title={t('common.close')}>
             ✕
           </button>
         </div>

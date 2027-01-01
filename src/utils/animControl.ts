@@ -320,6 +320,8 @@ export const ANIM_GROUPS: AnimGroupDef[] = [
       // v2.3.102 复核补登：新增交互元素（打断后「重发」按钮）的 hover 背景过渡，
       // 语义属「通用 UI 外观与交互」，与 .setting-flash / .hint-tip 同族。
       '.msg-resend-btn',
+      // v3.0.66：重发条的弹出/缩回 linear 关键帧动画（.msg-resend-bar / .leaving）一并登记
+      '.msg-resend-bar',
       '.drop-hint',
       '.quick-import-overlay',
       // v2.3.94 需求 7：多媒体 API 配置编辑器（TTS/ASR/生图/生视频共用）
@@ -498,9 +500,10 @@ export const ANIM_GROUPS: AnimGroupDef[] = [
   {
     // v3.0.18：分册日记视图的面板入场 / 卡片浮现 / 留言与摘要淡入。
     // 刻意只登记具体类名，不使用通配，避免误伤流式 .stream-char / .pseudo-char 恒开豁免。
+    // v3.0.66：搜索建议下拉与高级搜索面板补了弹出/缩回 linear 动画，一并登记进本组。
     id: 'diary',
     labelKey: 'animCtl.groupDiary',
-    selectors: ['.diary-panel', '.diary-card', '.diary-comment', '.diary-summary'],
+    selectors: ['.diary-panel', '.diary-card', '.diary-comment', '.diary-summary', '.diary-suggest', '.diary-search-panel'],
   },
   {
     // v3.0.26 Bug 2b：消息查找跳转的「气泡闪动」单独成组，高级设置里可独立开关。

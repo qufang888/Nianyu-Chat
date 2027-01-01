@@ -48,6 +48,23 @@ app.whenReady().then(async () => {
     const cb = document.getElementById('cb');
     const arrow = document.querySelector('#tt .theme-tooltip-arrow');
     const parse = (s) => {
+    s = String(s || '').trim();
+    const okm = s.match(/^oklab\(\s*([^)]+)\)$/i);
+    if (okm) {
+      const nums = okm[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+      if (nums.length >= 3 && nums.slice(0,3).every(Number.isFinite)) {
+        const lin2 = (c) => (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(Math.max(0, c), 1/2.4) - 0.055);
+        const l_ = nums[0] + 0.3963377774 * nums[1] + 0.2158037573 * nums[2];
+        const m_ = nums[0] - 0.1055613458 * nums[1] - 0.0638541728 * nums[2];
+        const s2 = nums[0] - 0.0894841775 * nums[1] - 1.2914855480 * nums[2];
+        const l3 = l_ ** 3, m3 = m_ ** 3, s3 = s2 ** 3;
+        const rr = 4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3;
+        const gg = -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3;
+        const bb = -0.0041960863 * l3 - 0.7034186147 * m3 + 1.7076147010 * s3;
+        return [Math.round(lin2(rr)*255), Math.round(lin2(gg)*255), Math.round(lin2(bb)*255)];
+      }
+      return null;
+    }
       const m = String(s || '').match(/rgba?\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)/i);
       return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
     };
@@ -93,7 +110,7 @@ app.whenReady().then(async () => {
   ok('data-placement="right" 箭头在左缘、右色不透明且左色透明（三角形指向左，非朝上）',
     result.arrowLeft === '-12px' &&
     result.arrowBorderRight !== 'rgba(0, 0, 0, 0)' &&
-    /^rgba?\(/.test(result.arrowBorderRight) &&
+    /^(?:rgba?|oklab|color)\(/.test(result.arrowBorderRight) &&
     result.arrowBorderBottom === 'rgba(0, 0, 0, 0)' &&
     parseFloat(result.arrowBorderLeftWidth) === 0 &&
     parseFloat(result.arrowBorderRightWidth) === 6,

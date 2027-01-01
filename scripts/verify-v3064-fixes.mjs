@@ -158,8 +158,8 @@ ok('新补缩回气泡全部登记在 animControl 分组',
     .every((s) => anim.includes(s)));
 
 console.log('\n=== C. 主题切换 0.3s linear 全局一致（初次设置 / 设置内同链路）===');
-ok('--theme-transition 仍为 0.3s linear',
-  vars.includes('--theme-transition: calc(0.3s * var(--anim-speed, 1)) linear;'));
+ok('--theme-transition 0.3s 分段线性缓动',
+  vars.includes('--theme-transition: calc(0.3s * var(--anim-speed, 1)) linear(0, 0.08 15%, 0.92 85%, 1);'));
 ok('blur 三令牌与 flip 背景令牌全部走 var(--theme-transition)（无 0.4s ease 残留）',
   ['--blur var(--theme-transition)', '--window-bg-blur var(--theme-transition)',
    '--titlebar-blur var(--theme-transition)', '--auto-contrast-flip-bg var(--theme-transition)']

@@ -231,12 +231,13 @@ export const guideContent: GuideContent = {
       title: 'Voice input (ASR)',
       kw: ['voice', 'recording', 'recognition', 'asr', 'input', 'wav'],
       body: [
-        { type: 'p', text: "Click the voice button on the input box to start recording; release to upload and transcribe to text." },
+        { type: 'p', text: 'Click the voice button on the input box to start recording; release to transcribe. By default it uses the offline speech recognition bundled with the installer (tinyasr · Chinese): no API key, no network needed — recordings are transcribed locally and never uploaded.' },
         {
           type: 'ul',
           items: [
-            "The upload format defaults to wav (16 kHz mono) — the most compatible, avoiding most third-party ASR 400 errors.",
-            "The format (wav/mp3/m4a/flac/webm) and the forced recognition language can be adjusted in voice settings.",
+            '“Settings → Model management → Speech recognition engine” switches between the built-in offline model and a custom ASR API at any time; picking “Use as active” on an API config switches automatically. Users who already configured an ASR API keep the API engine after upgrading.',
+            'The built-in model outputs Simplified / Traditional Chinese (“Built-in model language”); the custom API engine uploads wav (16 kHz mono) by default for best compatibility.',
+            'The built-in model is warmed up while recording; transcription usually finishes within ~1 second after release. The model ships with the installer (Apache-2.0, see README for attribution).',
           ],
         },
       ],

@@ -490,6 +490,8 @@ export interface NianyuAPI {
   debugTrigger: (kind: string, chatType: string, chatId: string) => Promise<{ ok: boolean; message?: string; error?: string }>;
   debugEnd: () => Promise<{ ok: boolean; restored?: number; error?: string; report?: Record<string, { time: string; message: string }[]> }>;
   transcribeAudio: (data: Uint8Array) => Promise<string>;
+  /** v3.0.66：预热内置离线 ASR（录音开始时调用，提前加载模型） */
+  warmupBuiltinAsr: () => Promise<boolean>;
   textToSpeech: (text: string, roleId?: string, forceRegenerate?: boolean) => Promise<string>;
   /**
    * 拉取 TTS 音色列表。
@@ -1236,6 +1238,7 @@ const api: NianyuAPI = {
   detectAllModels: (opts) => ipcRenderer.invoke('models:detectAll', opts),
 
   transcribeAudio: (data) => ipcRenderer.invoke('audio:transcribe', data),
+  warmupBuiltinAsr: () => ipcRenderer.invoke('audio:builtinWarmup'),
   textToSpeech: (text, roleId, forceRegenerate) => ipcRenderer.invoke('audio:tts', text, roleId, forceRegenerate),
   debugStart: () => ipcRenderer.invoke('debug:start'),
   debugTrigger: (kind, chatType, chatId) => ipcRenderer.invoke('debug:trigger', kind, chatType, chatId),

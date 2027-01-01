@@ -231,12 +231,13 @@ export const guideContent: GuideContent = {
       title: "Saisie vocale (ASR)",
       kw: ["voix", "enregistrement", "reconnaissance", "asr", "saisie", "wav"],
       body: [
-        { type: 'p', text: "Cliquez sur le bouton vocal de la zone de saisie pour démarrer l'enregistrement ; relâchez pour envoyer le fichier et le transcrire en texte." },
+        { type: 'p', text: 'Cliquez sur le bouton vocal de la zone de saisie pour démarrer l\'enregistrement ; relâchez pour transcrire. Par défaut, la reconnaissance hors ligne fournie avec l\'installateur est utilisée (tinyasr · chinois) : sans clé API ni réseau ; les enregistrements sont transcrits localement et jamais envoyés.' },
         {
           type: 'ul',
           items: [
-            "Le format d'envoi est par défaut wav (16 kHz, mono), le plus compatible : il évite la plupart des erreurs 400 renvoyées par les services ASR tiers.",
-            "Le format (wav / mp3 / m4a / flac / webm) et la langue de reconnaissance forcée peuvent être réglés dans les paramètres vocaux.",
+            '« Réglages → Gestion des modèles → Moteur de reconnaissance vocale » bascule à tout moment entre le modèle hors ligne intégré et une API ASR personnalisée ; choisir « Utiliser comme actif » sur une configuration d’API bascule automatiquement. Les utilisateurs ayant déjà une API ASR conservent le moteur API après mise à jour.',
+            'Le modèle intégré produit du chinois simplifié / traditionnel (« Langue du modèle intégré ») ; le moteur API personnalisé envoie du wav (16 kHz mono) par défaut, le plus compatible.',
+            'Le modèle intégré est préchargé au début de l’enregistrement ; la transcription prend généralement moins d’une seconde après le relâchement. Le modèle est fourni avec l’installateur (Apache-2.0, attribution dans le README).',
           ],
         },
       ],

@@ -231,12 +231,13 @@ export const guideContent: GuideContent = {
       title: 'Spracheingabe (ASR)',
       kw: ['Sprache', 'Aufnahme', 'Erkennung', 'asr', 'Eingabe', 'wav'],
       body: [
-        { type: 'p', text: 'Klicken Sie auf die Sprachschaltfläche im Eingabefeld, um die Aufnahme zu starten; beim Loslassen wird sie zur Erkennung hochgeladen und in Text umgewandelt.' },
+        { type: 'p', text: 'Klicken Sie auf die Sprachschaltfläche im Eingabefeld, um die Aufnahme zu starten; beim Loslassen wird der Text erkannt. Standardmäßig wird die mit dem Installer gelieferte Offline-Erkennung verwendet (tinyasr · Chinesisch): kein API-Key, kein Netzwerk — Aufnahmen werden ausschließlich lokal erkannt und niemals hochgeladen.' },
         {
           type: 'ul',
           items: [
-            'Standard-Uploadformat ist wav (16 kHz, Mono) für maximale Kompatibilität; so lassen sich die meisten 400-Fehler von Drittanbieter-ASR vermeiden.',
-            'Format (wav/mp3/m4a/flac/webm) und eine fest vorgegebene Erkennungssprache können in den Sprach-Einstellungen angepasst werden.',
+            '„Einstellungen → Modellverwaltung → Spracherkennungs-Engine“ wechselt jederzeit zwischen dem mitgelieferten Offline-Modell und einer benutzerdefinierten ASR-API; „Als aktiv verwenden“ auf einer API-Konfiguration wechselt automatisch. Bestehende ASR-API-Nutzer behalten nach dem Upgrade die API-Engine.',
+            'Das mitgelieferte Modell gibt Vereinfachtes / Traditionelles Chinesisch aus („Sprache des mitgelieferten Modells“); die benutzerdefinierte API-Engine lädt standardmäßig wav (16 kHz, Mono) hoch — beste Kompatibilität.',
+            'Das Modell wird beim Aufnahmebeginn vorgeladen; die Erkennung dauert nach dem Loslassen meist unter 1 Sekunde. Das Modell ist im Installer enthalten (Apache-2.0, Zuschreibung siehe README).',
           ],
         },
       ],

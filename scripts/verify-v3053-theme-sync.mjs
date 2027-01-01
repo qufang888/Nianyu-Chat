@@ -30,7 +30,46 @@ const ok = (name, cond, extra = '') => {
   else { fail++; failures.push(name + (extra ? '  <<< ' + extra : '')); console.log('  FAIL  ' + name + (extra ? '  <<< ' + extra : '')); }
 };
 const readLocal = (p) => readFileSync(join(ROOT, p), 'utf8').replace(/\r/g, '');
-const rgb = (s) => { const m = String(s).match(/rgba?\(([^)]+)\)/); return m ? m[1].split(',').map((x) => Number(x.trim())) : null; };
+// v3.0.66：主题混色层（color-mix in oklab）令牌的 computed 串可能是 oklab()/color(srgb)，
+// 统一解析为 sRGB 0~255 三元组（oklab→线性 RGB→gamma 展开），供 progress() 投影使用。
+const srgb255 = (s) => {
+  s = String(s).trim();
+  let m = s.match(/^rgba?\(([^)]+)\)$/i);
+  if (m) {
+    const parts = m[1].split(/[\s,\/]+/).filter(Boolean).map(Number);
+    if (parts.length >= 3 && parts.slice(0, 3).every(Number.isFinite)) {
+      return parts.slice(0, 3).map((x) => Math.round(x * 255));
+    }
+    return null;
+  }
+  m = s.match(/^color\(\s*srgb\s+([^)]+)\)$/i);
+  if (m) {
+    const parts = m[1].split(/[\s,\/]+/).filter(Boolean).map(Number);
+    if (parts.length >= 3 && parts.slice(0, 3).every(Number.isFinite)) {
+      return parts.slice(0, 3).map((x) => Math.round(x * 255));
+    }
+    return null;
+  }
+  m = s.match(/^oklab\(\s*([^)]+)\)$/i);
+  if (m) {
+    const parts = m[1].split(/[\s,\/]+/).filter(Boolean).map(Number);
+    if (parts.length >= 3 && parts.slice(0, 3).every(Number.isFinite)) {
+      const [L, A, B] = parts;
+      const l_ = L + 0.3963377774 * A + 0.2158037575 * B;
+      const m_ = L - 0.1055613458 * A - 0.0638541728 * B;
+      const s_ = L - 0.0894841775 * A - 1.2914855480 * B;
+      const l3 = l_ ** 3, m3 = m_ ** 3, s3 = s_ ** 3;
+      const lr = 4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3;
+      const lg = -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3;
+      const lb = -0.0041960863 * l3 - 0.7034186147 * m3 + 1.7076147010 * s3;
+      const gm = (v) => (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
+      return [lr, lg, lb].map((v) => Math.round(Math.max(0, Math.min(1, gm(v))) * 255));
+    }
+    return null;
+  }
+  return null;
+};
+const rgb = (s) => srgb255(s);
 const progress = (start, cur, end) => {
   const a = rgb(start), b = rgb(cur), c = rgb(end);
   if (!a || !b || !c) return null;
@@ -129,7 +168,36 @@ try {
       settingsSearch:'borderColor' };
     const snapshot = () => Object.fromEntries(ids.map((id) => [id, getComputedStyle(document.getElementById(id))[props[id]]]));
     const start = snapshot();
+    // v3.0.66：与生产 ThemeContext 同构的 OKLab 编排 —— 快照当前解析色写入 --X-from，
+    // theme-snap 帧内 lerp 归 0 并切换 data-theme（-to 换新），松开后 lerp 0→1 线性过渡。
+    // CSSTransition 步进（下方 getAnimations）会同时驱动 --theme-lerp 与其余令牌，同步性断言不变。
+    const LERP = ['--color-panel','--color-panel-alt','--color-nav-bg','--color-chat-bg','--color-input-bg',
+      '--color-border','--color-text','--color-text-secondary','--color-text-muted','--color-nav-icon',
+      '--titlebar-text','--titlebar-icon'];
+    const rootEl = document.documentElement;
+    const readTok = (t) => {
+      const p = document.createElement('span');
+      p.style.position = 'fixed'; p.style.visibility = 'hidden'; p.style.pointerEvents = 'none';
+      p.style.color = 'var(' + t + ')';
+      rootEl.appendChild(p);
+      const c = getComputedStyle(p).color;
+      p.remove();
+      return c;
+    };
+    const froms = LERP.map(readTok);
+    // v3.0.66：与生产 themeLerp 同构的四步编排（快照帧 transition:none 只归零 lerp；
+    // 换主题在过渡恢复后进行，直接令牌过渡不被吞）
+    const prevTrans = rootEl.style.getPropertyValue('transition');
+    rootEl.style.setProperty('transition', 'none');
+    LERP.forEach((t, i) => { if (froms[i]) rootEl.style.setProperty(t + '-from', froms[i]); });
+    rootEl.style.setProperty('--theme-lerp', '0');
+    void document.body.offsetHeight;
+    rootEl.style.removeProperty('transition');
+    if (prevTrans) rootEl.style.setProperty('transition', prevTrans);
+    void document.body.offsetHeight;
     document.documentElement.setAttribute('data-theme', to);
+    void document.body.offsetHeight;
+    rootEl.style.setProperty('--theme-lerp', '1');
     void document.body.offsetHeight;
     const anims = document.getAnimations().filter((a) => a.transitionProperty);
     for (const a of anims) { a.pause(); a.startTime = 0; }

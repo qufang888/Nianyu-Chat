@@ -95,6 +95,25 @@ v2.3.94 及更早版本内置了 11 个来自第三方音效站的 mp3，文件�
 标注位置（4 处冗余）：`electron/builtinSkills.ts` 源码注释 · `使用说明.md` ·
 软件内 `GuideView.tsx` 使用指南 · `src/i18n/translations.ts` 中英双语。
 
+### 2.2 内置离线语音识别（v3.0.66 起）—— **tinyasr**
+
+| 项 | 内容 |
+|---|---|
+| 上游仓库 | https://github.com/dkaraush/tinyasr （commit `388ffb2eb7d3ba39d9c6b39272f2d6a47b1dc454`） |
+| 模型仓库 | https://huggingface.co/TelegramMessenger/TinyASR （revision `0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239`） |
+| 许可 | **Apache License 2.0**（含 `models/` 下全部模型文件） |
+| 随包文件 | `resources/tinyasr/`：`tinyasr.wasm`、`zh.tzf`（中文模型）、`silero_vad.onnx`、`tinypar.tpar`，均为**未修改原样分发** |
+| 许可副本 | `resources/tinyasr/LICENSE`（Apache-2.0 全文）与 `resources/tinyasr/NOTICE.txt`（署名声明） |
+| 训练语料归属 | 模型主要使用 **YODAS v3**（ESPnet，[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)）训练，逐来源署名见其数据集卡片 |
+| 内嵌组件 | Silero VAD（**MIT**，https://github.com/snakers4/silero-vad ） |
+| 版本锁定/校验 | 逐文件 SHA-256 见 `resources/tinyasr/README.md`；`scripts/fetch-tinyasr.mjs` 下载时强制校验 |
+
+**念语的处理方式**：作为**未修改的第三方运行时依赖**随安装包分发（Apache-2.0 第 4 条允许），
+保留其许可与 NOTICE；念语**不主张其著作权**，也不暗示获得上游作者背书。
+大体积二进制不入 git（`.gitignore`），构建前由 `npm run fetch:tinyasr`（`npm run dist` 的 predist）
+按校验和下载解压。语义等价的署名同步位置：根 `README.md`「第三方素材与致谢」·
+`NOTICE` · `使用说明.md` · 软件内 `GuideView` 使用指南。
+
 ---
 
 ## 三、开源软件依赖

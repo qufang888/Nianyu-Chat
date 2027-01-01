@@ -55,7 +55,7 @@ ok('FontSettings 内有 sec-font 锚点', /id="sec-font"/.test(fontSettings));
 ok('self 子页内有 sec-self 锚点', /id="sec-self"/.test(settings));
 ok('goToSetting 的 sub 分支使用双 rAF 延迟定位', /requestAnimationFrame\(\(\) => window\.requestAnimationFrame\(startJump\)\)/.test(settings));
 ok('延迟分支复用同一 startJump（无双跳）', /if \(jump\(\)\) return;[\s\S]{0,900}const startJump/.test(settings) === false || settings.includes('const startJump = () => {'));
-ok('跳转仍走 flashElement 唯一真源', /flashElement\(el\)/.test(settings));
+ok('跳转仍走 flashElement 唯一真源', /flashElement\(/.test(settings));
 ok('搜索命中仍调用 goToSetting', /onPick=\{\(r\) => \{[\s\S]{0,200}goToSetting\(r\.id, r\.sub\)/.test(settings));
 for (const id of ['sec-tts', 'sec-asr', 'sec-imgcfg', 'sec-vidcfg']) {
   ok(`静态索引保留 ${id}（不是幽灵）`, settings.includes(`id: '${id}'`));

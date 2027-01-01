@@ -32,13 +32,15 @@ export function useVoiceInput(onResult: (text: string) => void, onError?: (msg: 
           const rawBlob = new Blob(chunksRef.current, { type: mr.mimeType || 'audio/webm' });
           // 读取用户配置的 ASR 上传格式（默认 wav）。wav 需在前端把 webm/opus 重封装为 PCM，
           // 否则多数第三方 ASR 服务端会因格式不支持返回 400。
+          // v3.0.66：内置离线模型（tinyasr）固定需要 16kHz 单声道 WAV，无论 API 上传格式设置为何。
           let settings: any = null;
           try {
             settings = await api.getSettings();
           } catch {
             /* 读取失败则按默认 wav 处理 */
           }
-          const format: string = settings?.voice?.asrFormat || 'wav';
+          const engine: 'builtin' | 'api' = settings?.voice?.asrEngine === 'api' ? 'api' : 'builtin';
+          const format: string = engine === 'builtin' ? 'wav' : settings?.voice?.asrFormat || 'wav';
           const language: string = settings?.voice?.asrLanguage || '';
           let sendBlob = rawBlob;
           if (format === 'wav') {
@@ -60,6 +62,14 @@ export function useVoiceInput(onResult: (text: string) => void, onError?: (msg: 
       mr.start();
       recRef.current = mr;
       setRecording(true);
+      // v3.0.66：内置模型在录音期间预热（提前加载 ~50MB 中文模型），停止录音后转写无需再等初始化
+      void api
+        .getSettings()
+        .then((st: any) => {
+          if (st?.voice?.asrEngine !== 'api') return api.warmupBuiltinAsr?.();
+          return false;
+        })
+        .catch(() => {});
     } catch (err) {
       setRecording(false);
       console.error('[voice] mic error', err);

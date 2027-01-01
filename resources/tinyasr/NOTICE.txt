@@ -1,0 +1,44 @@
+THIRD-PARTY NOTICE — tinyasr (built-in on-device speech recognition)
+=====================================================================
+
+Nianyu (念语) bundles the following unmodified files from the open-source
+project tinyasr so that speech-to-text works offline out of the box:
+
+  tinyasr.wasm      — WebAssembly build of the tinyasr library
+  zh.tzf            — Chinese (Simplified / Traditional) TinyASR v10 model
+  silero_vad.onnx   — Silero VAD v5/v6 voice activity detection model
+  tinypar.tpar      — tinyasr optional paragraph / punctuation model
+
+Upstream project
+----------------
+Repository : https://github.com/dkaraush/tinyasr
+Commit     : 388ffb2eb7d3ba39d9c6b39272f2d6a47b1dc454
+Models     : https://huggingface.co/TelegramMessenger/TinyASR
+HF revision: 0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239
+
+License
+-------
+tinyasr, including the model files in its `models/` directory, is licensed
+under the Apache License, Version 2.0. A verbatim copy of that license is
+provided in the file `LICENSE` next to this notice.
+
+  Copyright: the tinyasr authors / contributors (see upstream repository).
+  Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
+
+Training data attribution
+-------------------------
+The tinyasr models were trained primarily on YODAS v3
+(https://huggingface.co/datasets/espnet/yodas3), a corpus of Creative
+Commons-licensed YouTube audio released by ESPnet under CC BY 3.0
+(https://creativecommons.org/licenses/by/3.0/). See the YODAS v3 dataset
+card for per-source attribution.
+
+Voice activity detection
+------------------------
+Silero VAD (https://github.com/snakers4/silero-vad) is used for voice
+activity detection and is distributed under the MIT License.
+
+No endorsement by the tinyasr authors, the YODAS/ESPnet team or Silero is
+implied. These components are used as unmodified third-party dependencies;
+Nianyu's own source code remains under the MIT License (see the repository
+root LICENSE and NOTICE files).

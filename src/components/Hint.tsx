@@ -37,10 +37,16 @@ export const Hint: React.FC<{ text?: React.ReactNode; label?: string }> = ({ tex
   const hide = () => {
     clearDwell();
     setOpen(false);
-    pos.reset();
+    // v3.0.66：不再 pos.reset() —— 缩回动画需要沿用当前坐标淡出
+    //（旧实现在这里清坐标，visibility 立即 hidden，.leaving 缩回从未真正可见）。
+    // 重新弹出时由 show() 的 fresh-show 分支 reset，保证仍从「！」图标原位弹出。
   };
+  const uiShownRef = useRef(false);
+  uiShownRef.current = !!ui.shown;
   const show = () => {
     clearDwell();
+    // v3.0.66：全新一次弹出（上一次已关闭或缩回中）先清掉旧定位缓存，再从原位弹出
+    if (!uiShownRef.current) pos.reset();
     setOpen(true);
     dwellRef.current = window.setTimeout(() => {
       dwellRef.current = null;

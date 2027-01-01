@@ -4878,9 +4878,12 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   color: var(--color-search-active-text);
 }
 /* 「最近搜索」标题是纯 div 而非按钮，去掉其 hover 底色，避免看起来像可选项；
-   底部「展开全部 / 清空」与 × 均为 button，保留原有 hover 反馈 */
-.settings-search-history > div.search-suggest-more:hover {
+   底部「展开全部 / 清空」与 × 均为 button，保留原有 hover 反馈。
+   v3.0.66：标题复用 .search-suggest-more 会带 border-top 分隔线，在面板 padding 4px 内
+   形成一条与面板边框平行的多余横线（用户反馈「多余的衬线」）——标题行去掉 border-top。 */
+.settings-search-history > div.search-suggest-more {
   background: transparent;
+  border-top: 0;
 }
 /* 历史详情态：flex 布局让词与 × 分列，长词 ellipsis 不挤压 × 的可点击区；
    × 为独立 button，阻止冒泡后只删除该条，绝不把词填入搜索框。 */
@@ -5203,6 +5206,15 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
     opacity: 1;
   }
 }
+/* v3.0.66：遮罩淡出（与 maskFadeIn 严格对称，供浮层卡片/人物选择遮罩的 .leaving 使用） */
+@keyframes maskFadeOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
 @keyframes popupLinearIn {
   from {
     opacity: 0;
@@ -5247,7 +5259,9 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
 .stats-pie-tip.leaving,
 .affinity-pop.leaving,
 .update-banner.leaving,
-.drop-hint.leaving {
+.drop-hint.leaving,
+/* v3.0.66：重发条缩回（弹出为 popupLinearIn，关闭此前瞬间消失） */
+.msg-resend-bar.leaving {
   animation: popupLinearOut calc(0.15s * var(--anim-speed, 1)) linear forwards;
   pointer-events: none;
 }
@@ -7063,6 +7077,15 @@ html[data-anim-off~='panel'] .msg-action-divider {
   /* v2.3.97：遮罩补淡入（与 .modal-mask 同理，只opacity 不位移） */
   animation: maskFadeIn calc(0.16s * var(--anim-speed, 1)) linear;
 }
+/* v3.0.66：人物选择弹层关闭先播 linear 缩回（面板 popupLinearOut + 遮罩淡出）再卸载 */
+.stats-role-pick-mask.leaving {
+  animation: maskFadeOut calc(0.15s * var(--anim-speed, 1)) linear forwards;
+  pointer-events: none;
+}
+.stats-role-pick.leaving {
+  animation: popupLinearOut calc(0.15s * var(--anim-speed, 1)) linear forwards;
+  pointer-events: none;
+}
 .stats-role-pick {
   width: min(440px, 92vw);
   max-height: 78vh;
@@ -7996,6 +8019,14 @@ html[data-anim-off~='panel'] .msg-action-divider {
 }
 .diary-suggest button { border: none; text-align: left; border-radius: 0; }
 .diary-suggest mark { color: var(--color-select-text); background: var(--color-select-bg); }
+/* v3.0.66：日记搜索建议下拉补弹出/缩回 linear 动画（此前出现/消失均瞬间） */
+.diary-suggest {
+  animation: popupLinearIn calc(0.16s * var(--anim-speed, 1)) linear;
+}
+.diary-suggest.leaving {
+  animation: popupLinearOut calc(0.15s * var(--anim-speed, 1)) linear forwards;
+  pointer-events: none;
+}
 .diary-hint { font-size: 12.5px; line-height: 1.6; color: var(--color-text); opacity: 0.82; margin: 6px 0; }
 /* v3.0.25：面板自身在有限高度内滚动，不再用 460px 硬编码把按钮顶出可视区。 */
 .diary-editor {
@@ -8292,6 +8323,12 @@ html[data-anim-off~='panel'] .msg-action-divider {
   background: var(--color-panel);
   border: 1px solid var(--color-border);
   border-radius: 8px;
+  /* v3.0.66：展开/收起补 linear 弹出/缩回（此前瞬间出现/消失） */
+  animation: popupLinearIn calc(0.16s * var(--anim-speed, 1)) linear;
+}
+.diary-search-panel.leaving {
+  animation: popupLinearOut calc(0.15s * var(--anim-speed, 1)) linear forwards;
+  pointer-events: none;
 }
 .diary-search-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 12.5px; color: var(--color-text); }
 .diary-search-field > span { color: var(--color-text-secondary); }

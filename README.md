@@ -232,6 +232,9 @@
 - **选取文字复制**：气泡右键弹出文本框，拖动选取后复制到剪贴板
 - **语音**：TTS 朗读（**可按人物绑定音色**、单独调语速/音调、支持试听与音频缓存复用）、ASR 语音输入；
   **翻译结果可直接朗读**（原文与译文分别可读，支持重新生成音频，不会重叠播放）
+- **内置离线语音识别（v3.0.66）**：ASR 默认使用随安装包内置的 tinyasr 中文模型（简体/繁体）——
+  **无需 API Key、无需联网、录音不上传**，安装即可用；「设置 → 模型管理 → 语音识别引擎」可随时
+  切换为自定义 ASR API（OpenAI 兼容 /audio/transcriptions），老版本已配置 ASR API 的用户升级后保持 API 引擎不变
 - **Token 实时统计（v3.0.38 统一账本）**：每条消息显示消耗并标注来源（真实 / 网关总量 / 估算 / 缺失 / 历史——估算带 `~N（估算）`、缺失显示 `—`、不填 0）；真实 usage 优先，全局 / 人物 / 模型 / 逐消息四视图同源、口径一致
 - **统计界面**：Token 饼状图（<10% 并入「其他」、点图进完整列表、同分按字母序、顺时针拉开动画、
   悬停放大、**配色随主题变化**；数据每 3 秒自动刷新但**内容不变不重播动画**）／好感度与陪伴时间排行（三级 tiebreak）／
@@ -394,6 +397,19 @@ Action 会自动将代码与标签同步到 Gitee。
 
 本项目声明式致谢以下第三方内容：
 
+- **内置离线语音识别（tinyasr）** —— 语音输入的默认引擎随安装包内置
+  [`dkaraush/tinyasr`](https://github.com/dkaraush/tinyasr) 的 WebAssembly 库与
+  [`TelegramMessenger/TinyASR`](https://huggingface.co/TelegramMessenger/TinyASR) 中文模型（v3.0.66 起）。
+  **tinyasr（含 `models/` 下的模型文件）以 Apache License 2.0 分发**，原文副本随包附带
+  （安装目录 `resources/tinyasr/LICENSE`，仓库内见 [`resources/tinyasr/LICENSE`](./resources/tinyasr/LICENSE)）。
+  必须保留的署名与来源说明：
+  - 模型训练语料主要为 **YODAS v3**（ESPnet，[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)，
+    Creative Commons 授权的 YouTube 音频语料），逐来源归属见其
+    [数据集卡片](https://huggingface.co/datasets/espnet/yodas3)；
+  - 语音活动检测使用 **Silero VAD**（[MIT](https://github.com/snakers4/silero-vad)）；
+  - 上游版本锁定与逐文件 SHA-256 见 [`resources/tinyasr/README.md`](./resources/tinyasr/README.md)。
+  以上组件均以**未修改的第三方依赖**形式使用；念语自身代码仍为 MIT，不主张其著作权，
+  亦不暗示获得 tinyasr / YODAS / Silero 作者的背书。
 - **内置技能「狗头军师」** —— 引入自开源仓库 [`shengjidaguai-china/goutoujunshi`](https://github.com/shengjidaguai-china/goutoujunshi)，
   MIT 许可，`Copyright (c) 2026 powerycy`。仅使用其 `SKILL.md` 作为提示词种子（与上游逐字节一致），
   未引入其脚本与知识库分册。本项目不主张该内容的原始著作权。

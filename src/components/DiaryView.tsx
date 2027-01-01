@@ -16,6 +16,7 @@ import {
 } from '../utils/diaryIdentity';
 import { MAX_SUGGESTIONS, highlightParts, rankCandidates } from '../utils/fuzzySearch';
 import SuggestMore from './SuggestMore';
+import { useRetract } from '../hooks/useRetract';
 import SelectMenu from './SelectMenu';
 import { flashElement } from '../utils/flash';
 import {
@@ -530,6 +531,17 @@ export const DiaryView: React.FC<{
   );
   const suggestions = suggestExpanded ? allSuggestions : allSuggestions.slice(0, MAX_SUGGESTIONS);
 
+  // v3.0.66：搜索建议下拉与高级搜索面板关闭先播 linear 缩回再卸载（全软件气泡统一契约）。
+  // 缩回期间沿用最后一次的候选列表 / 面板内容渲染，位置几何完全不变。
+  const suggestUi = useRetract(searchText.trim() && allSuggestions.length > 0 ? true : null);
+  const lastSuggestRef = useRef<{ list: DiaryEntry[]; query: string } | null>(null);
+  if (suggestions.length > 0) lastSuggestRef.current = { list: suggestions, query: searchText };
+  const suggestRows = suggestUi.shown
+    ? (suggestions.length > 0 ? suggestions : lastSuggestRef.current?.list || [])
+    : [];
+  const suggestQuery = suggestUi.shown ? (searchText.trim() ? searchText : lastSuggestRef.current?.query || '') : '';
+  const advUi = useRetract(advancedOpen ? true : null);
+
   /** 防抖：280ms 后提交文本并重置页码；历史只在提交时写入，不逐字污染。 */
   useEffect(() => {
     setSuggestExpanded(false);
@@ -835,11 +847,11 @@ export const DiaryView: React.FC<{
                     )}
                   </div>
                 )}
-                {searchText.trim() && suggestions.length > 0 && (
-                  <div className="diary-suggest">
-                    {suggestions.map((s) => (
+                {suggestUi.shown && suggestRows.length > 0 && (
+                  <div className={`diary-suggest${suggestUi.leaving ? ' leaving' : ''}`}>
+                    {suggestRows.map((s) => (
                       <button type="button" key={s.id} onClick={() => jumpTo(s)}>
-                        {highlightParts(`${s.date} ${s.title || ''}`, searchText).map((p, i) =>
+                        {highlightParts(`${s.date} ${s.title || ''}`, suggestQuery).map((p, i) =>
                           p.hit ? <mark key={i}>{p.text}</mark> : <React.Fragment key={i}>{p.text}</React.Fragment>
                         )}
                       </button>
@@ -855,8 +867,8 @@ export const DiaryView: React.FC<{
                 <div className="diary-hint diary-hint--tight">{t('diary.searchInlineHint')}</div>
               </div>
 
-              {advancedOpen && (
-                <div className="diary-search-panel">
+              {advUi.shown && (
+                <div className={`diary-search-panel${advUi.leaving ? ' leaving' : ''}`}>
                   <label className="diary-search-field">
                     <span>{t('diary.searchScope')}</span>
                     <SelectMenu

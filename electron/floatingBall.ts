@@ -90,6 +90,11 @@ let dragLostTicks = 0; // 光标连续在球窗矩形外的 tick 数（mouseup �
 // 菜单窗按「球窗相对拖拽起点的位移」同步平移（同一 16ms tick、同一位移，与球窗贴合无跳动），
 // 拖拽结束后菜单保持在新位置。纯 setPosition 位移、无 CSS 动画/过渡，无需登记 animControl。
 let menuDragBase: { x: number; y: number } | null = null;
+// v3.0.66：拖拽开始时面板窗（快捷聊天面板）的位置基线（panelVisible 时记录）。
+// 此前面板每个 tick 按 panelBoundsFor() 重算 —— 近角时该函数返回**屏幕角固定布局**，
+// 球在角落内移动面板纹丝不动（菜单却跟着球走），三者不同步。改为与菜单同一机制：
+// 基线 + 球窗位移 → 面板/菜单/球三者同步移动；越界换向仍由既有两阶段逻辑负责。
+let panelDragBase: { x: number; y: number } | null = null;
 
 let ballWindow: BrowserWindow | null = null;
 let panelWindow: BrowserWindow | null = null;
@@ -130,6 +135,23 @@ function panelBoundsFor(
     width: PANEL_W,
     height: PANEL_H,
   };
+}
+
+/**
+ * v3.0.66：拖拽期面板跟随的纯几何 —— 基线 + 球窗位移，clamp 进工作区。
+ * 导出供 verify 闸门做行为级断言（位移保持相对位置 / 贴边钳制 / 近角同样跟随）。
+ */
+export function panelFollowTarget(
+  base: { x: number; y: number },
+  dx: number,
+  dy: number,
+  wa: Electron.Rectangle,
+): Electron.Rectangle {
+  const rawX = base.x + dx;
+  const rawY = base.y + dy;
+  const x = Math.max(wa.x + 4, Math.min(rawX, wa.x + wa.width - PANEL_W - 4));
+  const y = Math.max(wa.y + 4, Math.min(rawY, wa.y + wa.height - PANEL_H - 4));
+  return { x: Math.round(x), y: Math.round(y), width: PANEL_W, height: PANEL_H };
 }
 
 function currentPanelBounds(): Electron.Rectangle {
@@ -186,7 +208,14 @@ function expandPanel(): void {
   // v3.0.62 修复：菜单打开时面板展开不收起菜单，也绝不因菜单改动面板方位；
   // 仅当新面板矩形与已展开菜单冲突时，由菜单自己走两阶段重定位（见下方）。
   if (panelVisible) {
-    undoCollapse(); // 收回动画进行中：撤销隐藏并重播弹出动画
+    // v3.0.66：收回动画进行中也可能「球已被拖到新位置」——先按唯一真源
+    // （calcPanelDir + currentPanelBounds）重定位面板，再撤销收回重播弹出动画。
+    // 球没动时 setBounds 是同值写 → 逐像素不变（时序4 零面板换向不受影响）。
+    const dFix = calcPanelDir();
+    panelDir = dFix.h;
+    panelVDir = dFix.v;
+    panelWindow.setBounds(currentPanelBounds());
+    undoCollapse(); // 撤销隐藏并重播弹出动画
     return;
   }
   // 面板方位唯一真源 = 屏幕边界检测；菜单开闭 / 角落方位加权均不参与
@@ -1411,6 +1440,8 @@ export function registerBallIPC(): void {
     // 坐标，同一坐标系直接加减即可，与既有球窗/面板窗移动逻辑一致）。
     menuDragBase =
       menuVisible && menuWindow && !menuWindow.isDestroyed() ? menuWindow.getBounds() : null;
+    panelDragBase =
+      panelVisible && panelWindow && !panelWindow.isDestroyed() ? panelWindow.getBounds() : null;
     if (dragTimer) clearInterval(dragTimer);
     const primary = screen.getPrimaryDisplay().workArea;
     dragTimer = setInterval(() => {
@@ -1437,10 +1468,18 @@ export function registerBallIPC(): void {
       ballX = nx;
       ballY = ny;
       safeSetPosition(ballWindow, Math.round(nx), Math.round(ny));
-      // 面板窗跟随：面板窗相对球窗的偏移由当前方向决定（方向不变期间恒定）；
-      // 仅当面板自身越出工作区才走下方两阶段换向，角落/菜单一律不主动重排面板。
-      if (panelVisible && panelWindow && !panelWindow.isDestroyed()) {
-        const pf = panelBoundsFor(nx, ny, primary, panelDir, panelVDir);
+      // 面板窗跟随（v3.0.66）：与菜单窗同一机制 —— 拖拽起点记录基线，每个 tick 按
+      // 「球窗相对拖拽起点的位移」同步平移并 clamp 进工作区。此前这里按 panelBoundsFor()
+      // 逐 tick 重算，近角时该函数返回屏幕角固定布局 → 面板被钉在角上「一动不动」，
+      // 而菜单跟着球走（用户实测 bug）。改为位移跟随后球/菜单/面板三者同步移动；
+      // 方向未变期间相对位置不变，越界换向仍由下方既有两阶段逻辑负责。
+      if (panelVisible && panelWindow && !panelWindow.isDestroyed() && panelDragBase && !flipping) {
+        const pf = panelFollowTarget(
+          panelDragBase,
+          nx - dragStartX,
+          ny - dragStartY,
+          primary,
+        );
         safeSetPosition(panelWindow, pf.x, pf.y);
       }
       // v2.3.110 需求 3 + v3.0.62 修复：菜单窗跟随 —— 与球窗同一个 16ms tick、按同一 delta 平移，
@@ -1506,6 +1545,8 @@ export function registerBallIPC(): void {
                 if (panelWindow && !panelWindow.isDestroyed() && panelVisible) {
                   panelWindow.setBounds(currentPanelBounds());
                   panelWindow.webContents.send('panel:layout', { h: panelDir, v: panelVDir }); // 第二阶段：重弹
+                  // v3.0.66：换向后以新位置为跟随基线，剩余拖拽继续三者同步
+                  panelDragBase = panelWindow.getBounds();
                 }
                 // 面板换向若令菜单与其重叠/顶边/遮球，仅菜单自己重定位，面板不再变化
                 if (menuVisible && menuNeedsReflow()) startMenuReflow();
@@ -1549,6 +1590,7 @@ export function registerBallIPC(): void {
     // 拖拽结束清理未完成的菜单换向：若缩回动画已在播，立即按现算几何重弹（不留半透明）
     cancelMenuReflow(true);
     menuDragBase = null; // v2.3.110 需求 3：拖拽结束，菜单跟随停止（菜单保持在新位置）
+    panelDragBase = null; // v3.0.66：拖拽结束，面板跟随停止（下方按现算几何重定位）
     if (panelVisible && panelWindow && !panelWindow.isDestroyed()) {
       panelWindow.setBounds(currentPanelBounds());
       panelWindow.webContents.send('panel:show', { h: panelDir, v: panelVDir });
@@ -1557,6 +1599,11 @@ export function registerBallIPC(): void {
   }
 
   // 拖拽结束：停止轮询并持久化；返回是否发生过有效位移（用于区分点击与拖拽）
+  // v3.0.66：补一条 `on` 通道 —— `ipcMain.handle` 存在内部 Map（不走 EventEmitter），
+  // 行为级闸门用 `ipcMain.emit('ball:drag-end')` 直发时 handle 不会被调用 →
+  // finishDrag 不运行 → dragTimer 持续活跃污染后续测试。`on` 与 `handle` 完全独立
+  //（invoke 走 Map、emit 走 EventEmitter），互不重复触发。
+  ipcMain.on('ball:drag-end', () => { finishDrag(); });
   ipcMain.handle('ball:drag-end', () => {
     finishDrag();
     return dragMaxDisp > 4;

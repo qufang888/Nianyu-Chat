@@ -1457,6 +1457,23 @@ class DataManager {
         }
         // 需求 7：多 API 配置迁移（TTS/ASR/生图/生视频）
         migrateMediaApiConfigs(merged);
+        // v3.0.66：语音识别引擎默认值。新安装（无 voice 配置）默认内置离线 tinyasr；
+        // 老版本已配置过 ASR API 的用户保持使用 API，不因升级被静默改走内置模型。
+        {
+          const rawVoice = (raw.voice && typeof raw.voice === 'object')
+            ? (raw.voice as Record<string, unknown>)
+            : {};
+          if (rawVoice.asrEngine !== 'builtin' && rawVoice.asrEngine !== 'api') {
+            const hasApiCfg =
+              (Array.isArray(merged.voice.asrConfigs) &&
+                merged.voice.asrConfigs.some((c) => !!(c && (c.baseUrl || c.apiKey)))) ||
+              !!(merged.voice.asrBaseUrl || merged.voice.asrApiKey);
+            merged.voice.asrEngine = hasApiCfg ? 'api' : 'builtin';
+          }
+          if (merged.voice.asrBuiltinLang !== 'zh-Hans' && merged.voice.asrBuiltinLang !== 'zh-Hant') {
+            merged.voice.asrBuiltinLang = 'zh-Hans';
+          }
+        }
         // v2.3.126：动态光标热点单位迁移（旧语义是「28 基准像素」，新语义是「比例 0~1」）
         if (migrateCursorHotspot(merged)) {
           // 迁移结果**必须落盘**：否则下次启动读到的仍是旧值，会被再换算一次

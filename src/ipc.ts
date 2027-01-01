@@ -452,6 +452,8 @@ export interface NianyuAPI {
   }>;
 
   transcribeAudio: (data: Uint8Array, format?: string, language?: string) => Promise<string>;
+  /** v3.0.66：预热内置离线 ASR（录音开始时调用，提前加载模型） */
+  warmupBuiltinAsr: () => Promise<boolean>;
   textToSpeech: (text: string, roleId?: string, forceRegenerate?: boolean) => Promise<string>;
   debugStart: () => Promise<{ ok: boolean; already?: boolean; error?: string }>;
   debugTrigger: (kind: string, chatType: string, chatId: string) => Promise<{ ok: boolean; message?: string; error?: string }>;

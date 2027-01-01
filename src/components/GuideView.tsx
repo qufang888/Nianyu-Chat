@@ -16,11 +16,12 @@
 // 与「v3.0.29 fixes & polish」章节）已同步说明气泡独立窗、3s/7s/10s 线性定时缩回、
 // mouseleave 线性缩回、通知卡片独立气泡、主题首帧同步；对应软件外 使用说明.md /
 // 版本更新记录.md / 硬编码清单.md 均已按实际改动同步。
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ErrorDiagnosisGuide from './ErrorDiagnosisGuide';
 import { flashElement } from '../utils/flash';
 import { MAX_SUGGESTIONS, highlightParts, rankCandidates } from '../utils/fuzzySearch';
 import SuggestMore from './SuggestMore';
+import { useRetract } from '../hooks/useRetract';
 import { useI18n } from '../i18n/I18nContext';
 import { loadGuideContent, zhGuideContent } from '../guide';
 import type { GuideBlock, GuideContent, GuideListItem, GuideSectionData } from '../guide/guideTypes';
@@ -126,6 +127,16 @@ export function GuideView({ open, onClose }: { open: boolean; onClose: () => voi
   // Default 5 suggestions, show-expander beyond that (<=5 renders exact count).
   const results = suggestExpanded ? allResults : allResults.slice(0, MAX_SUGGESTIONS);
 
+  // v3.0.66：搜索候选面板关闭先播 linear 缩回再卸载（与设置页搜索候选同一契约，
+  // 不再「瞬间消失」）。缩回期间沿用最后一次的候选列表与查询词渲染。
+  const suggestUi = useRetract(showSuggest && allResults.length > 0 ? true : null);
+  const lastRowsRef = useRef<{ list: GuideSectionData[]; query: string } | null>(null);
+  if (results.length > 0) lastRowsRef.current = { list: results, query: q };
+  const rowsForRender = suggestUi.shown
+    ? (results.length > 0 ? results : lastRowsRef.current?.list || [])
+    : [];
+  const queryForRender = suggestUi.shown ? (q.trim() ? q : lastRowsRef.current?.query || '') : '';
+
   const goTo = (id: string) => {
     const el = document.getElementById(id);
     if (el) {
@@ -170,9 +181,9 @@ export function GuideView({ open, onClose }: { open: boolean; onClose: () => voi
               else if (e.key === 'Escape') setShowSuggest(false);
             }}
           />
-          {showSuggest && results.length > 0 && (
-            <div className="settings-suggest" style={{ position: 'absolute', top: 'calc(100% - 6px)', maxHeight: suggestExpanded ? '70vh' : undefined, overflowY: 'auto' }}>
-              {results.map((r) => (
+          {suggestUi.shown && rowsForRender.length > 0 && (
+            <div className={`settings-suggest${suggestUi.leaving ? ' leaving' : ''}`} style={{ position: 'absolute', top: 'calc(100% - 6px)', maxHeight: suggestExpanded ? '70vh' : undefined, overflowY: 'auto' }}>
+              {rowsForRender.map((r) => (
                 <div
                   key={r.id}
                   className="settings-suggest-item"
@@ -181,7 +192,7 @@ export function GuideView({ open, onClose }: { open: boolean; onClose: () => voi
                     goTo(r.id);
                   }}
                 >
-                  {highlightParts(r.title, q).map((p, k) =>
+                  {highlightParts(r.title, queryForRender).map((p, k) =>
                     p.hit ? (
                       <mark key={k} className="search-hl">{p.text}</mark>
                     ) : (

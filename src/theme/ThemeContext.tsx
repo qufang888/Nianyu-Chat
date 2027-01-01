@@ -5,6 +5,7 @@ import { applyAnimControl } from '../utils/animControl';
 import { auraPrimaryText, isValidAuraAccent } from '../utils/auraAccent';
 import { checkboxCheckColor } from '../utils/checkboxContrast';
 import { ensureFontFaces, resolveFontStack } from '../utils/fontRegistry';
+import { applyThemeWithLerp } from './themeLerp';
 
 interface ThemeCtx {
   theme: ThemeName;
@@ -31,17 +32,14 @@ export const useTheme = () => useContext(Ctx);
  *   传 'character' 后本组件不再重复注入，统一交给 CharacterApp 处理。
  */
 /** v3.0.60：同步写入 data-theme；immediate=true 时挂一帧 .theme-snap 抑制过渡，
- *  使隐藏窗口在弹出前已完成变色（弹出即为目标主题 B，无首帧旧主题闪变）。 */
+ *  使隐藏窗口在弹出前已完成变色（弹出即为目标主题 B，无首帧旧主题闪变）。
+ *  v3.0.66：委托 applyThemeWithLerp —— 核心表面/文字令牌改为 OKLab 知觉匀速混色
+ *  （快照 -from + --theme-lerp 0→1 线性过渡，见 theme/themeLerp.ts 与 variables.css），
+ *  消除灰色中间带与色阶断层；immediate=true 仍为单帧瞬时收敛。 */
 export function applyThemeSync(theme: string, immediate: boolean = false): void {
-  const root = document.documentElement;
-  if (immediate) {
-    root.classList.add('theme-snap');
-    root.setAttribute('data-theme', theme);
-    void root.offsetHeight; // 强制样式刷新：在当前帧内完成收敛
-    requestAnimationFrame(() => root.classList.remove('theme-snap'));
-  } else {
-    root.setAttribute('data-theme', theme);
-  }
+  applyThemeWithLerp(theme, () => {
+    document.documentElement.setAttribute('data-theme', theme);
+  }, immediate);
 }
 const initialTheme = (): ThemeName =>
   (document.documentElement.getAttribute('data-theme') as ThemeName) || 'galaxy';
@@ -94,8 +92,12 @@ export const ThemeProvider: React.FC<{
     });
   }, []);
 
+  // v3.0.66：主题状态变化统一走 OKLab 匀速混色应用（themeLerp 内部对同主题重复应用去重，
+  // 与 theme:apply 双通道互不冲突）；首次挂载时 data-theme 已由 preload 写入 → 去重直落。
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
+    applyThemeWithLerp(theme, () => {
+      document.documentElement.setAttribute('data-theme', theme);
+    }, false);
   }, [theme]);
 
   /**

@@ -48,6 +48,9 @@ import {
   ModelErrorInfo,
   ModelApiError,
 } from './ai';
+// v3.0.66：内置离线语音识别（tinyasr WASM，主进程 Worker 线程）
+import { decodeWavToMono16k } from './tinyasrWav';
+import { transcribeBuiltinPcm, warmupBuiltinAsr, disposeBuiltinAsr } from './builtinAsr';
 import { createBackup, restoreBackup, peekBackupVersion, convertLegacyBackup, BACKUP_EXTENSION, createPortableBackup, restorePortableBackup, peekBackupInfo } from './backup';
 // v3.0.31：旧版 ZIP 真解析转换（不再走仅整体加密的 convertLegacyBackup）。
 import { analyzeLegacyZip, convertLegacyZipToV2 } from './legacyZipConverter';
@@ -8218,10 +8221,24 @@ function registerIPC(): void {
   ipcMain.handle('error:clear', () => dm.clearErrorLog());
 
   // ---------- 语音：ASR 转写 ----------
+  // v3.0.66：默认使用内置离线模型（tinyasr，中文，随安装包内置）；可在设置里切换为自定义 ASR API。
   ipcMain.handle('audio:transcribe', async (_e, data: Uint8Array) => {
     const s = dm.getSettings();
     const v = s.voice;
-    if (!v?.asrBaseUrl || !v?.asrApiKey) throw new Error('未配置语音输入 API（请在设置中填写 ASR 专用 Base URL 与 API Key）');
+    const engine = v?.asrEngine === 'api' ? 'api' : 'builtin';
+    if (engine === 'builtin') {
+      let pcm: Float32Array;
+      try {
+        pcm = decodeWavToMono16k(Buffer.from(data));
+      } catch (err: any) {
+        throw new Error(`内置语音识别无法解析录音：${err?.message || String(err)}`);
+      }
+      if (!pcm.length) throw new Error('录音为空');
+      return transcribeBuiltinPcm(pcm, v?.asrBuiltinLang === 'zh-Hant' ? 'zh-Hant' : 'zh-Hans');
+    }
+    if (!v?.asrBaseUrl || !v?.asrApiKey) {
+      throw new Error('未配置语音输入 API（请在设置中填写 ASR 专用 Base URL 与 API Key，或将语音识别引擎切回「内置离线模型」）');
+    }
     const fmt = (v.asrFormat || 'wav') as 'wav' | 'mp3' | 'm4a' | 'flac' | 'webm';
     return transcribeAudio(
       { baseUrl: v.asrBaseUrl, apiKey: v.asrApiKey },
@@ -8230,6 +8247,12 @@ function registerIPC(): void {
       fmt,
       v.asrLanguage || undefined
     );
+  });
+  // v3.0.66：录音开始即预热内置识别 Worker（提前加载中文模型，停止录音后无需等待）
+  ipcMain.handle('audio:builtinWarmup', async () => {
+    const v = dm.getSettings().voice;
+    if (v?.asrEngine === 'api') return false;
+    return warmupBuiltinAsr();
   });
 
   // ---------- 语音：TTS 合成，返回 base64 mp3 ----------
@@ -9908,6 +9931,7 @@ app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   tray?.destroy();
   tray = null;
+  try { disposeBuiltinAsr(); } catch { /* 忽略 */ }
 });
 
 app.on('window-all-closed', () => {

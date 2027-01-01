@@ -14,6 +14,7 @@ import { sortChats, togglePinnedChat, applyDragOrder } from './utils/chatOrderin
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { ThemeProvider } from './theme/ThemeContext';
+import { applyThemeWithLerp } from './theme/themeLerp';
 import DynamicCursor from './cursor/DynamicCursor';
 import { CURSOR_FORCE_HIDE_EVENT } from './cursor/types';
 import {
@@ -447,17 +448,10 @@ function setupTheme(onChanged?: () => void): void {
   }
   refreshTheme();
   // v3.0.60：同步主题推送，先于 getSettings 异步回包落地；隐藏的面板/菜单窗瞬时收敛
+  // v3.0.66：非 immediate 分支改为 OKLab 匀速混色（themeLerp），与主窗/小窗同一观感
   if (api && api.onThemeApply) {
     api.onThemeApply(({ theme: next, immediate }: { theme: string; immediate?: boolean }) => {
-      const root = document.documentElement;
-      if (immediate) {
-        root.classList.add('theme-snap');
-        applyTheme(next);
-        void root.offsetHeight;
-        requestAnimationFrame(() => root.classList.remove('theme-snap'));
-      } else {
-        applyTheme(next);
-      }
+      applyThemeWithLerp(next, () => applyTheme(next), !!immediate);
     });
   }
   if (api && api.onSettingsChanged) {

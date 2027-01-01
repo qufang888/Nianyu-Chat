@@ -175,22 +175,27 @@
      主窗、小窗、悬浮球四窗、通知窗、设置、弹层、按钮与全部 @property 注册主题色令牌同速。
      仅作用于 :root 的 @property 已注册 token；元素级 hover/focus 仍走 --transition 原值不受影响，
      元素级**不得**再叠加 color/background/border-color 过渡，避免双缓动导致起止时间错位。 */
-  --theme-transition: calc(0.3s * var(--anim-speed, 1)) linear;
+  /* v3.0.66：主题过渡全局统一 0.3s、分段线性缓动（中段坡度封顶 1.2）：
+     linear(0, 0.08 15%, 0.92 85%, 1) —— 灰色中间带墙钟时间 0.15s → ~0.125s
+     （用户要求「灰色区间快一点」），端部放缓、中段加速；
+     每段内部步进完全均匀（oklab 混色层本就知觉匀速），不会出现 v3.0.55
+     cubic-bezier「陡坡段相邻帧突变」的色阶断层；直接令牌与混色层同曲线 → 同步性不变。 */
+  --theme-transition: calc(0.3s * var(--anim-speed, 1)) linear(0, 0.08 15%, 0.92 85%, 1);
   /* v3.0.32 A0 / v3.0.62：唯一主题色动画层。所有注册过的纯色 token 在 :root 统一
      走 var(--theme-transition)（0.3s linear，逐帧色差均匀无陡坡断层）；
      元素层不再额外过渡 color，避免「变量过渡 + 元素过渡」双缓动。
      v3.0.64：三个模糊令牌由 0.4s ease 统一为 var(--theme-transition)（0.3s linear），
      与全部颜色令牌同起同止，消除主题切换尾段模糊与颜色不同步造成的色阶跳变。 */
   transition:
-    --color-text var(--theme-transition), --color-text-secondary var(--theme-transition), --color-text-muted var(--theme-transition),
+    --theme-lerp var(--theme-transition),
     --color-primary var(--theme-transition), --color-primary-text var(--theme-transition), --color-primary-ink var(--theme-transition),
     --color-checkbox-check var(--theme-transition),
-    --color-nav-icon var(--theme-transition), --color-nav-active var(--theme-transition), --color-system-msg var(--theme-transition),
+    --color-nav-active var(--theme-transition), --color-system-msg var(--theme-transition),
     --color-select-text var(--theme-transition), --color-bubble-ai-text var(--theme-transition), --color-bubble-user-text var(--theme-transition),
     --color-input-fg var(--theme-transition), --color-success var(--theme-transition), --color-warn var(--theme-transition), --color-info var(--theme-transition),
-    --color-danger var(--theme-transition), --color-danger-ink var(--theme-transition), --color-danger-text var(--theme-transition), --color-panel var(--theme-transition), --color-panel-alt var(--theme-transition),
-    --color-chat-bg var(--theme-transition), --color-nav-bg var(--theme-transition), --color-input-bg var(--theme-transition), --color-hover var(--theme-transition), --color-nav-active-bg var(--theme-transition),
-    --color-border var(--theme-transition), --color-select-bg var(--theme-transition), --color-bubble-ai var(--theme-transition), --color-flash-bg var(--theme-transition),
+    --color-danger var(--theme-transition), --color-danger-ink var(--theme-transition), --color-danger-text var(--theme-transition),
+    --color-hover var(--theme-transition), --color-nav-active-bg var(--theme-transition),
+    --color-select-bg var(--theme-transition), --color-bubble-ai var(--theme-transition), --color-flash-bg var(--theme-transition),
     --color-flash-ring var(--theme-transition), --color-search-surface var(--theme-transition), --color-search-hl-bg var(--theme-transition), --color-search-active-bg var(--theme-transition),
     --blur var(--theme-transition),
     --window-bg-blur var(--theme-transition),
@@ -203,7 +208,7 @@
     --titlebar-bg-s1 var(--theme-transition), --titlebar-bg-s2 var(--theme-transition), --titlebar-bg-angle var(--theme-transition),
     --color-bubble-user-s1 var(--theme-transition), --color-bubble-user-s2 var(--theme-transition), --color-bubble-user-angle var(--theme-transition),
     --app-bg-glass-s1 var(--theme-transition), --app-bg-glass-s2 var(--theme-transition), --app-bg-glass-s3 var(--theme-transition), --app-bg-glass-s4 var(--theme-transition),
-    --titlebar-text var(--theme-transition), --titlebar-icon var(--theme-transition), --titlebar-close-hover-icon var(--theme-transition),
+    --titlebar-close-hover-icon var(--theme-transition),
     --aura-accent var(--theme-transition), --auto-contrast-base var(--theme-transition), --auto-contrast-scrim var(--theme-transition), --auto-contrast-flip-text var(--theme-transition), --auto-contrast-flip-bg var(--theme-transition);
   /* v2.3.101：文字用主色默认 = 主色本身（未染色时渲染与旧版逐像素一致）。
      一旦 ChatWindow/MiniChat 依据背景主体色染色，会内联覆盖本变量为对比达标值；
@@ -216,6 +221,24 @@
      默认取「主题背景色 70% 不透明度」——浅色主题给浅遮罩（衬深字）、深色主题给深遮罩
      （衬浅字），随 --color-bg 自动适配，无需逐主题声明。bg 为渐变的三套主题
      （glass / vibrant / liquid）在各自主题块内显式覆盖本令牌（见下）。 */
+  /* ===== v3.0.66：OKLab 知觉匀速混色层（核心表面/文字令牌）=====
+   主题切换时 ThemeContext 一次性快照旧色写入 --X-from，并让 --theme-lerp 0→1 线性过渡；
+   color-mix(in oklab) 逐帧在 OKLab 空间插值：色相/彩度全程保留（不再经过灰蒙蒙中间带），
+   相邻帧 ΔE2000 均匀（无色阶断层）。静态时 lerp=1、-from 缺省回落 -to，与旧渲染逐像素一致。
+   12 个令牌同时从 :root transition 列表移除（避免「变量过渡 + 混色」双缓动）。 */
+  --theme-lerp: 1;
+  --color-panel: color-mix(in oklab, var(--color-panel-from, var(--color-panel-to, #ffffff)), var(--color-panel-to, #ffffff) calc(var(--theme-lerp, 1) * 100%));
+  --color-panel-alt: color-mix(in oklab, var(--color-panel-alt-from, var(--color-panel-alt-to, #f7f7f7)), var(--color-panel-alt-to, #f7f7f7) calc(var(--theme-lerp, 1) * 100%));
+  --color-nav-bg: color-mix(in oklab, var(--color-nav-bg-from, var(--color-nav-bg-to, #2e2e2e)), var(--color-nav-bg-to, #2e2e2e) calc(var(--theme-lerp, 1) * 100%));
+  --color-chat-bg: color-mix(in oklab, var(--color-chat-bg-from, var(--color-chat-bg-to, #f5f5f5)), var(--color-chat-bg-to, #f5f5f5) calc(var(--theme-lerp, 1) * 100%));
+  --color-input-bg: color-mix(in oklab, var(--color-input-bg-from, var(--color-input-bg-to, #ffffff)), var(--color-input-bg-to, #ffffff) calc(var(--theme-lerp, 1) * 100%));
+  --color-border: color-mix(in oklab, var(--color-border-from, var(--color-border-to, #e3e3e3)), var(--color-border-to, #e3e3e3) calc(var(--theme-lerp, 1) * 100%));
+  --color-text: color-mix(in oklab, var(--color-text-from, var(--color-text-to, #1a1a1a)), var(--color-text-to, #1a1a1a) calc(var(--theme-lerp, 1) * 100%));
+  --color-text-secondary: color-mix(in oklab, var(--color-text-secondary-from, var(--color-text-secondary-to, #888888)), var(--color-text-secondary-to, #888888) calc(var(--theme-lerp, 1) * 100%));
+  --color-text-muted: color-mix(in oklab, var(--color-text-muted-from, var(--color-text-muted-to, #8a8a8a)), var(--color-text-muted-to, #8a8a8a) calc(var(--theme-lerp, 1) * 100%));
+  --color-nav-icon: color-mix(in oklab, var(--color-nav-icon-from, var(--color-nav-icon-to, #9a9a9a)), var(--color-nav-icon-to, #9a9a9a) calc(var(--theme-lerp, 1) * 100%));
+  --titlebar-text: color-mix(in oklab, var(--titlebar-text-from, var(--titlebar-text-to, #1a1a1a)), var(--titlebar-text-to, #1a1a1a) calc(var(--theme-lerp, 1) * 100%));
+  --titlebar-icon: color-mix(in oklab, var(--titlebar-icon-from, var(--titlebar-icon-to, #555555)), var(--titlebar-icon-to, #555555) calc(var(--theme-lerp, 1) * 100%));
   --color-chat-scrim: color-mix(in srgb, var(--color-bg) 70%, transparent);
   --sidebar-width: 64px;
   --list-width: 280px;
@@ -231,20 +254,12 @@
   /* 自定义标题栏变量（各主题在下方覆盖） */
   --titlebar-height: 44px;
   --titlebar-bg: #ededed;
-  --titlebar-text: #1a1a1a;
-  --titlebar-icon: #555555;
   --titlebar-btn-hover: #dcdcdc;
   --titlebar-close-hover-bg: #e64340;
   --titlebar-close-hover-icon: #ffffff;
   --titlebar-border: #e3e3e3;
   --titlebar-blur: 0px;
   /* 兜底值（v2.3.43）：主题属性尚未应用的首帧也不至于透明/不可读；各主题会覆盖 */
-  --color-panel: #ffffff;
-  --color-panel-alt: #f7f7f7;
-  --color-text: #1a1a1a;
-  --color-text-secondary: #888888;
-  --color-border: #e3e3e3;
-  --color-input-bg: #ffffff;
   --color-select-bg: #ffffff;
   --color-select-text: #1a1a1a;
   --color-hover: #ececec;
@@ -252,7 +267,6 @@
   --color-nav-active-bg: var(--color-hover);
   --shadow-panel: 0 1px 3px rgba(0, 0, 0, 0.06);
   /* 语义化辅助色（可被具体主题覆盖） */
-  --color-text-muted: #8a8a8a;
   --color-danger: #ff4d4f;
   /* v3.0.36：文字专用危险色（描边/底纹/实心按钮不消费本令牌）。见顶部 @property 注释。 */
   --color-danger-ink: var(--color-danger);
@@ -342,38 +356,41 @@
   --color-bubble-user-angle: 135deg;
 }
 
+/* v3.0.66：主题混色进度（registered <number>，0→1 线性过渡即 OKLab 匀速插值） */
+@property --theme-lerp { syntax: '<number>'; inherits: true; initial-value: 1; }
+
 /* 经典微信风格 */
 [data-theme='wechat'] {
   --color-primary: #07c160;
   --color-primary-text: #ffffff;
   --color-checkbox-check: #000000;
   --color-bg: #ededed;
-  --color-panel: #ffffff;
-  --color-panel-alt: #f7f7f7;
-  --color-chat-bg: #f5f5f5;
-  --color-nav-bg: #2e2e2e;
-  --color-nav-icon: #9a9a9a;
+  --color-panel-to: #ffffff;
+  --color-panel-alt-to: #f7f7f7;
+  --color-chat-bg-to: #f5f5f5;
+  --color-nav-bg-to: #2e2e2e;
+  --color-nav-icon-to: #9a9a9a;
   --color-nav-active: #07c160;
-  --color-text: #1a1a1a;
-  --color-text-secondary: #6b6b6b;
-  --color-border: #e3e3e3;
+  --color-text-to: #1a1a1a;
+  --color-text-secondary-to: #6b6b6b;
+  --color-border-to: #e3e3e3;
   --color-bubble-user: #95ec69;
   --color-bubble-user-text: #1a1a1a;
   --color-bubble-ai: #ffffff;
   --color-bubble-ai-text: #1a1a1a;
-  --color-input-bg: #ffffff;
+  --color-input-bg-to: #ffffff;
   --color-hover: #ececec;
   --shadow-panel: 0 1px 3px rgba(0, 0, 0, 0.06);
   --color-system-msg: #6b6b6b;
   --color-select-bg: #ffffff;
   --color-select-text: #1a1a1a;
-  --color-text-muted: #6b6b6b;
+  --color-text-muted-to: #6b6b6b;
   --color-danger-ink: #bc2124;
   /* 经典微信：标题栏浅色，关闭悬停微信红 */
   --app-bg: #ededed;
   --titlebar-bg: #ededed;
-  --titlebar-text: #1a1a1a;
-  --titlebar-icon: #555555;
+  --titlebar-text-to: #1a1a1a;
+  --titlebar-icon-to: #555555;
   --titlebar-btn-hover: #dcdcdc;
   --titlebar-close-hover-bg: #e64340;
   --titlebar-close-hover-icon: #ffffff;
@@ -401,32 +418,32 @@
   --color-primary-text: #ffffff;
   --color-checkbox-check: #000000;
   --color-bg: #0d0d0d;
-  --color-panel: #1a1a1a;
-  --color-panel-alt: #141414;
-  --color-chat-bg: #0f0f0f;
-  --color-nav-bg: #161616;
-  --color-nav-icon: #777777;
+  --color-panel-to: #1a1a1a;
+  --color-panel-alt-to: #141414;
+  --color-chat-bg-to: #0f0f0f;
+  --color-nav-bg-to: #161616;
+  --color-nav-icon-to: #777777;
   --color-nav-active: #4a9eff;
-  --color-text: #e6e6e6;
-  --color-text-secondary: #8a8a8a;
-  --color-border: #2e2e2e;
+  --color-text-to: #e6e6e6;
+  --color-text-secondary-to: #8a8a8a;
+  --color-border-to: #2e2e2e;
   --color-bubble-user: #3572b8;
   --color-bubble-user-text: #ffffff;
   --color-bubble-ai: #2d2d2d;
   --color-bubble-ai-text: #e0e0e0;
-  --color-input-bg: #232323;
+  --color-input-bg-to: #232323;
   --color-hover: #262626;
   --shadow-panel: 0 2px 8px rgba(0, 0, 0, 0.68);
   --color-system-msg: #808080;
   --color-select-bg: #1f1f1f;
   --color-select-text: #e6e6e6;
-  --color-text-muted: #848484;
+  --color-text-muted-to: #848484;
   --color-danger-ink: #ff8e91;
   /* 极简暗色：标题栏深色，关闭悬停红，按钮悬停亮 */
   --app-bg: #0d0d0d;
   --titlebar-bg: #1a1a1a;
-  --titlebar-text: #e6e6e6;
-  --titlebar-icon: #b0b0b0;
+  --titlebar-text-to: #e6e6e6;
+  --titlebar-icon-to: #b0b0b0;
   --titlebar-btn-hover: #2f2f2f;
   --titlebar-close-hover-bg: #e74848;
   --titlebar-close-hover-icon: #ffffff;
@@ -440,23 +457,23 @@
   --color-primary-text: #ffffff;
   --color-checkbox-check: #000000;
   --color-bg: linear-gradient(135deg, #ffd1e8 0%, #d6e4ff 100%);
-  --color-panel: #ffffff;
-  --color-panel-alt: #fff4fa;
-  --color-chat-bg: #fff8fc;
+  --color-panel-to: #ffffff;
+  --color-panel-alt-to: #fff4fa;
+  --color-chat-bg-to: #fff8fc;
   /* 活力多彩文字为深色，--color-bg 是粉蓝渐变（无法用作 scrim），
      故显式给浅色遮罩，衬深字。 */
   --color-chat-scrim: rgba(255, 248, 252, 0.72);
-  --color-nav-bg: #ff8fb1;
-  --color-nav-icon: #4a2028;
+  --color-nav-bg-to: #ff8fb1;
+  --color-nav-icon-to: #4a2028;
   --color-nav-active: #ffffff;
-  --color-text: #3a2b34;
-  --color-text-secondary: #6e5a64;
-  --color-border: #ffd9e8;
+  --color-text-to: #3a2b34;
+  --color-text-secondary-to: #6e5a64;
+  --color-border-to: #ffd9e8;
   --color-bubble-user: #ff9aa2;
   --color-bubble-user-text: #6b2430;
   --color-bubble-ai: #c7ceea;
   --color-bubble-ai-text: #2e2a3a;
-  --color-input-bg: #ffffff;
+  --color-input-bg-to: #ffffff;
   --color-hover: #ffe9f3;
   --shadow-panel: 0 6px 18px rgba(255, 143, 177, 0.25);
   --radius: 18px;
@@ -464,13 +481,13 @@
   --color-system-msg: #7a6570;
   --color-select-bg: #ffffff;
   --color-select-text: #3a2b34;
-  --color-text-muted: #7a6570;
+  --color-text-muted-to: #7a6570;
   --color-danger-ink: #bc2124;
   /* 活力多彩：标题栏粉橙渐变，关闭悬停白底红字 */
   --app-bg: linear-gradient(135deg, #ffd1e8 0%, #d6e4ff 100%);
   --titlebar-bg: linear-gradient(135deg, #ff8fb1, #ffb86c);
-  --titlebar-text: #4a2028;
-  --titlebar-icon: #4a2028;
+  --titlebar-text-to: #4a2028;
+  --titlebar-icon-to: #4a2028;
   --titlebar-btn-hover: rgba(255, 255, 255, 0.25);
   --titlebar-close-hover-bg: #ffffff;
   --titlebar-close-hover-icon: #e64340;
@@ -504,31 +521,31 @@
   --color-primary-text: #ffffff;
   --color-checkbox-check: #000000;
   --color-bg: #151923;
-  --color-panel: #242a38;
-  --color-panel-alt: #1c212e;
-  --color-chat-bg: #151923;
-  --color-nav-bg: #1c212e;
-  --color-nav-icon: #a3adbf;
+  --color-panel-to: #242a38;
+  --color-panel-alt-to: #1c212e;
+  --color-chat-bg-to: #151923;
+  --color-nav-bg-to: #1c212e;
+  --color-nav-icon-to: #a3adbf;
   --color-nav-active: #3688d8;
-  --color-text: #f0f2f7;
-  --color-text-secondary: #a3adbf;
-  --color-border: #333a4a;
+  --color-text-to: #f0f2f7;
+  --color-text-secondary-to: #a3adbf;
+  --color-border-to: #333a4a;
   --color-bubble-user: #2d72b5;
   --color-bubble-user-text: #ffffff;
   --color-bubble-ai: #242a38;
   --color-bubble-ai-text: #f0f2f7;
-  --color-input-bg: #1c212e;
+  --color-input-bg-to: #1c212e;
   --color-hover: #2c3344;
   --shadow-panel: 0 2px 8px rgba(0, 0, 0, 0.4);
   --color-system-msg: #a3adbf;
   --color-select-bg: #1c212e;
   --color-select-text: #f0f2f7;
-  --color-text-muted: #8a96ad;
+  --color-text-muted-to: #8a96ad;
   --color-danger-ink: #ff8e91;
   --app-bg: #151923;
   --titlebar-bg: #1c212e;
-  --titlebar-text: #f0f2f7;
-  --titlebar-icon: #a3adbf;
+  --titlebar-text-to: #f0f2f7;
+  --titlebar-icon-to: #a3adbf;
   --titlebar-btn-hover: #2c3344;
   --titlebar-close-hover-bg: #e5484d;
   --titlebar-close-hover-icon: #ffffff;
@@ -542,31 +559,31 @@
   --color-primary-text: #ffffff;
   --color-checkbox-check: #000000;
   --color-bg: #191724;
-  --color-panel: #2a273b;
-  --color-panel-alt: #211f2e;
-  --color-chat-bg: #191724;
-  --color-nav-bg: #211f2e;
-  --color-nav-icon: #a8a1bc;
+  --color-panel-to: #2a273b;
+  --color-panel-alt-to: #211f2e;
+  --color-chat-bg-to: #191724;
+  --color-nav-bg-to: #211f2e;
+  --color-nav-icon-to: #a8a1bc;
   --color-nav-active: #9376e0;
-  --color-text: #eae6f0;
-  --color-text-secondary: #a8a1bc;
-  --color-border: #39344a;
+  --color-text-to: #eae6f0;
+  --color-text-secondary-to: #a8a1bc;
+  --color-border-to: #39344a;
   --color-bubble-user: #7a62ba;
   --color-bubble-user-text: #ffffff;
   --color-bubble-ai: #2a273b;
   --color-bubble-ai-text: #eae6f0;
-  --color-input-bg: #211f2e;
+  --color-input-bg-to: #211f2e;
   --color-hover: #322e45;
   --shadow-panel: 0 2px 8px rgba(0, 0, 0, 0.4);
   --color-system-msg: #a8a1bc;
   --color-select-bg: #211f2e;
   --color-select-text: #eae6f0;
-  --color-text-muted: #9289a8;
+  --color-text-muted-to: #9289a8;
   --color-danger-ink: #ff8e91;
   --app-bg: #191724;
   --titlebar-bg: #211f2e;
-  --titlebar-text: #eae6f0;
-  --titlebar-icon: #a8a1bc;
+  --titlebar-text-to: #eae6f0;
+  --titlebar-icon-to: #a8a1bc;
   --titlebar-btn-hover: #322e45;
   --titlebar-close-hover-bg: #e5484d;
   --titlebar-close-hover-icon: #ffffff;
@@ -580,31 +597,31 @@
   --color-primary-text: #ffffff;
   --color-checkbox-check: #000000;
   --color-bg: #141c1b;
-  --color-panel: #232f2d;
-  --color-panel-alt: #1a2422;
-  --color-chat-bg: #141c1b;
-  --color-nav-bg: #1a2422;
-  --color-nav-icon: #9bb3af;
+  --color-panel-to: #232f2d;
+  --color-panel-alt-to: #1a2422;
+  --color-chat-bg-to: #141c1b;
+  --color-nav-bg-to: #1a2422;
+  --color-nav-icon-to: #9bb3af;
   --color-nav-active: #2a9d8f;
-  --color-text: #e6edeb;
-  --color-text-secondary: #9bb3af;
-  --color-border: #303f3c;
+  --color-text-to: #e6edeb;
+  --color-text-secondary-to: #9bb3af;
+  --color-border-to: #303f3c;
   --color-bubble-user: #217c71;
   --color-bubble-user-text: #ffffff;
   --color-bubble-ai: #232f2d;
   --color-bubble-ai-text: #e6edeb;
-  --color-input-bg: #1a2422;
+  --color-input-bg-to: #1a2422;
   --color-hover: #2a3836;
   --shadow-panel: 0 2px 8px rgba(0, 0, 0, 0.4);
   --color-system-msg: #9bb3af;
   --color-select-bg: #1a2422;
   --color-select-text: #e6edeb;
-  --color-text-muted: #82a09c;
+  --color-text-muted-to: #82a09c;
   --color-danger-ink: #ff8e91;
   --app-bg: #141c1b;
   --titlebar-bg: #1a2422;
-  --titlebar-text: #e6edeb;
-  --titlebar-icon: #9bb3af;
+  --titlebar-text-to: #e6edeb;
+  --titlebar-icon-to: #9bb3af;
   --titlebar-btn-hover: #2a3836;
   --titlebar-close-hover-bg: #e5484d;
   --titlebar-close-hover-icon: #ffffff;
@@ -618,31 +635,31 @@
   --color-primary-text: #ffffff;
   --color-checkbox-check: #000000;
   --color-bg: #1a1817;
-  --color-panel: #2e2a27;
-  --color-panel-alt: #23201e;
-  --color-chat-bg: #1a1817;
-  --color-nav-bg: #23201e;
-  --color-nav-icon: #b4a99f;
+  --color-panel-to: #2e2a27;
+  --color-panel-alt-to: #23201e;
+  --color-chat-bg-to: #1a1817;
+  --color-nav-bg-to: #23201e;
+  --color-nav-icon-to: #b4a99f;
   --color-nav-active: #f27127;
-  --color-text: #f3efeb;
-  --color-text-secondary: #b4a99f;
-  --color-border: #3f3934;
+  --color-text-to: #f3efeb;
+  --color-text-secondary-to: #b4a99f;
+  --color-border-to: #3f3934;
   --color-bubble-user: #b5551d;
   --color-bubble-user-text: #ffffff;
   --color-bubble-ai: #2e2a27;
   --color-bubble-ai-text: #f3efeb;
-  --color-input-bg: #23201e;
+  --color-input-bg-to: #23201e;
   --color-hover: #383330;
   --shadow-panel: 0 2px 8px rgba(0, 0, 0, 0.4);
   --color-system-msg: #b4a99f;
   --color-select-bg: #23201e;
   --color-select-text: #f3efeb;
-  --color-text-muted: #9a8f85;
+  --color-text-muted-to: #9a8f85;
   --color-danger-ink: #ff8e91;
   --app-bg: #1a1817;
   --titlebar-bg: #23201e;
-  --titlebar-text: #f3efeb;
-  --titlebar-icon: #b4a99f;
+  --titlebar-text-to: #f3efeb;
+  --titlebar-icon-to: #b4a99f;
   --titlebar-btn-hover: #383330;
   --titlebar-close-hover-bg: #e5484d;
   --titlebar-close-hover-icon: #ffffff;
@@ -656,20 +673,20 @@
   --color-primary-text: #ffffff;
   --color-checkbox-check: #000000;
   --color-bg: #f7f8fa;
-  --color-panel: #ffffff;
-  --color-panel-alt: #f1f3f7;
-  --color-chat-bg: #ffffff;
-  --color-nav-bg: #edeff3;
-  --color-nav-icon: #64748b;
+  --color-panel-to: #ffffff;
+  --color-panel-alt-to: #f1f3f7;
+  --color-chat-bg-to: #ffffff;
+  --color-nav-bg-to: #edeff3;
+  --color-nav-icon-to: #64748b;
   --color-nav-active: #2478d0;
-  --color-text: #1e293b;
-  --color-text-secondary: #5d6b81;
-  --color-border: #d1d9e3;
+  --color-text-to: #1e293b;
+  --color-text-secondary-to: #5d6b81;
+  --color-border-to: #d1d9e3;
   --color-bubble-user: #2271c4;
   --color-bubble-user-text: #ffffff;
   --color-bubble-ai: #ffffff;
   --color-bubble-ai-text: #1e293b;
-  --color-input-bg: #ffffff;
+  --color-input-bg-to: #ffffff;
   /* v3.0.53：原 #eef1f6 与 --color-panel-alt #f1f3f7 几乎同色，设置页等导航 hover 不可见 */
   --color-hover: #dce7f4;
   /* v3.0.53：选中态沿用同一变量身份，切主题时由 :root 逐帧插值，不再瞬跳 */
@@ -678,12 +695,12 @@
   --color-system-msg: #64748b;
   --color-select-bg: #ffffff;
   --color-select-text: #1e293b;
-  --color-text-muted: #64748b;
+  --color-text-muted-to: #64748b;
   --color-danger-ink: #bc2124;
   --app-bg: #f7f8fa;
   --titlebar-bg: #edeff3;
-  --titlebar-text: #1e293b;
-  --titlebar-icon: #64748b;
+  --titlebar-text-to: #1e293b;
+  --titlebar-icon-to: #64748b;
   --titlebar-btn-hover: #e2e8f0;
   --titlebar-close-hover-bg: #e5484d;
   --titlebar-close-hover-icon: #ffffff;
@@ -697,31 +714,31 @@
   --color-primary-text: #ffffff;
   --color-checkbox-check: #000000;
   --color-bg: #20191c;
-  --color-panel: #34282d;
-  --color-panel-alt: #291f23;
-  --color-chat-bg: #20191c;
-  --color-nav-bg: #291f23;
-  --color-nav-icon: #bca4ab;
+  --color-panel-to: #34282d;
+  --color-panel-alt-to: #291f23;
+  --color-chat-bg-to: #20191c;
+  --color-nav-bg-to: #291f23;
+  --color-nav-icon-to: #bca4ab;
   --color-nav-active: #c97386;
-  --color-text: #f3e9ec;
-  --color-text-secondary: #bca4ab;
-  --color-border: #443339;
+  --color-text-to: #f3e9ec;
+  --color-text-secondary-to: #bca4ab;
+  --color-border-to: #443339;
   --color-bubble-user: #a15c6b;
   --color-bubble-user-text: #ffffff;
   --color-bubble-ai: #34282d;
   --color-bubble-ai-text: #f3e9ec;
-  --color-input-bg: #291f23;
+  --color-input-bg-to: #291f23;
   --color-hover: #3d3035;
   --shadow-panel: 0 2px 8px rgba(0, 0, 0, 0.4);
   --color-system-msg: #bca4ab;
   --color-select-bg: #291f23;
   --color-select-text: #f3e9ec;
-  --color-text-muted: #a58c94;
+  --color-text-muted-to: #a58c94;
   --color-danger-ink: #ff8e91;
   --app-bg: #20191c;
   --titlebar-bg: #291f23;
-  --titlebar-text: #f3e9ec;
-  --titlebar-icon: #bca4ab;
+  --titlebar-text-to: #f3e9ec;
+  --titlebar-icon-to: #bca4ab;
   --titlebar-btn-hover: #3d3035;
   --titlebar-close-hover-bg: #e5484d;
   --titlebar-close-hover-icon: #ffffff;
@@ -734,31 +751,31 @@
   --color-primary: #39ff99;
   --color-primary-text: #0f1412;
   --color-bg: #0f1412;
-  --color-panel: #1f2b25;
-  --color-panel-alt: #171f1b;
-  --color-chat-bg: #0f1412;
-  --color-nav-bg: #171f1b;
-  --color-nav-icon: #88b8a3;
+  --color-panel-to: #1f2b25;
+  --color-panel-alt-to: #171f1b;
+  --color-chat-bg-to: #0f1412;
+  --color-nav-bg-to: #171f1b;
+  --color-nav-icon-to: #88b8a3;
   --color-nav-active: #39ff99;
-  --color-text: #e4fff2;
-  --color-text-secondary: #88b8a3;
-  --color-border: #2c3c34;
+  --color-text-to: #e4fff2;
+  --color-text-secondary-to: #88b8a3;
+  --color-border-to: #2c3c34;
   --color-bubble-user: #39ff99;
   --color-bubble-user-text: #0f1412;
   --color-bubble-ai: #1f2b25;
   --color-bubble-ai-text: #e4fff2;
-  --color-input-bg: #171f1b;
+  --color-input-bg-to: #171f1b;
   --color-hover: #27352e;
   --shadow-panel: 0 2px 8px rgba(0, 0, 0, 0.45);
   --color-system-msg: #88b8a3;
   --color-select-bg: #171f1b;
   --color-select-text: #e4fff2;
-  --color-text-muted: #70a08c;
+  --color-text-muted-to: #70a08c;
   --color-danger-ink: #ff8e91;
   --app-bg: #0f1412;
   --titlebar-bg: #171f1b;
-  --titlebar-text: #e4fff2;
-  --titlebar-icon: #88b8a3;
+  --titlebar-text-to: #e4fff2;
+  --titlebar-icon-to: #88b8a3;
   --titlebar-btn-hover: #27352e;
   --titlebar-close-hover-bg: #e5484d;
   --titlebar-close-hover-icon: #ffffff;
@@ -772,31 +789,31 @@
   --color-primary-text: #ffffff;
   --color-checkbox-check: #000000;
   --color-bg: #17181a;
-  --color-panel: #27292d;
-  --color-panel-alt: #1e2023;
-  --color-chat-bg: #17181a;
-  --color-nav-bg: #1e2023;
-  --color-nav-icon: #9ca3af;
+  --color-panel-to: #27292d;
+  --color-panel-alt-to: #1e2023;
+  --color-chat-bg-to: #17181a;
+  --color-nav-bg-to: #1e2023;
+  --color-nav-icon-to: #9ca3af;
   --color-nav-active: #7a869a;
-  --color-text: #e5e7eb;
-  --color-text-secondary: #9ca3af;
-  --color-border: #373a40;
+  --color-text-to: #e5e7eb;
+  --color-text-secondary-to: #9ca3af;
+  --color-border-to: #373a40;
   --color-bubble-user: #667181;
   --color-bubble-user-text: #ffffff;
   --color-bubble-ai: #27292d;
   --color-bubble-ai-text: #e5e7eb;
-  --color-input-bg: #1e2023;
+  --color-input-bg-to: #1e2023;
   --color-hover: #2f3237;
   --shadow-panel: 0 2px 8px rgba(0, 0, 0, 0.4);
   --color-system-msg: #9ca3af;
   --color-select-bg: #1e2023;
   --color-select-text: #e5e7eb;
-  --color-text-muted: #838a96;
+  --color-text-muted-to: #838a96;
   --color-danger-ink: #ff8e91;
   --app-bg: #17181a;
   --titlebar-bg: #1e2023;
-  --titlebar-text: #e5e7eb;
-  --titlebar-icon: #9ca3af;
+  --titlebar-text-to: #e5e7eb;
+  --titlebar-icon-to: #9ca3af;
   --titlebar-btn-hover: #2f3237;
   --titlebar-close-hover-bg: #e5484d;
   --titlebar-close-hover-icon: #ffffff;
@@ -810,31 +827,31 @@
   --color-primary-text: #ffffff;
   --color-checkbox-check: #ffffff;
   --color-bg: #101620;
-  --color-panel: #1d283a;
-  --color-panel-alt: #161e2d;
-  --color-chat-bg: #101620;
-  --color-nav-bg: #161e2d;
-  --color-nav-icon: #8fa3c2;
+  --color-panel-to: #1d283a;
+  --color-panel-alt-to: #161e2d;
+  --color-chat-bg-to: #101620;
+  --color-nav-bg-to: #161e2d;
+  --color-nav-icon-to: #8fa3c2;
   --color-nav-active: #255b9c;
-  --color-text: #e6edf7;
-  --color-text-secondary: #8fa3c2;
-  --color-border: #2a3952;
+  --color-text-to: #e6edf7;
+  --color-text-secondary-to: #8fa3c2;
+  --color-border-to: #2a3952;
   --color-bubble-user: #255b9c;
   --color-bubble-user-text: #ffffff;
   --color-bubble-ai: #1d283a;
   --color-bubble-ai-text: #e6edf7;
-  --color-input-bg: #161e2d;
+  --color-input-bg-to: #161e2d;
   --color-hover: #243247;
   --shadow-panel: 0 2px 8px rgba(0, 0, 0, 0.4);
   --color-system-msg: #8fa3c2;
   --color-select-bg: #161e2d;
   --color-select-text: #e6edf7;
-  --color-text-muted: #768caa;
+  --color-text-muted-to: #768caa;
   --color-danger-ink: #ff8e91;
   --app-bg: #101620;
   --titlebar-bg: #161e2d;
-  --titlebar-text: #e6edf7;
-  --titlebar-icon: #8fa3c2;
+  --titlebar-text-to: #e6edf7;
+  --titlebar-icon-to: #8fa3c2;
   --titlebar-btn-hover: #243247;
   --titlebar-close-hover-bg: #e5484d;
   --titlebar-close-hover-icon: #ffffff;
@@ -848,31 +865,31 @@
   --color-primary-text: #ffffff;
   --color-checkbox-check: #000000;
   --color-bg: #f6f1e9;
-  --color-panel: #fffcf7;
-  --color-panel-alt: #f4eee3;
-  --color-chat-bg: #fffcf7;
-  --color-nav-bg: #ebe3d6;
-  --color-nav-icon: #8a7866;
+  --color-panel-to: #fffcf7;
+  --color-panel-alt-to: #f4eee3;
+  --color-chat-bg-to: #fffcf7;
+  --color-nav-bg-to: #ebe3d6;
+  --color-nav-icon-to: #8a7866;
   --color-nav-active: #a16f49;
-  --color-text: #3e3228;
-  --color-text-secondary: #6e5c48;
-  --color-border: #d9cfc0;
+  --color-text-to: #3e3228;
+  --color-text-secondary-to: #6e5c48;
+  --color-border-to: #d9cfc0;
   --color-bubble-user: #946643;
   --color-bubble-user-text: #ffffff;
   --color-bubble-ai: #fffcf7;
   --color-bubble-ai-text: #3e3228;
-  --color-input-bg: #ffffff;
+  --color-input-bg-to: #ffffff;
   --color-hover: #f1e9dc;
   --shadow-panel: 0 1px 3px rgba(0, 0, 0, 0.08);
   --color-system-msg: #6e5c48;
   --color-select-bg: #ffffff;
   --color-select-text: #3e3228;
-  --color-text-muted: #746657;
+  --color-text-muted-to: #746657;
   --color-danger-ink: #bc2124;
   --app-bg: #f6f1e9;
   --titlebar-bg: #ebe3d6;
-  --titlebar-text: #3e3228;
-  --titlebar-icon: #8a7866;
+  --titlebar-text-to: #3e3228;
+  --titlebar-icon-to: #8a7866;
   --titlebar-btn-hover: #e3d8c8;
   --titlebar-close-hover-bg: #e5484d;
   --titlebar-close-hover-icon: #ffffff;
@@ -937,18 +954,18 @@
   );
   /* v3.0.32 修：承载面统一改为不透明深色，保留 accent 色相与玻璃观感；
      浅色半透明底叠在浅色桌面/高亮背景上会让浅字跌破 WCAG AA。 */
-  --color-panel: color-mix(in srgb, var(--aura-accent) 8%, #0d2338);
-  --color-panel-alt: color-mix(in srgb, var(--aura-accent) 5%, #0a1b2e);
-  --color-chat-bg: color-mix(in srgb, var(--aura-accent) 5%, #0a1c2c);
+  --color-panel-to: color-mix(in srgb, var(--aura-accent) 8%, #0d2338);
+  --color-panel-alt-to: color-mix(in srgb, var(--aura-accent) 5%, #0a1b2e);
+  --color-chat-bg-to: color-mix(in srgb, var(--aura-accent) 5%, #0a1c2c);
   /* 文字为浅色，--color-bg 是深海靛渐变（无法用作 scrim），
      显式给深色遮罩，保证聊天背景图上浅字仍 ≥4.5:1。 */
   --color-chat-scrim: rgba(6, 20, 34, 0.72);
-  --color-nav-bg: color-mix(in srgb, var(--aura-accent) 8%, #081626);
-  --color-nav-icon: rgba(255, 255, 255, 0.72);
+  --color-nav-bg-to: color-mix(in srgb, var(--aura-accent) 8%, #081626);
+  --color-nav-icon-to: rgba(255, 255, 255, 0.72);
   --color-nav-active: color-mix(in srgb, var(--aura-accent) 50%, #b5fff0);
-  --color-text: #eef7fb;
-  --color-text-secondary: #b9d0db;
-  --color-border: color-mix(in srgb, var(--aura-accent) 22%, #2f5a70);
+  --color-text-to: #eef7fb;
+  --color-text-secondary-to: #b9d0db;
+  --color-border-to: color-mix(in srgb, var(--aura-accent) 22%, #2f5a70);
   --color-bubble-user: linear-gradient(
     135deg,
     color-mix(in srgb, var(--aura-accent) 60%, #04706c),
@@ -957,14 +974,14 @@
   --color-bubble-user-text: #ffffff;
   --color-bubble-ai: color-mix(in srgb, var(--aura-accent) 8%, #10263b);
   --color-bubble-ai-text: #eef7fb;
-  --color-input-bg: color-mix(in srgb, var(--aura-accent) 8%, #0d2338);
+  --color-input-bg-to: color-mix(in srgb, var(--aura-accent) 8%, #0d2338);
   --color-hover: color-mix(in srgb, var(--aura-accent) 12%, transparent);
   --shadow-panel: 0 8px 32px rgba(2, 12, 28, 0.42), 0 2px 8px rgba(2, 12, 28, 0.30);
   --blur: 34px;
   --color-system-msg: #a9c8d6;
   --color-select-bg: #0e2438;
   --color-select-text: #eef7fb;
-  --color-text-muted: #b9d0db;
+  --color-text-muted-to: #b9d0db;
   --color-danger-ink: #ff8e91;
   /* 琉璃幻境：标题栏半透明 + 磨砂；根容器半透明可透出桌面（同 glass 族范式）
      v2.3.110 需求 1：v2.3.109 起 body 透明化，「双层叠加 --app-bg」变「.app-root 单层」，
@@ -974,8 +991,8 @@
   --app-bg: linear-gradient(150deg, rgba(6, 46, 56, 0.96) 0%, rgba(11, 47, 85, 0.96) 38%, rgba(28, 42, 104, 0.96) 68%, rgba(44, 30, 94, 0.96) 100%);
   --window-bg-blur: 36px;
   --titlebar-bg: color-mix(in srgb, var(--aura-accent) 8%, #0a1828);
-  --titlebar-text: #eef7fb;
-  --titlebar-icon: rgba(255, 255, 255, 0.85);
+  --titlebar-text-to: #eef7fb;
+  --titlebar-icon-to: rgba(255, 255, 255, 0.85);
   --titlebar-btn-hover: color-mix(in srgb, var(--aura-accent) 16%, transparent);
   --titlebar-close-hover-bg: #ff5c5c;
   --titlebar-close-hover-icon: #ffffff;

@@ -309,8 +309,11 @@ const SETTING_SEARCH_INDEX: SettingSearchItem[] = [
   { id: 'sec-vector-models', key: 'settings.vectorModelTitle', sub: 'models', kw: ['向量模型', '向量', 'embedding', 'Embedding', '本地向量', '云端向量', 'vector model', 'vector', 'local', 'cloud', '模型管理'] },
   // ===== TTS / ASR / 生图 / 生视频（v2.3.94 需求 7：由「生成」分类移入模型管理页）=====
   { id: 'sec-voice', key: 'settings.voice', sub: 'models', kw: ['语音', 'voice', 'tts', '朗读', '播报', 'asr', '识别', '语音输入'] },
+  // v3.0.66：语音识别引擎（默认内置离线 tinyasr 中文模型 / 自定义 ASR API）与内置模型语言
+  { id: 'sec-asr-engine', key: 'settings.asrEngineTitle', sub: 'models', kw: ['语音识别引擎', '识别引擎', '内置模型', '内置识别', '离线识别', '离线语音识别', '本地识别', '语音转文字', '听写', '内置', '离线', 'tinyasr', 'builtin', 'offline', 'local asr', 'asr engine'] },
+  { id: 'sec-asr-builtin-lang', key: 'settings.asrBuiltinLang', sub: 'models', kw: ['内置模型语言', '识别语言', '输出语言', '简体', '繁体', '简体中文', '繁體中文', '中文', 'language', 'zh-hans', 'zh-hant', 'simplified', 'traditional'] },
   { id: 'sec-tts', key: 'settings.mcfg.ttsTitle', sub: 'models', kw: ['tts', '文本转语音', '语音合成', '播报', '音色', 'voice', '语速', '音调', '多配置', 'api 配置'] },
-  { id: 'sec-asr', key: 'settings.mcfg.asrTitle', sub: 'models', kw: ['asr', '语音识别', '语音输入', '转文字', 'whisper', 'transcribe', 'api 配置'] },
+  { id: 'sec-asr', key: 'settings.mcfg.asrTitle', sub: 'models', kw: ['asr', '语音识别', '语音输入', '转文字', 'whisper', 'transcribe', 'api 配置', '自定义 asr', 'asr api'] },
   { id: 'sec-ttsrole', key: 'settings.ttsVoicePerRole', sub: 'models', kw: ['音色', '按角色', '人物音色', '绑定', 'per role', 'voice', '角色配音', '角色卡'] },
   { id: 'sec-imgcfg', key: 'settings.mcfg.imageTitle', sub: 'models', kw: ['生图', '画图', 'image', '图像生成', '文生图', 'dalle', '尺寸', 'size', 'api 配置'] },
   { id: 'sec-vidcfg', key: 'settings.mcfg.videoTitle', sub: 'models', kw: ['生视频', '视频', 'video', '文生视频', '时长', 'duration', '尺寸', 'api 配置'] },
@@ -924,7 +927,16 @@ export const Settings: React.FC<{
     if (sceneRoot !== panel) {
       roots.push(...Array.from(sceneRoot.querySelectorAll<HTMLElement>('.modal-mask')));
     }
-    const sceneSub: SettingSearchItem['sub'] = onlyModels ? 'models' : undefined;
+    // v3.0.66：二级页（字体 / 我的角色卡）的控件也进入缓存场景，合并进主设置页候选
+    // （带 sub，点击后自动切二级页再定位）。字体/角色卡页本身没有搜索框，
+    // 若不缓存，这些控件在主页永远搜不到。
+    const sceneSub: SettingSearchItem['sub'] = onlyModels
+      ? 'models'
+      : sub === 'font'
+        ? 'font'
+        : sub === 'self'
+          ? 'self'
+          : undefined;
     const dyn: SettingSearchItem[] = [];
     const seen = new Set<string>();
     const clean = (s: string) => s.replace(/\s+/g, ' ').trim();
@@ -1003,6 +1015,26 @@ export const Settings: React.FC<{
       }
       const p = el.parentElement;
       if (p) {
+        // v3.0.66：仅当 el 本身是表单控件时，取同一行内紧邻其前的短标题
+        // （如「默认备份目录 [输入框]」「气泡圆角 [滑块]」）。复选框的宿主是整行 div，
+        // 不能拿整行的前一个兄弟当标签（会把上一行内容张冠李戴）。
+        if (el.matches('input, select, textarea')) {
+          let prevLabel = el.previousElementSibling as HTMLElement | null;
+          for (let k = 0; prevLabel && k < 3; k++, prevLabel = prevLabel.previousElementSibling as HTMLElement | null) {
+            if (prevLabel.matches('button, input, select, textarea, .select-menu-trigger, .hint-icon')) continue;
+            if (prevLabel.querySelector('input, select, textarea, button, .select-menu-trigger')) continue;
+            const t = stripDynamicSuffix(cleanText(prevLabel));
+            if (t && t.length <= 24 && !tooLong(t) && !isStateWord(t)) return t;
+          }
+        }
+        // v3.0.66：行内主标题（如插件工具行的 <code>knowledge_search</code> 或 <strong> 标题）
+        const codeTitle =
+          el.querySelector(':scope > code, :scope > strong, :scope > b') ||
+          p.querySelector(':scope > code, :scope > strong, :scope > b');
+        if (codeTitle) {
+          const t = stripDynamicSuffix(cleanText(codeTitle as HTMLElement));
+          if (t && !tooLong(t)) return t;
+        }
         // D13-1：先自己的子树（每行各自的标题），再父容器（保持旧行为兜底）
         const titleDiv =
           Array.from(el.querySelectorAll<HTMLElement>('div')).find(isTitleDiv) ||
@@ -1031,6 +1063,14 @@ export const Settings: React.FC<{
     // 故 nameOf 拿不到名字。这里向上找最近的前序 .section-title / fontSize:13 标题。
     // v2.3.112 F1：全部文本提取改走 cleanText（剔除 Hint 的「!」图标文本）。
     const nameOfSelect = (el: HTMLElement): string => {
+      // v3.0.66：显式标注优先（data-setting-label / aria-label，含祖先）
+      const own = el.getAttribute('data-setting-label') || el.getAttribute('aria-label') ||
+        el.closest('[data-setting-label]')?.getAttribute('data-setting-label') ||
+        el.closest('[aria-label]')?.getAttribute('aria-label');
+      if (own) {
+        const t = clean(own);
+        if (t && t.length <= 40) return t;
+      }
       const field = el.closest('.field');
       if (field) {
         const fl = field.querySelector('label');
@@ -1038,6 +1078,14 @@ export const Settings: React.FC<{
           const t = cleanText(fl);
           if (t) return t;
         }
+      }
+      // v3.0.66：同一行左侧的短标签 span（如「工作流模式 [下拉]」「时间分组阈值 [下拉]」）
+      let sib = el.previousElementSibling as HTMLElement | null;
+      for (let k = 0; sib && k < 3; k++, sib = sib.previousElementSibling as HTMLElement | null) {
+        if (sib.matches('button, input, select, textarea, .select-menu-trigger, .hint-icon')) continue;
+        if (sib.querySelector('input, select, textarea, button, .select-menu-trigger')) continue;
+        const t = stripDynamicSuffix(cleanText(sib));
+        if (t && t.length <= 24) return t;
       }
       let node: HTMLElement | null = el;
       while (node && node !== sceneRoot) {
@@ -1093,20 +1141,33 @@ export const Settings: React.FC<{
         add((el.closest('label') as HTMLElement) || (el.parentElement as HTMLElement) || el, 'set-chk');
       });
       root.querySelectorAll<HTMLInputElement>('input[type="range"]').forEach((el) => {
-        add((el.closest('div') as HTMLElement) || (el.parentElement as HTMLElement) || el, 'set-rng');
+        // v3.0.66：滑块通常没有 <label>，名称写在紧邻的前一个标题 div/span 里（如「气泡圆角」「气泡透明度」）
+        const field = el.closest('.field') as HTMLElement | null;
+        let explicit: string | undefined;
+        if (!field) {
+          // 标题可能在滑块左侧（同一行），也可能在整行上方（flex 行 + 值 span）
+          let prev = (el.previousElementSibling as HTMLElement | null) ||
+            (el.parentElement?.previousElementSibling as HTMLElement | null);
+          for (let k = 0; prev && k < 2; k++, prev = prev.previousElementSibling as HTMLElement | null) {
+            if (prev.matches('input, select, textarea, button, .select-menu-trigger, .hint-icon')) continue;
+            if (prev.querySelector('input, select, textarea, button')) continue;
+            const t = stripDynamicSuffix(cleanText(prev));
+            if (t && t.length <= 24) { explicit = t; break; }
+          }
+        }
+        add(field || el, 'set-rng', explicit);
       });
       root
         .querySelectorAll<HTMLElement>(
           'select, input:not([type="checkbox"]):not([type="range"]):not([type="search"]):not([type="radio"]):not([type="file"]), textarea'
         )
         .forEach((el) => {
-          add(
-            (el.closest('.field') as HTMLElement) ||
-              (el.closest('label') as HTMLElement) ||
-              (el.parentElement as HTMLElement) ||
-              el,
-            'set-ctl'
-          );
+          const field = el.closest('.field') as HTMLElement | null;
+          const lbl = el.closest('label') as HTMLElement | null;
+          // v3.0.66：没有 .field / <label> 包裹时传控件自身（nameOf 会自行向上找同行标签），
+          // 避免把包了一行多个控件的容器当宿主、读出一整行拼接文本导致索引漏项。
+          const host = field || lbl || el;
+          add(host, 'set-ctl');
         });
       const grpSeen = new Set<HTMLElement>();
       root
@@ -1144,22 +1205,51 @@ export const Settings: React.FC<{
         seen.add(norm);
         dyn.push({ id: el.id, key: label, kw: [], sub: sceneSub });
       });
-      // 7) 单选按钮组（v3.0.44）：同名 radio 只登记一条（一组一条），避免候选列表被选项刷屏
+      // 7) 单选按钮组（v3.0.66）：逐项登记每个选项（如 全部开启/全部关闭/自定义、0.5× 倍速…），
+      // 同文案去重交给 add()。旧实现同名 radio 只登记第一条，且本项目大量 radio 没有 name 属性
+      // → 全页只收进第一条「全部开启」，其余选项（关闭/自定义/倍速/关闭行为）全部搜不到。
       const radioSeen = new Set<string>();
       root.querySelectorAll<HTMLInputElement>('input[type="radio"]').forEach((el) => {
-        const group = el.getAttribute('name') || (el.closest('[data-setting-group]')?.getAttribute('data-setting-group') ?? '') || 'radio';
-        if (radioSeen.has(group)) return;
-        radioSeen.add(group);
         const host = (el.closest('label') as HTMLElement) || (el.parentElement as HTMLElement) || el;
-        add(host, 'set-radio', host.getAttribute('aria-label') || host.getAttribute('data-setting-label') || undefined);
+        const optLabel = cleanText(host);
+        const group = el.getAttribute('name') || el.closest('[data-setting-group]')?.getAttribute('data-setting-group') || 'radio';
+        const key = `${group}::${optLabel}`;
+        if (radioSeen.has(key)) return;
+        radioSeen.add(key);
+        add(
+          host,
+          'set-radio',
+          host.getAttribute('aria-label') ||
+            host.getAttribute('data-setting-label') ||
+            el.getAttribute('aria-label') ||
+            el.getAttribute('data-setting-label') ||
+            undefined
+        );
+      });
+      // 8) 主题 / 功能卡片（v3.0.66）：主题卡片是 div.theme-card（非表单控件），此前完全搜不到
+      // 具体主题名（如「赛博青柠」「豆沙玫瑰」）。取卡片主标题（fontWeight 600）并剥掉状态后缀。
+      root.querySelectorAll<HTMLElement>('.theme-card').forEach((el) => {
+        const titleEl = Array.from(el.querySelectorAll<HTMLElement>('div, span, strong'))
+          .find((d) => /font-weight:\s*(600|[7-9]00)/i.test(d.getAttribute('style') || ''));
+        let label = titleEl ? cleanText(titleEl) : '';
+        if (!label) label = cleanText(el);
+        label = stripDynamicSuffix(clean(label.replace(/(?:当前|点击切换)\s*$/g, '').trim()));
+        label = clean(label.replace(/[（(][^）)]*[）)]\s*$/g, '').trim());
+        if (!label || label.length > 24) return;
+        add(el, 'set-card', label);
       });
     }
-    // 合并两个场景的缓存条目（按 id 去重，二级页优先 —— 它的条目带 sub，跳转更可靠）
-    const scene = onlyModels ? 'models' : 'main';
+    // 合并各场景的缓存条目（按 id 去重，二级页条目带 sub，跳转更可靠）
+    const scene = onlyModels ? 'models' : sub === 'font' ? 'font' : sub === 'self' ? 'self' : 'main';
     dynIndexCache.current[scene] = dyn;
     const merged: SettingSearchItem[] = [];
     const usedIds = new Set<string>();
-    for (const list of [dynIndexCache.current.models || [], dynIndexCache.current.main || []]) {
+    for (const list of [
+      dynIndexCache.current.models || [],
+      dynIndexCache.current.main || [],
+      dynIndexCache.current.font || [],
+      dynIndexCache.current.self || [],
+    ]) {
       for (const item of list) {
         if (usedIds.has(item.id) || STATIC_ID_SET.has(item.id) || deadCandidateIdsRef.current.has(item.id)) continue;
         // v3.0.44：空标题与动态缓存中已卸载 DOM 的锚点一律剔除（二级页条目等切页后由 retry 负责）
@@ -1187,7 +1277,7 @@ export const Settings: React.FC<{
     if (sig === indexSigRef.current) return;
     indexSigRef.current = sig;
     setSearchIndex(next);
-  }, [onlyModels, t]);
+  }, [onlyModels, sub, t]);
 
   // 监听 DOM 变化 → 防抖重建索引（缺口 A 的修复主体）
   React.useEffect(() => {
@@ -2365,7 +2455,7 @@ export const Settings: React.FC<{
         {!onlyModels && (<>
         <div id="cat-appearance" ref={(el) => { catRefs.current['cat-appearance'] = el; }} className="settings-category">
         <div id="sec-language" className="section-title">{t('settings.language')}</div>
-        <div className="field" style={{ maxWidth: 240 }}>
+        <div className="field" style={{ maxWidth: 240 }} data-setting-label={t('settings.language')}>
           <SelectMenu
             value={lang}
             onChange={(v) => setLang(v as Lang)}
@@ -4432,7 +4522,7 @@ export const Settings: React.FC<{
               )}
             </div>
           ))}
-          <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+          <div style={{ display: 'flex', gap: 6, marginTop: 8 }} data-setting-label={t('settings.vectorModelTitle')}>
             <input
               id="vector-model-name"
               ref={vectorNameRef}
@@ -4999,6 +5089,88 @@ export const Settings: React.FC<{
           <Hint text={t('settings.mcfgMovedDesc')} />
         </div>
 
+        {/* ---------- 语音识别引擎（v3.0.66：默认内置离线 tinyasr 中文模型；可切自定义 ASR API） ---------- */}
+        <div id="sec-asr-engine" className="section-title" style={{ marginTop: 16 }}>
+          {t('settings.asrEngineTitle')}
+          <Hint text={t('settings.asrEngineDesc')} />
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxWidth: 640, marginBottom: 14 }}>
+          <label
+            data-setting-label={t('settings.asrEngineBuiltin')}
+            data-setting-group={t('settings.asrEngineTitle')}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              cursor: 'pointer',
+              padding: '8px 10px',
+              borderRadius: 'var(--radius-sm)',
+              background: 'var(--color-panel-alt)',
+              border: voice.asrEngine === 'api' ? '1px solid var(--color-border)' : '1px solid var(--color-primary)',
+            }}
+          >
+            <input
+              type="radio"
+              name="asr-engine"
+              checked={voice.asrEngine !== 'api'}
+              onChange={() => patchVoice({ asrEngine: 'builtin' })}
+              aria-label={t('settings.asrEngineBuiltin')}
+              data-setting-label={t('settings.asrEngineBuiltin')}
+            />
+            <span style={{ fontSize: 13, fontWeight: 600 }}>{t('settings.asrEngineBuiltin')}</span>
+            <span
+              style={{
+                fontSize: 10,
+                fontWeight: 600,
+                color: 'var(--color-primary-text)',
+                background: 'var(--color-primary)',
+                borderRadius: 8,
+                padding: '1px 7px',
+              }}
+            >
+              {t('settings.asrEngineBuiltinBadge')}
+            </span>
+          </label>
+          <div className="field-hint" style={{ marginLeft: 4 }}>{t('settings.asrEngineBuiltinDesc')}</div>
+          {/* 内置模型语言（简体 / 繁体） */}
+          <div id="sec-asr-builtin-lang" className="field" style={{ maxWidth: 280, marginLeft: 22 }}>
+            <label>{t('settings.asrBuiltinLang')}</label>
+            <SelectMenu
+              value={voice.asrBuiltinLang === 'zh-Hant' ? 'zh-Hant' : 'zh-Hans'}
+              onChange={(v) => patchVoice({ asrBuiltinLang: v === 'zh-Hant' ? 'zh-Hant' : 'zh-Hans' })}
+              options={[
+                { value: 'zh-Hans', label: t('settings.asrBuiltinLangHans') },
+                { value: 'zh-Hant', label: t('settings.asrBuiltinLangHant') },
+              ]}
+            />
+          </div>
+          <label
+            data-setting-label={t('settings.asrEngineApi')}
+            data-setting-group={t('settings.asrEngineTitle')}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              cursor: 'pointer',
+              padding: '8px 10px',
+              borderRadius: 'var(--radius-sm)',
+              background: 'var(--color-panel-alt)',
+              border: voice.asrEngine === 'api' ? '1px solid var(--color-primary)' : '1px solid var(--color-border)',
+            }}
+          >
+            <input
+              type="radio"
+              name="asr-engine"
+              checked={voice.asrEngine === 'api'}
+              onChange={() => patchVoice({ asrEngine: 'api' })}
+              aria-label={t('settings.asrEngineApi')}
+              data-setting-label={t('settings.asrEngineApi')}
+            />
+            <span style={{ fontSize: 13, fontWeight: 600 }}>{t('settings.asrEngineApi')}</span>
+          </label>
+          <div className="field-hint" style={{ marginLeft: 4 }}>{t('settings.asrEngineApiDesc')}</div>
+        </div>
+
         {/* ---------- ASR（语音输入）多配置 ---------- */}
         <MediaApiConfigEditor
           kind="asr"
@@ -5008,6 +5180,7 @@ export const Settings: React.FC<{
           configs={asrConfigs}
           activeId={voice.activeAsrId}
           onChange={patchAsrConfigs}
+          onActivate={() => { if (voice.asrEngine !== 'api') patchVoice({ asrEngine: 'api' }); }}
           modelPlaceholderKey="settings.mcfg.asrModelPh"
           modelOptions={asrModelList}
           refreshing={!!modelLoading.asr}
@@ -5567,17 +5740,19 @@ export const Settings: React.FC<{
             <button className="btn-primary" style={{ padding: '5px 12px', fontSize: 12 }} onClick={() => void importSkillFile()}>
               {t('skill.import')}
             </button>
-            <CustomSelect
-              value={skillScopeFilter}
-              onChange={(value) => setSkillScopeFilter(value as 'all' | SkillScope)}
-              style={{ fontSize: 12, padding: '4px 6px' }}
-              options={[
-                { value: 'all', label: t('skill.filterAll') },
-                { value: 'global', label: t('skill.scopeGlobal') },
-                { value: 'role', label: t('skill.scopeRole') },
-                { value: 'chat', label: t('skill.scopeChat') },
-              ]}
-            />
+            <span data-setting-label={t('skill.scope')} style={{ display: 'contents' }}>
+              <CustomSelect
+                value={skillScopeFilter}
+                onChange={(value) => setSkillScopeFilter(value as 'all' | SkillScope)}
+                style={{ fontSize: 12, padding: '4px 6px' }}
+                options={[
+                  { value: 'all', label: t('skill.filterAll') },
+                  { value: 'global', label: t('skill.scopeGlobal') },
+                  { value: 'role', label: t('skill.scopeRole') },
+                  { value: 'chat', label: t('skill.scopeChat') },
+                ]}
+              />
+            </span>
             <span data-theme-text style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
               {t('skill.count', { n: skills.length })}
             </span>

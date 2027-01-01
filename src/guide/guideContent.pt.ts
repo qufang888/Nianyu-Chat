@@ -232,12 +232,13 @@ export const guideContent: GuideContent = {
       title: 'Entrada por voz (ASR)',
       kw: ['voz', 'gravação', 'reconhecimento', 'asr', 'entrada', 'wav'],
       body: [
-        { type: 'p', text: 'Clique no botão de voz na caixa de entrada para começar a gravar; ao soltar, o áudio é enviado e transcrito em texto.' },
+        { type: 'p', text: 'Clique no botão de voz na caixa de entrada para começar a gravar; ao soltar, o áudio é transcrito em texto. Por padrão usa o reconhecimento offline incluído no instalador (tinyasr · chinês): sem chave API nem conexão — as gravações são transcritas localmente e nunca enviadas.' },
         {
           type: 'ul',
           items: [
-            'O formato de envio é wav por padrão (16 kHz, mono), com a melhor compatibilidade e evitando a maioria dos erros 400 retornados por serviços ASR de terceiros.',
-            'É possível ajustar o formato (wav/mp3/m4a/flac/webm) e forçar o idioma de reconhecimento nas configurações de voz.',
+            '“Configurações → Gerência de modelos → Motor de reconhecimento de voz” alterna a qualquer momento entre o modelo offline incluído e uma API de ASR personalizada; escolher “Usar como ativa” em uma configuração de API muda automaticamente. Quem já tinha uma API de ASR configurada mantém o motor de API após atualizar.',
+            'O modelo incluído produz chinês simplificado / tradicional (“Idioma do modelo incluído”); o motor de API personalizado envia wav (16 kHz mono) por padrão, o mais compatível.',
+            'O modelo incluído é pré-carregado ao iniciar a gravação; a transcrição normalmente termina em ~1 segundo após soltar. O modelo vem com o instalador (Apache-2.0, atribuição no README).',
           ],
         },
       ],

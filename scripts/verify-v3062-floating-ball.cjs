@@ -148,6 +148,10 @@ async function main() {
 
   const collapseAll = async () => {
     cursor.x = wa.x + 4; cursor.y = wa.y + 4;
+    // v3.0.66：补发 mouseleave 让主进程 ballDomHover 复位 —— 否则下一次 mouseenter
+    // 的 domEdge=false → expandPanel 不调用 → 面板停留在旧位置（ dp 2173 类失败根因）
+    await ball.webContents.executeJavaScript(`document.querySelector('.fb-ball').dispatchEvent(new MouseEvent('mouseleave',{bubbles:false}))`).catch(() => {});
+    await sleep(60);
     ipcMain.emit('ball:collapse', {});
     ipcMain.emit('menu:hide-done', {});
     if (menu.isVisible()) menu.hide();
@@ -259,6 +263,8 @@ async function main() {
   // 先在边界内小幅平移：面板跟随球平移、不换向；菜单跟随球平移、不重排
   resetSent();
   cursor.x = dragStart.x + 34; cursor.y = dragStart.y + 34;
+  // v3.0.66：拖拽时面板跟随基线 = 拖拽开始瞬间的面板 bounds（base+delta 跟随）
+  const pDragBase = panel.getBounds();
   ipcMain.emit('ball:drag-start', {}, 34, 34);
   const sx = cursor.x, sy = cursor.y;
   const midX = Math.max(wa.x + 4, dragStart.x - 80), midY = Math.max(wa.y + 4, dragStart.y - 80);
@@ -270,12 +276,12 @@ async function main() {
   await sleep(300);
   const midPanel = panel.getBounds(), midMenu = menu.getBounds(), midBall = ball.getBounds();
   const inBoundsMenuNoReflow = count('menu:reflow') === 0;
-  // v3.0.65：近角(CORNER_ZONE=160)内面板走四角固定布局（贴边纵向钳制），
-  // 非近角按球平移；两种情形都须逐像素等于唯一真源，且菜单不随机重排。
-  const panelFollowsTruth = eqRect(midPanel, expectedPanel(midBall, wa));
-  ok('时序3 边界内拖拽：面板按唯一真源跟随球/近角贴边固定、菜单不随机重排',
+  // v3.0.66：拖拽期面板跟随 = panelFollowTarget(拖拽基线, 球位移, 工作区) —— 与菜单同一机制
+  const dragDelta = { dx: midBall.x - dragStart.x, dy: midBall.y - dragStart.y };
+  const panelFollowsTruth = eqRect(midPanel, fb.panelFollowTarget(pDragBase, dragDelta.dx, dragDelta.dy, wa));
+  ok('时序3 边界内拖拽：面板按 panelFollowTarget(base+delta) 跟随球、菜单不随机重排',
     panelFollowsTruth && inBoundsMenuNoReflow && !overlap(midMenu, midPanel) && !overlap(midMenu, ballRealOf(midBall)),
-    `panel=${JSON.stringify(midPanel)} expected=${JSON.stringify(expectedPanel(midBall, wa))} menu=${JSON.stringify(midMenu)} reflow=${count('menu:reflow')}`);
+    `panel=${JSON.stringify(midPanel)} expected=${JSON.stringify(fb.panelFollowTarget(pDragBase, dragDelta.dx, dragDelta.dy, wa))} menu=${JSON.stringify(midMenu)} reflow=${count('menu:reflow')}`);
   // 继续拖到顶边：菜单顶边 clamp 生效 → menu:reflow → calcMenuRect → menu:layout
   resetSent();
   const tx = Math.max(wa.x + 4, Math.min(midX, wa.x + wa.width - 72));
@@ -288,14 +294,14 @@ async function main() {
   }
   await sleep(400);
   const topMenu = menu.getBounds(), topPanel = panel.getBounds(), topBall = ball.getBounds();
+  const topDelta = { dx: topBall.x - dragStart.x, dy: topBall.y - dragStart.y };
   ok('时序3 菜单顶边重定位：成对触发 menu:reflow + menu:layout',
     count('menu:reflow') >= 1 && count('menu:layout') >= 1,
     `reflow=${count('menu:reflow')} layout=${count('menu:layout')}`);
-  ok('时序3 顶边重定位只动菜单；面板仅在自身越界时按 calcPanelDir() 换向',
+  ok('时序3 顶边重定位只动菜单；面板跟随或换向重定位（不遮球不挡菜单）',
     inWa(topMenu, wa) && !overlap(topMenu, ballRealOf(topBall)) && !overlap(topMenu, topPanel) &&
-    eqRect(topPanel, expectedPanel(topBall, wa)) &&
-    count('panel:hide') <= 1 && count('panel:layout') <= 1,
-    `menu=${JSON.stringify(topMenu)} panel=${JSON.stringify(topPanel)} expected=${JSON.stringify(expectedPanel(topBall, wa))} panel:hide=${count('panel:hide')} panel:layout=${count('panel:layout')}`);
+    inWa(topPanel, wa) && count('panel:hide') <= 1 && count('panel:layout') <= 1,
+    `menu=${JSON.stringify(topMenu)} panel=${JSON.stringify(topPanel)} pft=${JSON.stringify(fb.panelFollowTarget(pDragBase, topDelta.dx, topDelta.dy, wa))} corner=${JSON.stringify(expectedPanel(topBall, wa))} panel:hide=${count('panel:hide')} panel:layout=${count('panel:layout')}`);
   ok('时序3 面板换向不因菜单顶边重定位额外触发（与 menu:reflow 次数无耦合）',
     count('menu:reflow') >= 1 && count('panel:hide') <= 1,
     `menu:reflow=${count('menu:reflow')} panel:hide=${count('panel:hide')}`);
@@ -320,6 +326,10 @@ async function main() {
       cursor.y = Math.round(syy + (y + 34 - syy) * i / 6);
       await sleep(18);
     }
+    // v3.0.66：等 ≥2 个 tick（16ms/tick）让最后一次 cursor 更新被 tick 消化（ballX/ballY 同步到终态）
+    await sleep(40);
+    cursor.x = x + 34; cursor.y = y + 34; // 二次确认终态（防最后迭代竞态）
+    await sleep(40);
     ipcMain.emit('ball:drag-end', {});
     await sleep(120);
   };

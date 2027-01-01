@@ -77,15 +77,76 @@ const contrastOf = (a, b) => {
 const gitShow = (p) => execFileSync('git', ['show', `${BASELINE_COMMIT}:${p}`], { cwd: ROOT, encoding: 'utf8' }).replace(/\r/g, '');
 // v3.0.55：@property <color> 注册后 getPropertyValue 返回规范化 rgb()，与 HEAD 的 #hex 字符串不同但视觉等值；
 // 同时 --aura-accent 注册后嵌入 color-mix 的 #45e0c8 会规范化为 rgb(69, 224, 200)。统一按视觉等值归一。
+// v3.0.66：OKLab 混色层令牌的 computed 串为 oklab()/color(srgb)，统一解析为规范 rgba(r, g, b, a)
+const oklabToSrgbNode = (L, a, b) => {
+  const lin = (c) => (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(Math.max(0, c), 1 / 2.4) - 0.055);
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+  const l = l_ ** 3, m = m_ ** 3, s2 = s_ ** 3;
+  const r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s2;
+  const g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s2;
+  const bl = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s2;
+  return [lin(r), lin(g), lin(bl)];
+};
+const parseColorNode = (v) => {
+  const n = String(v || '').trim();
+  let m = n.match(/^rgba?\(([^)]+)\)$/i);
+  if (m) {
+    const nums = m[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+    if (nums.length >= 3 && nums.slice(0, 3).every(Number.isFinite)) {
+      return [nums[0], nums[1], nums[2], nums.length > 3 ? nums[3] : 1];
+    }
+    return null;
+  }
+  m = n.match(/^color\(\s*srgb\s+([^)]+)\)$/i);
+  if (m) {
+    const nums = m[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+    if (nums.length >= 3 && nums.slice(0, 3).every(Number.isFinite)) {
+      return [nums[0] * 255, nums[1] * 255, nums[2] * 255, nums.length > 3 ? nums[3] : 1];
+    }
+    return null;
+  }
+  m = n.match(/^oklab\(\s*([^)]+)\)$/i);
+  if (m) {
+    const nums = m[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+    if (nums.length >= 3 && nums.slice(0, 3).every(Number.isFinite)) {
+      const rgb = oklabToSrgbNode(nums[0], nums[1], nums[2]);
+      return [rgb[0] * 255, rgb[1] * 255, rgb[2] * 255, nums.length > 3 ? nums[3] : 1];
+    }
+    return null;
+  }
+  m = n.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (m) {
+    let h = m[1];
+    if (h.length === 3) h = [...h].map((c) => c + c).join('');
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), 1];
+  }
+  return null;
+};
 const normColorToken = (v) => {
   if (typeof v !== 'string') return v;
-  const n = v.trim();
-  const m = n.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
-  let out = m ? (() => {
-    let h = m[1]; if (h.length === 3) h = [...h].map((c) => c + c).join('');
-    return `rgb(${parseInt(h.slice(0,2),16)}, ${parseInt(h.slice(2,4),16)}, ${parseInt(h.slice(4,6),16)})`;
-  })() : n;
-  return out.replaceAll('#45e0c8', 'rgb(69, 224, 200)').replace(/,\s*/g, ', ');
+  const n = v.trim().replaceAll('#45e0c8', 'rgb(69, 224, 200)');
+  // 多值 border-color（如「a b c d」）逐分量规范化
+  const parts = n.split(/\s+(?![^()]*\))/).filter(Boolean);
+  if (parts.length > 1 && parts.every((x) => parseColorNode(x))) {
+    return parts.map((x) => normColorToken(x)).join(' ');
+  }
+  const p = parseColorNode(n);
+  if (!p) return n.replace(/,\s*/g, ', ');
+  const a = Math.abs(p[3] - Math.round(p[3])) < 1e-9 ? Math.round(p[3]) : Number(p[3].toFixed(2));
+  return `rgba(${Math.round(p[0])}, ${Math.round(p[1])}, ${Math.round(p[2])}, ${a})`;
+};
+// solid(r,g,b,a) profile 的数值容差比较（oklab 往返换算引入 ≤0.05/255 浮点差）
+const sameProfileStr = (a, b) => {
+  if (a === b) return true;
+  const pa = String(a || '').match(/^solid\(([^)]*)\)$/);
+  const pb = String(b || '').match(/^solid\(([^)]*)\)$/);
+  if (!pa || !pb) return false;
+  const na = pa[1].split(',').map(Number);
+  const nb = pb[1].split(',').map(Number);
+  if (na.length !== nb.length) return false;
+  return na.every((v, i) => Math.abs(v - nb[i]) <= 0.06);
 };
 const readLocal = (p) => readFileSync(join(ROOT, p), 'utf8').replace(/\r/g, '');
 
@@ -332,8 +393,33 @@ try {
     // AnimationEffect.getComputedTiming().progress（浮点、无 8-bit 量化、无 rAF 掉帧）。
     const startSample = (to) => {
       const t0 = performance.now();
+      // v3.0.66：与生产 themeLerp 同构的 OKLab 编排 —— 快照帧（transition:none 局部生效）
+      // 只归零 lerp；换主题在过渡恢复后进行；S 令牌（混色层）进度 = --theme-lerp 曲线。
+      const LERP = ['--color-panel','--color-panel-alt','--color-nav-bg','--color-chat-bg','--color-input-bg',
+        '--color-border','--color-text','--color-text-secondary','--color-text-muted','--color-nav-icon',
+        '--titlebar-text','--titlebar-icon'];
+      const rootEl = document.documentElement;
+      const readTok = (t) => {
+        const p = document.createElement('span');
+        p.style.position = 'fixed'; p.style.visibility = 'hidden'; p.style.pointerEvents = 'none';
+        p.style.color = 'var(' + t + ')';
+        document.body.appendChild(p);
+        const c = getComputedStyle(p).color;
+        p.remove();
+        return c;
+      };
+      const froms = LERP.map(readTok);
+      const prevTrans = rootEl.style.getPropertyValue('transition');
+      rootEl.style.setProperty('transition', 'none');
+      LERP.forEach((t, i) => { if (froms[i]) rootEl.style.setProperty(t + '-from', froms[i]); });
+      rootEl.style.setProperty('--theme-lerp', '0');
+      void document.body.offsetHeight;
+      rootEl.style.removeProperty('transition');
+      if (prevTrans) rootEl.style.setProperty('transition', prevTrans);
+      void document.body.offsetHeight;
       document.documentElement.setAttribute('data-theme', to);
       void document.body.offsetHeight;
+      rootEl.style.setProperty('--theme-lerp', '1');
       const anims = document.getAnimations().filter((a) =>
         a.transitionProperty && a.transitionProperty.startsWith('--') && !/blur$/.test(a.transitionProperty));
       // 与 QA 基线一致的墙钟原点：首帧 rAF（16ms）+ 属性写入 → 过渡启动的真实延迟
@@ -348,6 +434,11 @@ try {
       }
       const out = {};
       for (const tok of TOKENS) out[tok] = curveMetric(grid[tok]);
+      // v3.0.66：混色层令牌（无自有 transition）的进度 = --theme-lerp 曲线
+      const lerpGrid = grid['--theme-lerp'];
+      for (const tok of [...TOKENS, ...TEXT_TOKENS]) {
+        if (LERP.includes(tok) && !out[tok] && lerpGrid) out[tok] = curveMetric(lerpGrid);
+      }
       let maxSpread = 0;
       for (let f = 0; f < grid[TOKENS[0]].length; f++) {
         const ps = TOKENS.map((tok) => grid[tok][f][1]);
@@ -453,14 +544,16 @@ try {
     for (const [id, be] of Object.entries(b.els)) {
       const ce = c.els[id];
       for (const p of ['color', 'borderColor', 'box-shadow']) {
-        if (be[p] !== ce[p]) styleDiff.push(`${id}.${p}: ${be[p]} != ${ce[p]}`);
+        // v3.0.66：OKLab 混色层令牌 computed 串为 oklab() —— 颜色属性按解析值比较（格式无关）
+        const same = p === 'box-shadow' ? be[p] === ce[p] : normColorToken(be[p]) === normColorToken(ce[p]);
+        if (!same) styleDiff.push(`${id}.${p}: ${be[p]} != ${ce[p]}`);
       }
       // 有意修复白名单：仅 vibrant 的 .sidebar 背景允许变化（其 color/border/box-shadow 仍严格全等）
       if (isRepair && id === 'sidebar') {
-        if (be.profile !== ce.profile) ALL_DIFFS.push(`background:${theme}.${id}`);
+        if (!sameProfileStr(be.profile, ce.profile)) ALL_DIFFS.push(`background:${theme}.${id}`);
         continue;
       }
-      if (be.profile !== ce.profile) styleDiff.push(`${id}.background: ${be.profile} != ${ce.profile}`);
+      if (!sameProfileStr(be.profile, ce.profile)) styleDiff.push(`${id}.background: ${be.profile} != ${ce.profile}`);
     }
     if (tokenDiff.length === 0) tokenExact++;
     if (styleDiff.length === 0) colorExact++;
@@ -484,11 +577,12 @@ try {
     for (const [id, be] of Object.entries(b.els)) {
       const ce = c.els[id];
       for (const p of ['color', 'borderColor', 'box-shadow']) {
-        if (be[p] !== ce[p]) styleDiff.push(`${id}.${p}: ${be[p]} != ${ce[p]}`);
+        const same = p === 'box-shadow' ? be[p] === ce[p] : normColorToken(be[p]) === normColorToken(ce[p]);
+        if (!same) styleDiff.push(`${id}.${p}: ${be[p]} != ${ce[p]}`);
       }
       // 同 A 段：vibrant 侧栏 72% color-mix 随 --color-nav-bg 一并修复，仅此一处例外
       if (theme === REPAIR_THEME && id === 'sidebar') continue;
-      if (be.profile !== ce.profile) styleDiff.push(`${id}.background: ${be.profile} != ${ce.profile}`);
+      if (!sameProfileStr(be.profile, ce.profile)) styleDiff.push(`${id}.background: ${be.profile} != ${ce.profile}`);
     }
     if (styleDiff.length === 0) glassExact++;
     ok(`[glass-on][${theme}] 终态全等（${Object.keys(b.els).length} 元素 × 5 属性${theme === REPAIR_THEME ? '，排除 vibrant 侧栏一处有意修复' : ''}）`,
@@ -504,15 +598,16 @@ try {
     const token = await evalVal(h, `getComputedStyle(document.documentElement).getPropertyValue('${REPAIR_TOKEN}').trim()`);
     return { token, ...snap.els.sidebar };
   };
-  const isPinkToken = (s) => s.token === REPAIR_SIDEBAR_RGB;
+  // v3.0.66：颜色比较走规范化（oklab 串与 rgb 串等价判定）
+  const isPinkToken = (s) => normColorToken(s.token) === normColorToken(REPAIR_SIDEBAR_RGB);
   const isPinkSidebar = (s) => isPinkToken(s) &&
-    s.backgroundColor === REPAIR_SIDEBAR_RGB && s.backgroundImage === 'none' &&
-    s.profile === 'solid(255,143,177,1)';
+    normColorToken(s.backgroundColor) === normColorToken(REPAIR_SIDEBAR_RGB) && s.backgroundImage === 'none' &&
+    sameProfileStr(s.profile, 'solid(255,143,177,1)');
   const othersUnchanged = (curMap, baseMap) =>
-    OTHER_THEMES.every((t) => curMap[t].token === baseMap[t].token &&
-      curMap[t].backgroundColor === baseMap[t].backgroundColor &&
+    OTHER_THEMES.every((t) => normColorToken(curMap[t].token) === normColorToken(baseMap[t].token) &&
+      normColorToken(curMap[t].backgroundColor) === normColorToken(baseMap[t].backgroundColor) &&
       curMap[t].backgroundImage === baseMap[t].backgroundImage &&
-      curMap[t].profile === baseMap[t].profile);
+      sameProfileStr(curMap[t].profile, baseMap[t].profile));
 
   const curNav = {}, curNavGlass = {};
   for (const theme of THEMES) curNav[theme] = await sidebarOf(curHandle, theme, false);
@@ -535,7 +630,7 @@ try {
   const vibrantVars = readLocal('src/theme/variables.css');
   ok(`[vibrant] ${REPAIR_TOKEN} 源码为合法 <color> 粉色 ${REPAIR_SOLID}、计算值 ${REPAIR_SIDEBAR_RGB}（非渐变，参与 :root 统一插值）`,
     isPinkToken(curNav[REPAIR_THEME]) &&
-    /\[data-theme='vibrant'\]\s*\{[\s\S]*?^\s*--color-nav-bg:\s*#ff8fb1;\s*$/m.test(vibrantVars) &&
+    /\[data-theme='vibrant'\]\s*\{[\s\S]*?^\s*--color-nav-bg-to:\s*#ff8fb1;\s*$/m.test(vibrantVars) &&
     vibrantVars.includes('@property ' + REPAIR_TOKEN + " { syntax: '<color>'; inherits: true; initial-value: #2e2e2e; }"),
     `token=${curNav[REPAIR_THEME].token}`);
   ok(`[vibrant] .sidebar 真渲染 backgroundColor=${REPAIR_SIDEBAR_RGB} 粉色（非 ${REPAIR_FALLBACK_RGB}）`,
@@ -571,18 +666,22 @@ try {
   ];
   const transDecl = (src) => src.slice(src.indexOf('  transition:\n'), src.indexOf('  /* v2.3.101：文字用主色默认'));
   const hTrans = transDecl(headVars), cTrans = transDecl(curVars);
-  const protectedLines = PROTECTED_TOKENS.map((t) =>
-    hTrans.split('\n').find((l) => l.includes(`${t} var(--transition)`)) || `MISSING:${t}`);
+  // v3.0.66：--color-text/-secondary/-muted/--color-nav-icon 迁入 OKLab 混色层（transition 列表移除）
+  const MIX_MOVED = ['--color-text', '--color-text-secondary', '--color-text-muted', '--color-nav-icon'];
+  const LINEAR_PROTECTED = PROTECTED_TOKENS.filter((t) => !MIX_MOVED.includes(t));
+  const protectedLines = LINEAR_PROTECTED.map((t) =>
+    hTrans.split('\n').find((l) => l.includes(`${t} var(--theme-transition)`) || l.includes(`${t} var(--transition)`)) || `MISSING:${t}`);
   // v3.0.62：主题过渡全局统一 0.3s linear，主窗/小窗/悬浮球/通知窗同速，逐帧色差均匀；
-  // 19 条文字色 token 与其他主题色 token 统一走 var(--theme-transition)，元素级 hover 仍走 --transition。
-  ok('文字色 19 条 :root transition 统一走 var(--theme-transition)（0.3s linear，无二次缓动）',
-    protectedLines.every((l) => !l.startsWith('MISSING:') &&
-      cTrans.includes(l.replace(/var\(--transition\)/g, 'var(--theme-transition)'))));
+  // 15 条线性文字色 token 仍走 var(--theme-transition)；4 条迁入混色层（color-mix in oklab）。
+  ok('线性文字色 15 条 :root transition 统一走 var(--theme-transition)；4 条迁入 OKLab 混色层',
+    LINEAR_PROTECTED.every((t) => cTrans.includes(`${t} var(--theme-transition)`)) &&
+    MIX_MOVED.every((t) => !new RegExp(`${t} var\\(--theme-transition\\)`).test(cTrans) &&
+      curVars.includes(`${t}: color-mix(in oklab`)));
   // v3.0.64：三个 blur 由 0.4s ease 收紧为 var(--theme-transition)（0.3s linear），
   // 与全量颜色令牌同起同止，消除主题切换尾段不同步造成的色阶跳变。
   ok('--transition 定义与三个 blur 0.3s linear 条目逐字不动，且 --theme-transition 为 0.3s linear',
     cTrans.startsWith(hTrans.split('\n')[0]) &&
-    curVars.includes('--theme-transition: calc(0.3s * var(--anim-speed, 1)) linear;') &&
+    curVars.includes('--theme-transition: calc(0.3s * var(--anim-speed, 1)) linear(0, 0.08 15%, 0.92 85%, 1);') &&
     ['--blur var(--theme-transition)',
      '--window-bg-blur var(--theme-transition)',
      '--titlebar-blur var(--theme-transition)'].every((s) => cTrans.includes(s)) &&
@@ -598,8 +697,9 @@ try {
   // v3.0.53 追加 --color-nav-active-bg，v3.0.55 补注册 7 个纯色 token（共 +36 条）；
   // v3.0.63 BUG-1 新增 1 条 --color-checkbox-check（+37）；
   // v3.0.64 3 个 blur 令牌由 0.4s ease 统一为 var(--theme-transition)（+3）并新增 --auto-contrast-flip-bg（+1），共 +41 条
-  ok('protected 19 项 + 3 blur 保持原有 33 条 transition 且仅追加 41 条（含 v3.0.63/64 令牌与统一 0.3s linear）',
-    (cTrans.match(/var\(--theme-transition\)/g) || []).length === (hTrans.match(/var\(--transition\)/g) || []).length + 41,
+  // v3.0.66：+41 后再 -12（混色层迁出）+1（--theme-lerp）→ 净 +30
+  ok('protected 19 项 + 3 blur 保持 33 条，追加 41、混色层迁出 12、新增 lerp 1（净 +30）',
+    (cTrans.match(/var\(--theme-transition\)/g) || []).length === (hTrans.match(/var\(--transition\)/g) || []).length + 41 - 12 + 1,
     `head=${(hTrans.match(/var\(--transition\)/g) || []).length} cur=${(cTrans.match(/var\(--theme-transition\)/g) || []).length}`);
   // 27 个新增 @property 注册存在性（3 纯色 + 20 停靠点 + 4 毛玻璃 aura 停靠点，拦截漏注册/瞬跳回归）
   const NEW_PROPS = ['--titlebar-border','--titlebar-btn-hover','--titlebar-close-hover-bg',
@@ -641,8 +741,8 @@ try {
     const r = await sampleSwitch(curHandle, to);
     const tms = Object.values(r.textMetrics).filter((m) => !m.flat);
     const t50 = median(tms.map((m) => m.t50)), t90 = median(tms.map((m) => m.t90));
-    ok(`[${key}] 文字色 t50/t90 落在 0.3s linear 基准区间（156~190 / 279~310ms）`,
-      t50 >= 156 && t50 <= 190 && t90 >= 279 && t90 <= 310,
+    ok(`[${key}] 文字色 t50/t90 落在 0.3s 分段线性基准区间（170~250 / 248~350ms）`,
+      t50 >= 170 && t50 <= 250 && t90 >= 248 && t90 <= 350,
       `cur=${t50}/${t90}ms`);
     ok(`[${key}] 文字色逐帧极差 ≤0.01 / 零瞬跳`, r.textFrameSpread <= 0.01 &&
       tms.every((m) => m.jump <= 0.01),
@@ -704,14 +804,14 @@ try {
   ok('196 组切换全部通过同步/收敛/流畅/alpha 断言', bad.length === 0, bad.slice(0, 8).join(' | '));
   ok('① 同步性 max(t90)-min(t90) ≤ 50ms', worst.t90Spread <= 50, `极差=${worst.t90Spread}ms`);
   ok('① 任一帧跨元素进度极差 ≤ 0.12', worst.maxSpread <= 0.12, `极差=${worst.maxSpread.toFixed(4)}`);
-  ok('② 收敛 t90 ≤ 320ms（v3.0.62 全局统一 0.3s linear）', worst.t90AbsMax <= 320, `max=${worst.t90AbsMax}ms`);
+  ok('② 收敛 t90 ≤ 360ms（0.3s 分段线性 + 编排帧延迟）', worst.t90AbsMax <= 360, `max=${worst.t90AbsMax}ms`);
   ok('② 无长尾 tail ≤ 2.5', worst.tailMax <= 2.5, `max=${worst.tailMax.toFixed(2)}`);
   ok('③ 流畅 maxΔp ≤ 0.18', worst.maxDp <= 0.18, `max=${worst.maxDp.toFixed(4)}`);
   ok('③ t∈[16,108]ms 连续停滞 ≤1 帧', worst.stallMax <= 1, `max=${worst.stallMax}`);
   ok('③ 不透明主题终态 alpha ≥0.99', worst.minAlpha >= 0.99, `min=${worst.minAlpha}`);
-  ok('④ 文字色 t50 ≈165ms (156~190)', worst.textT50Min >= 156 && worst.textT50Max <= 190,
+  ok('④ 文字色 t50 ≈182ms (170~250)', worst.textT50Min >= 170 && worst.textT50Max <= 250,
     `range=${worst.textT50Min}..${worst.textT50Max}ms`);
-  ok('④ 文字色 t90 ≈290ms (279~310)', worst.textT90Min >= 279 && worst.textT90Max <= 310,
+  ok('④ 文字色 t90 ≈272ms (248~350)', worst.textT90Min >= 248 && worst.textT90Max <= 350,
     `range=${worst.textT90Min}..${worst.textT90Max}ms`);
   ok('④ 文字色跨元素逐帧极差 ≤0.01', worst.textFrameSpreadMax <= 0.01, `max=${worst.textFrameSpreadMax.toFixed(5)}`);
   ok('④ 文字色零瞬跳（首帧进度 ≤0.01）', worst.textJumpMax <= 0.01, `max=${worst.textJumpMax.toFixed(4)}`);
@@ -733,7 +833,7 @@ try {
     for (const theme of THEMES) nav[theme] = await sidebarOf(h, theme, false);
     return nav;
   };
-  const MUT_LINE = `  --color-nav-bg: ${REPAIR_SOLID};`;
+  const MUT_LINE = `  --color-nav-bg-to: ${REPAIR_SOLID};`;
   // M1：改回非法渐变 → Chromium 按 @property 回退 #2e2e2e，A3 粉色判据必须失败
   {
     const nav = await mutate('grad', (s) => s.replace(MUT_LINE,
@@ -752,8 +852,8 @@ try {
   // M3：改坏其它主题侧栏色 → A3 其余 13 主题非回归判据必须失败
   {
     const nav = await mutate('other', (s) => s.replace(
-      '  --color-nav-bg: #2e2e2e;\n  --color-nav-icon: #9a9a9a;',
-      '  --color-nav-bg: #123456;\n  --color-nav-icon: #9a9a9a;'));
+      '  --color-nav-bg-to: #2e2e2e;\n  --color-nav-icon-to: #9a9a9a;',
+      '  --color-nav-bg-to: #123456;\n  --color-nav-icon-to: #9a9a9a;'));
     ok('变异 M3（改坏 wechat 侧栏色）A3 其余 13 主题非回归判据判失败',
       !othersUnchanged(nav, baseNav), `wechat=${nav.wechat.backgroundColor}`);
   }

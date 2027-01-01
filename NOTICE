@@ -126,4 +126,14 @@ MIT 许可，`Copyright (c) 2026 powerycy`。详见 [`ASSETS-LICENSES.md`](./ASS
 
 ---
 
+## 八、内置离线语音识别（v3.0.66 起）
+
+随安装包内置 [`dkaraush/tinyasr`](https://github.com/dkaraush/tinyasr) 的 WebAssembly 库与
+[`TelegramMessenger/TinyASR`](https://huggingface.co/TelegramMessenger/TinyASR) 中文模型，
+**Apache License 2.0**（全文见 `resources/tinyasr/LICENSE`）。模型训练语料主要为
+YODAS v3（ESPnet，CC BY 3.0）；语音活动检测使用 Silero VAD（MIT）。
+以上均为未修改的第三方依赖，念语不主张其著作权。详见 [`ASSETS-LICENSES.md`](./ASSETS-LICENSES.md) §2.2。
+
+---
+
 **如有许可合规疑问，请提交 issue。**

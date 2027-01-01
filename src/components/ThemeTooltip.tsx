@@ -152,6 +152,15 @@ export function computeTooltipPosition(
 
 const TitleTooltipHost: React.FC = () => {
   const [tip, setTip] = useState<TipState | null>(null);
+  // v3.0.66：缩回期间继续渲染最后一次的气泡内容与坐标。
+  // 旧实现 hide() 立即 setTip(null) + pos.reset()，渲染守卫 `!tip` 直接卸载 DOM ——
+  // useRetract 的 .leaving 缩回动画**从未真正播出**（全软件 data-custom-title 气泡
+  // 都是「瞬间消失」）。现在 hide 只置空 tip，渲染走 lastTipRef；pos 保持当前坐标
+  // 淡出，重新弹出时由 schedule 的 fresh-show 分支 reset，保证仍从锚点原位弹出。
+  const tipRef = useRef<TipState | null>(null);
+  tipRef.current = tip;
+  const lastTipRef = useRef<TipState | null>(null);
+  if (tip) lastTipRef.current = tip;
   // v3.0.62：换位置时先播 .leaving linear 缩回，缩回完再更新坐标重播弹出，不瞬移
   const pos = useAnimatedReposition<{ x: number; y: number; placement: TooltipPlacement }>('ctxmenu', 150);
   const ui = useRetract(tip ? true : null);
@@ -173,8 +182,9 @@ const TitleTooltipHost: React.FC = () => {
   const hide = () => {
     clearTimer();
     activeRef.current = null;
+    // v3.0.66：只清 tip（渲染走 lastTipRef + ui.leaving），不再 pos.reset() ——
+    // 缩回动画需要沿用当前坐标淡出；下次全新弹出时由 schedule 分支 reset。
     setTip(null);
-    pos.reset();
   };
 
   // 真实渲染尺寸 -> 同帧定位（useLayoutEffect 在浏览器绘制前提交，首帧不闪跳）
@@ -235,6 +245,9 @@ const TitleTooltipHost: React.FC = () => {
       const zone = (el.closest('[data-zone]')?.getAttribute('data-zone') as TooltipZone) || 'DEFAULT';
       timerRef.current = window.setTimeout(() => {
         const r = el.getBoundingClientRect();
+        // v3.0.66：全新一次弹出（上一条气泡已关闭或缩回中）先清掉旧定位缓存，
+        // 保证气泡仍从锚点原位 linear 弹出（hide 不再 reset，重开职责移到这里）。
+        if (!tipRef.current) pos.reset();
         setTip({
           text,
           anchor: { left: r.left, top: r.top, bottom: r.bottom, width: r.width, height: r.height },
@@ -314,14 +327,17 @@ const TitleTooltipHost: React.FC = () => {
     };
   }, []);
 
-  if (!ui.shown || !tip) return null;
+  if (!ui.shown) return null;
+  // v3.0.66：缩回期间（tip 已置空、ui.leaving=true）继续渲染最后一次的气泡内容
+  const visibleTip = tip ?? lastTipRef.current;
+  if (!visibleTip) return null;
 
   // v3.0.63 BUG-2：箭头沿气泡边的落点动态对齐锚点中心（并钳制在气泡内，避免滑出边角），
   // 覆盖停靠档横向滑动 / 视口钳制导致的 50% 固定中心不对准问题。
   const tipW = tipElRef.current?.offsetWidth || 0;
   const tipH = tipElRef.current?.offsetHeight || 0;
-  const anchorCx = tip.anchor.left + tip.anchor.width / 2;
-  const anchorCy = tip.anchor.top + tip.anchor.height / 2;
+  const anchorCx = visibleTip.anchor.left + visibleTip.anchor.width / 2;
+  const anchorCy = visibleTip.anchor.top + visibleTip.anchor.height / 2;
   const arrowX = pos.current && tipW > 0
     ? Math.max(12, Math.min(tipW - 12, anchorCx - pos.current.x))
     : null;
@@ -344,7 +360,7 @@ const TitleTooltipHost: React.FC = () => {
       }}
     >
       <span className="theme-tooltip-arrow" />
-      {tip.text}
+      {visibleTip.text}
     </div>,
     document.body
   );
