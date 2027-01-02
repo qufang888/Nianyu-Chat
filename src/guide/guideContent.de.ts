@@ -1015,5 +1015,20 @@ export const guideContent: GuideContent = {
         },
       ],
     },
+    {
+      id: 'guide-v3070',
+      title: 'v3.0.70 Stabileres Ziehen, Schließ-Animationen für Overlays und automatischer Wiederholungsversuch bei Netzstörungen',
+      kw: ['ziehen', 'Teleport', 'Ruckeln', 'Zeigererfassung', 'Nachrichten suchen', 'Zufallsereignis', 'Tutorial', 'Schnellimport', 'Schließ-Animation', 'Netzwerk', 'Wiederholungsversuch', 'ECONNRESET'],
+      body: [
+        {
+          type: 'ul',
+          items: [
+            '**Stabileres Ziehen (kein Teleportieren mehr bei schnellem Ziehen)**: Das Ziehen der Titelleiste von Haupt-/Mini-Fenster verwendet nun eine systemweite Zeigererfassung. Beim schnellen Ziehen reißt der Ereignisstrom nicht mehr ab, wenn der Cursor kurz das Fenster verlässt – das Fenster folgt durchgehend, ohne einzufrieren oder zu springen. Ziehgefühl (1:1-Verfolgung, keine Zusatzlatenz) sowie Doppelklick-Maximieren/Wiederherstellen bleiben unverändert.',
+            '**Schließ-Animationen für Overlays ergänzt (Nachrichtensuche, Zufallsereignis usw.)**: Das Panel „Nachrichten suchen" im Hauptfenster, der Zufallsereignis-Dialog, das Tutorial, das Schnellimport-Overlay für hineingezogene Dateien und der Ablage-Hinweis für Sicherung/Wiederherstellung spielen beim Schließen nun eine lineare Schließ-Animation von ca. 160 ms ab, bevor sie verschwinden – symmetrisch zum Einblenden. Alle unterliegen der 3-stufigen Animationssteuerung und dem Geschwindigkeitsfaktor.',
+            '**Automatischer Wiederholungsversuch bei Netzstörungen**: Schlägt eine Modellanfrage vor Erhalt der Antwort wegen eines vorübergehenden Netzfehlers fehl (z. B. ECONNRESET, unterbrochene Verbindung), wird sie automatisch bis zu 2-mal wiederholt (im Abstand von ca. 0,6 s / 1,2 s). Zufallsereignisse und proaktive Nachrichten scheitern nicht mehr an einer einzelnen Störung; nach Erhalt einer Antwort wird nie erneut gesendet, und Benutzerabbruch/Zeitüberschreitung lösen keinen Wiederholungsversuch aus.',
+          ],
+        },
+      ],
+    },
   ],
 };

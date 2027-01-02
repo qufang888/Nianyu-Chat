@@ -1016,5 +1016,20 @@ export const guideContent: GuideContent = {
         },
       ],
     },
+    {
+      id: 'guide-v3070',
+      title: 'v3.0.70 Arrastre más estable, animaciones de cierre en las superposiciones y reintento automático ante cortes de red',
+      kw: ['arrastrar', 'salto', 'tirones', 'captura del puntero', 'buscar mensajes', 'evento aleatorio', 'tutorial', 'importación rápida', 'animación de cierre', 'red', 'reintento', 'ECONNRESET'],
+      body: [
+        {
+          type: 'ul',
+          items: [
+            '**Arrastre más estable (sin saltos al arrastrar rápido)**: arrastrar la barra de título de la ventana principal/miniatura ahora usa captura del puntero a nivel de sistema. Durante un arrastre rápido, el flujo de eventos ya no se interrumpe cuando el cursor sale brevemente de los límites de la ventana: la ventana sigue al cursor todo el trayecto, sin congelarse ni saltar. La sensación de arrastre (seguimiento 1:1, sin latencia añadida) y el doble clic para maximizar/restaurar no cambian.',
+            '**Animaciones de cierre añadidas a las superposiciones (búsqueda de mensajes, eventos aleatorios, etc.)**: el panel «Buscar mensajes» de la ventana principal, el cuadro de evento aleatorio, el tutorial, la superposición de importación rápida de archivos arrastrados y la pista de arrastre de copia/restauración ahora reproducen una animación de cierre lineal de unos 160 ms antes de desaparecer, simétrica a su aparición; todas están sujetas al control maestro de animación (tres modos) y al multiplicador de velocidad.',
+            '**Reintento automático ante cortes de red**: cuando una solicitud al modelo falla antes de recibir respuesta por un error de red transitorio (p. ej. ECONNRESET, conexión cortada), se reintenta automáticamente hasta 2 veces (con unos 0,6 s / 1,2 s de intervalo); los eventos aleatorios y los mensajes proactivos ya no fallan por un solo tropiezo. Una vez recibida la respuesta nunca se repite la petición, y la interrupción del usuario o el tiempo de espera agotado no generan reintentos.',
+          ],
+        },
+      ],
+    },
   ],
 };

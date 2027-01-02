@@ -121,7 +121,8 @@ const readme = read('README.md');
 ok('README 顶部展示新圆角图标 docs/icon.png（96px）', /<p align="center"><img src="docs\/icon\.png" width="96" height="96" alt="念语图标"><\/p>/.test(readme) && fs.existsSync(path.join(ROOT, 'docs/icon.png')));
 ok('README 含 v3.0.69（圆角图标 + README 同步）与 v3.0.68（气泡与动画精修）段落', readme.includes('## v3.0.69') && readme.includes('圆角矩形') && readme.includes('## v3.0.68'));
 const pkg = JSON.parse(read('package.json'));
-ok('package.json 版本 3.0.69', pkg.version === '3.0.69');
+// v3.0.70 起：版本只增不减，断言放宽为 ≥ 3.0.69（与 v3068 闸门同口径），避免每次发版都要改本闸门。
+ok('package.json 版本 ≥ 3.0.69', /^3\.0\.(69|[7-9]\d|1\d\d+)$/.test(pkg.version) || pkg.version >= '3.0.70');
 ok('版本更新记录 / 使用说明 含 v3.0.69 记录', read('版本更新记录.md').includes('v3.0.69') && read('使用说明.md').includes('v3.0.69'));
 ok('硬编码清单登记 RADIUS_RATIO=0.225 与 docs/icon.png', read('硬编码清单.md').includes('RADIUS_RATIO') && read('硬编码清单.md').includes('docs/icon.png'));
 

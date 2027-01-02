@@ -3,6 +3,7 @@ import { api } from './ipc';
 import { TUTOR_ROLE_ID } from './builtinIds';
 import { useI18n } from './i18n/I18nContext';
 import { useTheme } from './theme/ThemeContext';
+import { useRetract } from './hooks/useRetract';
 import { Sidebar } from './components/Sidebar';
 import { ChatList } from './components/ChatList';
 import { RoleList } from './components/RoleList';
@@ -149,6 +150,9 @@ export default function App() {
   // ===== 快速导入（v2.3.51）：文件拖入窗口任意位置 → 识别角色卡/世界书/规则/插件并直接导入 =====
   // v2.3.97：改为「先预检 → 弹确认 → 再导入」。松手不再直接落库，误拖可以反悔。
   const [dropActive, setDropActive] = useState(false);
+  // v3.0.70：快速导入遮罩补缩回动画（'theme' 组，.quick-import-overlay 已登记）。
+  // 拖拽 enter/leave 抖动时延迟 160ms 卸载还能顺带消除遮罩闪烁。
+  const dropOverlayUi = useRetract(dropActive ? true : null, 160, 'theme');
   const [importTick, setImportTick] = useState(0); // 导入成功后重挂载联系人/资料库列表以刷新
   const dropDepth = useRef(0);
   // 预检弹窗状态（loading 时 result 为 null）
@@ -635,8 +639,8 @@ export default function App() {
         void handleQuickImport(e.dataTransfer.files);
       }}
     >
-      {dropActive && (
-        <div className="quick-import-overlay">
+      {dropOverlayUi.shown && (
+        <div className={`quick-import-overlay${dropOverlayUi.leaving ? ' leaving' : ''}`}>
           <div className="quick-import-card">📥 {t('quickimport.overlay')}</div>
         </div>
       )}
@@ -838,14 +842,14 @@ export default function App() {
       <QueueDock />
 {/* v2.3.48：更新提醒弹窗（仅主窗；每版本只弹一次，设置中可永久关闭提醒） */}
       <UpdatePopup />
-      {/* v2.3.90：新手引导（可跳过；与初始设置向导互斥，仅在「无人物卡」时出现） */}
-      {tutorialEligible && (
-        <TutorialOverlay
-          show
-          onClose={() => setTutorialDismissed(true)}
-          onGoToContacts={() => setView('contacts')}
-        />
-      )}
+      {/* v2.3.90：新手引导（可跳过；与初始设置向导互斥，仅在「无人物卡」时出现）。
+          v3.0.70：改为恒挂载 + show 控制 —— 组件内 useRetract 需要
+          在 show=false 后仍挂载一帧（160ms）以播完缩回动画。 */}
+      <TutorialOverlay
+        show={tutorialEligible}
+        onClose={() => setTutorialDismissed(true)}
+        onGoToContacts={() => setView('contacts')}
+      />
     </div>
     </div>
   );

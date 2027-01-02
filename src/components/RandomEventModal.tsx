@@ -11,6 +11,8 @@ export interface RandomEventData {
 interface Props {
   event?: RandomEventData | null;
   loading?: boolean;
+  /** v3.0.70：缩回（离场）阶段标记 —— 宿主经 useRetract 传入，挂 `.leaving` 播缩回动画。 */
+  leaving?: boolean;
   onChoose: (opt: { text: string; affinity: number; mood: string }) => void;
   onClose: () => void;
   onAutoChoose?: (opt: { text: string; affinity: number; mood: string }) => void;
@@ -18,7 +20,7 @@ interface Props {
 
 const TIMEOUT_SECONDS = 60;
 
-const RandomEventModal: React.FC<Props> = ({ event, loading, onChoose, onClose, onAutoChoose }) => {
+const RandomEventModal: React.FC<Props> = ({ event, loading, leaving, onChoose, onClose, onAutoChoose }) => {
   const { t } = useI18n();
   const [countdown, setCountdown] = useState(TIMEOUT_SECONDS);
   const modalRef = useRef<HTMLDivElement>(null);
@@ -87,8 +89,15 @@ const RandomEventModal: React.FC<Props> = ({ event, loading, onChoose, onClose, 
     : [];
 
   return (
-    <div className="event-overlay" onContextMenu={(e) => e.preventDefault()}>
-      <div className="event-modal" ref={modalRef} onClick={(e) => e.stopPropagation()}>
+    <div
+      className={`event-overlay${leaving ? ' leaving' : ''}`}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <div
+        className={`event-modal${leaving ? ' leaving' : ''}`}
+        ref={modalRef}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="event-modal-inner">
           {/* 标题栏 */}
           <div className="event-title">

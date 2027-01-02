@@ -1017,5 +1017,20 @@ export const guideContent: GuideContent = {
       ],
     },
 
+    {
+      id: 'guide-v3070',
+      title: 'v3.0.70 Arrasto mais estável, animações de recolhimento nas sobreposições e nova tentativa automática em instabilidades de rede',
+      kw: ['arrastar', 'teleporte', 'engasgo', 'captura do ponteiro', 'buscar mensagens', 'evento aleatório', 'tutorial', 'importação rápida', 'animação de recolhimento', 'rede', 'repetição', 'ECONNRESET'],
+      body: [
+        {
+          type: 'ul',
+          items: [
+            '**Arrasto mais estável (sem teleporte em arrastos rápidos)**: arrastar a barra de título das janelas principal/mini agora usa captura de ponteiro em nível de sistema. Durante arrastos rápidos, o fluxo de eventos não é mais interrompido quando o cursor sai brevemente dos limites da janela: a janela segue o cursor o tempo todo, sem travar nem pular. A sensação de arrasto (acompanhamento 1:1, latência zero) e o duplo clique para maximizar/restaurar permanecem inalterados.',
+            '**Animações de recolhimento adicionadas às sobreposições (busca de mensagens, eventos aleatórios etc.)**: o painel “Buscar mensagens” da janela principal, a caixa de evento aleatório, o tutorial, a sobreposição de importação rápida de arquivos arrastados e a dica de arrasto de backup/restauração agora reproduzem uma animação de recolhimento linear de cerca de 160 ms antes de desaparecer, simétrica à entrada; todas são controladas pelo seletor mestre de animações (três modos) e pelo multiplicador de velocidade.',
+            '**Nova tentativa automática em instabilidades de rede**: quando uma solicitação ao modelo falha antes de receber resposta por um erro de rede transitório (ex.: ECONNRESET, conexão interrompida), ela é repetida automaticamente até 2 vezes (com intervalos de cerca de 0,6 s / 1,2 s); eventos aleatórios e mensagens proativas não falham mais por uma única instabilidade. Após receber a resposta, a solicitação nunca é repetida, e a interrupção do usuário ou o tempo limite não geram novas tentativas.',
+          ],
+        },
+      ],
+    },
   ],
 };

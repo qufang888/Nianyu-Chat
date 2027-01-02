@@ -1023,5 +1023,20 @@ export const guideContent: GuideContent = {
         },
       ],
     },
+    {
+      id: 'guide-v3070',
+      title: 'v3.0.70 Steadier dragging, overlay retract animations, and auto-retry on network hiccups',
+      kw: ['drag', 'teleport', 'stutter', 'pointer capture', 'find messages', 'random event', 'tutorial', 'quick import', 'retract animation', 'network', 'retry', 'ECONNRESET'],
+      body: [
+        {
+          type: 'ul',
+          items: [
+            '**Steadier dragging (no more teleporting on fast drags)**: dragging the main/mini window title bar now uses system-level pointer capture. During fast drags the event stream no longer breaks when the cursor briefly leaves the window bounds, so the window follows the cursor the whole way without freezing and jumping; the dragging feel (1:1 tracking, zero batching latency) and double-click maximize/restore behavior are unchanged.',
+            '**Retract animations added to overlays (message search, random-event dialogs, etc.)**: the main-window Find Messages panel, the random event dialog, the tutorial, the quick-import overlay for dragged-in files, and the backup/restore drop hint all play a ~160 ms linear retract animation before disappearing, matching their pop-in; all are governed by the animation master switch (three modes) and the animation speed multiplier.',
+            '**Auto-retry on network hiccups**: model requests that fail before a response arrives due to transient network errors (e.g. ECONNRESET, connection cut by an intermediary) are retried automatically up to 2 times (about 0.6s / 1.2s apart), so random events and proactive messages no longer fail on a single hiccup; once a response arrives, the request is never repeated, and user interruption/timeout is not retried.',
+          ],
+        },
+      ],
+    },
   ],
 };

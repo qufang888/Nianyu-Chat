@@ -4,6 +4,7 @@ import { useI18n } from '../i18n/I18nContext';
 import { api } from '../ipc';
 import { compareVersions } from '../utils/versionCompare';
 import { backupBus } from '../utils/backupBus';
+import { useRetract } from '../hooks/useRetract';
 import type { PortableCreateResult, RestoreRequest } from '../types';
 import PassphraseDialog from './PassphraseDialog';
 import { useToast, ToastView } from './Toast';
@@ -32,6 +33,8 @@ const BackupRestoreHost: React.FC = () => {
   const [processing, setProcessing] = useState(false);
 
   const [dragActive, setDragActive] = useState(false);
+  // v3.0.70：还原拖放遮罩补缩回动画（'theme' 组，.quick-import-overlay 已登记）
+  const dropOverlayUi = useRetract(dragActive ? true : null, 160, 'theme');
   const [passOpen, setPassOpen] = useState(false);
   const [passErr, setPassErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -188,9 +191,9 @@ const BackupRestoreHost: React.FC = () => {
   }, [finish]);
 
   const overlay =
-    dragActive && !passOpen
+    dropOverlayUi.shown && !passOpen
       ? createPortal(
-          <div className="quick-import-overlay backup-drop-overlay">
+          <div className={`quick-import-overlay backup-drop-overlay${dropOverlayUi.leaving ? ' leaving' : ''}`}>
             <div className="quick-import-card">{t('settings.restoreDropHint')}</div>
           </div>,
           document.body

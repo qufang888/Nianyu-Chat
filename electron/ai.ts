@@ -54,6 +54,99 @@ export function httpStatusToCode(status?: number): string {
   return 'exception';
 }
 
+// ===== v3.0.70 瞬态网络错误自动重试（ECONNRESET 等，改动需同步《硬编码清单.md》）=====
+// 背景：Node undici 的 keep-alive 连接会被中间设备/服务端掐断（ECONNRESET），下一个请求
+// 在旧 socket 上发出即失败。随机事件/主动消息走非流式一次请求，一断即失败，换模型无用。
+// 对策：仅在「拿到响应前」且错误为瞬态网络错误时重试连接阶段；一旦拿到 Response
+// （含 4xx/5xx）绝不重试；流式请求拿到 Response 后的读流错误也不重试（避免内容重复）。
+
+/** 判定为瞬态、值得重试的网络层错误码（undici cause.code / err.code）。 */
+const TRANSIENT_NET_CODES = new Set([
+  'ECONNRESET',
+  'ECONNABORTED',
+  'ETIMEDOUT',
+  'EPIPE',
+  'ECONNREFUSED',
+  'UND_ERR_SOCKET',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_REQ_CONTENT_LENGTH_MISMATCH',
+]);
+
+/** 重试退避序列（毫秒）：第 1 次重试前等 600ms，第 2 次前等 1200ms。 */
+const TRANSIENT_RETRY_BACKOFF_MS = [600, 1200];
+/** 连接阶段最大额外重试次数（总尝试 = 1 + 该值）。 */
+const TRANSIENT_RETRY_MAX_EXTRA = 2;
+
+/** 判断一个 fetch 抛出的错误是否为瞬态网络错误（可安全重试）。 */
+export function isTransientNetError(err: unknown): boolean {
+  const e = err as (Error & { cause?: unknown; code?: string; name?: string }) | null | undefined;
+  if (!e) return false;
+  // 主动中止（用户打断 / 超时）永不重试
+  if (e.name === 'AbortError') return false;
+  const cause = e.cause as (Error & { code?: string }) | null | undefined;
+  const code = (cause?.code as string) || (e.code as string) || '';
+  if (code && TRANSIENT_NET_CODES.has(code)) return true;
+  // 「socket hang up / network error」是真网络断连的明确措辞；「fetch failed」是
+  // undici 的笼统包装、裸「network」一词可能出现在任何非网络错误的 message 里 ——
+  // 两者都必须依赖 cause.code 命中上方集合才算瞬态（否则编程错误会被白试 3 次）。
+  const msg = String(e.message || '');
+  const causeMsg = String(cause?.message || '');
+  if (/socket hang up|network error/i.test(msg) || /socket hang up|network error/i.test(causeMsg)) return true;
+  return false;
+}
+
+/**
+ * fetch 连接阶段瞬态重试包装。
+ * - 仅当 `fetch()` 在拿到响应前抛错且 {@link isTransientNetError} 判定瞬态时重试；
+ * - 一旦拿到 Response（含 4xx/5xx）立即返回，绝不重试；
+ * - 退避等待与重试都尊重 `init.signal`：已 abort 则立即抛原错误，不等待不重试；
+ * - 最多额外尝试 {@link TRANSIENT_RETRY_MAX_EXTRA} 次，退避按 {@link TRANSIENT_RETRY_BACKOFF_MS}。
+ * 不注入/不修改任何请求头与请求体 —— 只包装连接阶段的行为。
+ */
+export async function fetchWithRetry(
+  input: Parameters<typeof fetch>[0],
+  init?: Parameters<typeof fetch>[1]
+): Promise<Response> {
+  const signal = init?.signal ?? null;
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= TRANSIENT_RETRY_MAX_EXTRA; attempt++) {
+    if (attempt > 0) {
+      // 已中止：不等待不重试，抛上一次的原错误
+      if (signal?.aborted) throw lastErr;
+      const backoff = TRANSIENT_RETRY_BACKOFF_MS[
+        Math.min(attempt - 1, TRANSIENT_RETRY_BACKOFF_MS.length - 1)
+      ];
+      console.warn(
+        `[ai.net] 瞬态网络错误，${backoff}ms 后进行第 ${attempt}/${TRANSIENT_RETRY_MAX_EXTRA} 次重试`,
+        lastErr instanceof Error ? `${lastErr.name}: ${lastErr.message}` : lastErr
+      );
+      // 退避等待同样尊重 abort：等待中被中止则立刻抛出，不再重试
+      await new Promise<void>((resolve, reject) => {
+        const t = setTimeout(resolve, backoff);
+        if (signal) {
+          const onAbort = () => {
+            clearTimeout(t);
+            reject(lastErr);
+          };
+          if (signal.aborted) onAbort();
+          else signal.addEventListener('abort', onAbort, { once: true });
+        }
+      });
+      if (signal?.aborted) throw lastErr;
+    }
+    try {
+      return await fetch(input, init);
+    } catch (err) {
+      lastErr = err;
+      // 主动中止（用户打断 / 超时）与非瞬态错误（含编程错误）立刻抛出
+      if (signal?.aborted) throw err;
+      if (!isTransientNetError(err)) throw err;
+      // 瞬态错误 → 继续下一轮
+    }
+  }
+  throw lastErr;
+}
+
 // ===== AI 自动补全提示词（生图 / 生视频）系统提示词与输出上限 =====
 // 调用默认模型，把用户的简短想法扩展成完整可用的英文提示词；受 QPS 限速约束（见 main.ts prompts:autocomplete）
 export const AUTOCOMPLETE_SYS_PROMPT_IMAGE =
@@ -601,7 +694,7 @@ async function queryGemini(
 ): Promise<AIResult> {
   const ev = makeUsageEvent(cfg, newUsageRequestId());
   usageEvents.push(ev); // 先占位：即使 fetch 抛错/中断也有唯一 request_id 落账
-  const resp = await fetch(geminiEndpoint(cfg, 'generateContent'), {
+  const resp = await fetchWithRetry(geminiEndpoint(cfg, 'generateContent'), {
     method: 'POST',
     headers: geminiHeaders(cfg),
     body: JSON.stringify(geminiBody(cfg, messages, maxTokens)),
@@ -640,7 +733,7 @@ async function streamGemini(
   const ev = makeUsageEvent(cfg, newUsageRequestId());
   usageEvents.push(ev);
   const usageChunks: unknown[] = [];
-  const resp = await fetch(geminiEndpoint(cfg, 'streamGenerateContent', true), {
+  const resp = await fetchWithRetry(geminiEndpoint(cfg, 'streamGenerateContent', true), {
     method: 'POST',
     headers: geminiHeaders(cfg),
     body: JSON.stringify(geminiBody(cfg, messages, maxTokens)),
@@ -765,7 +858,8 @@ async function queryOpenAILike(
     // 每轮 HTTP 请求独立 request_id 与独立账目（工具多轮绝不 += 合并成一个假请求）
     const ev = makeUsageEvent(cfg, newUsageRequestId());
     usageEvents.push(ev);
-    const resp = await fetch(joinUrl(cfg.baseUrl, '/chat/completions'), {
+    // v3.0.70：连接阶段瞬态网络错误自动重试（ECONNRESET 等；拿到 Response 后不重试）
+    const resp = await fetchWithRetry(joinUrl(cfg.baseUrl, '/chat/completions'), {
       method: 'POST',
       headers: h,
       body: JSON.stringify(bodyObj),
@@ -858,7 +952,9 @@ export async function streamAI(
     const ev = makeUsageEvent(cfg, newUsageRequestId());
     usageEvents.push(ev);
     const usageChunks: unknown[] = [];
-    const resp = await fetch(joinUrl(cfg.baseUrl, '/chat/completions'), {
+    // v3.0.70：连接阶段瞬态网络错误自动重试（ECONNRESET 等）。
+    // 重试只覆盖「响应头到达前」：拿到 Response 后任何读流错误都不重试（避免内容重复下发）。
+    const resp = await fetchWithRetry(joinUrl(cfg.baseUrl, '/chat/completions'), {
       method: 'POST',
       headers: h,
       body: JSON.stringify((() => {
@@ -1007,7 +1103,8 @@ async function queryAnthropic(
   applyCustomHeaders(ah, cfg);
   const ev = makeUsageEvent(cfg, newUsageRequestId());
   usageEvents.push(ev);
-  const resp = await fetch(`${cfg.baseUrl}/messages`, {
+  // v3.0.70：连接阶段瞬态网络错误自动重试（ECONNRESET 等；拿到 Response 后不重试）
+  const resp = await fetchWithRetry(`${cfg.baseUrl}/messages`, {
     method: 'POST',
     headers: ah,
     body: JSON.stringify((() => {

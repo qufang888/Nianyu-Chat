@@ -3115,6 +3115,17 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
   flex: 1;
   min-height: 0;
 }
+/* v3.0.70：随机事件弹窗补缩回动画（此前只有弹入，关闭瞬间消失）。
+   配合 hooks/useRetract：关闭时先加 `.leaving` 播放动画（forwards 保持末态），
+   160ms 后组件才卸载 DOM。遮罩淡出（maskFadeOut）+ 卡片缩回（popupLinearOut），
+   与 .modal 三件套 / 人物选择弹层同款范式；均归 theme 组受动画总控。 */
+.event-overlay.leaving {
+  animation: maskFadeOut calc(0.15s * var(--anim-speed, 1)) linear forwards;
+  pointer-events: none;
+}
+.event-modal.leaving {
+  animation: popupLinearOut calc(0.15s * var(--anim-speed, 1)) linear forwards;
+}
 .event-modal .event-title {
   display: flex;
   align-items: center;
@@ -5922,6 +5933,11 @@ body.cursor-hidden ::-webkit-scrollbar-thumb {
 body.ny-drop-chat .quick-import-overlay {
   display: none;
 }
+/* v3.0.70：快速导入遮罩补缩回动画（配合 hooks/useRetract，'theme' 组）。
+   全屏遮罩类元素位移无意义，缩回只做淡出（maskFadeOut），与 .modal-mask 同理。 */
+.quick-import-overlay.leaving {
+  animation: maskFadeOut calc(0.15s * var(--anim-speed, 1)) linear forwards;
+}
 /* 毛玻璃主题：拖放提示浮层同步加深，保证文字可读 */
 [data-glass='on'] .drop-hint,
 [data-glass='on'] .quick-import-card {
@@ -6430,6 +6446,30 @@ html[data-anim-off~='panel'] .msg-action-divider {
   to {
     opacity: 1;
     transform: translate(-50%, -50%);
+  }
+}
+/* v3.0.70：新手引导补缩回动画（此前只有弹入，关闭瞬间消失）。
+   配合 hooks/useRetract（'tutorial' 组）：关闭时先加 `.leaving` 播放动画再卸载。
+   遮罩面板淡出 + 普通卡片缩回用通用关键帧；居中卡片必须保留 translate(-50%,-50%)
+   偏移（与 tutorialCardInCenter 对称，写独立 tutorialCardOutCenter），否则末帧会跳位。 */
+.tutorial-mask.leaving {
+  animation: maskFadeOut calc(0.15s * var(--anim-speed, 1)) linear forwards;
+  pointer-events: none;
+}
+.tutorial-card.leaving {
+  animation: popupLinearOut calc(0.15s * var(--anim-speed, 1)) linear forwards;
+}
+.tutorial-card-center.leaving {
+  animation: tutorialCardOutCenter calc(0.15s * var(--anim-speed, 1)) linear forwards;
+}
+@keyframes tutorialCardOutCenter {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% - 8px));
   }
 }
 /* v2.3.97：原 keyframes tutorialCardIn 已删除 —— .tutorial-card 改用通用的

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../ipc';
 import { useI18n } from '../i18n/I18nContext';
+import { useRetract } from '../hooks/useRetract';
 import type { Role } from '../types';
 
 /**
@@ -48,6 +49,11 @@ const POLL_INTERVAL = 1500;
 export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({ show, onClose, onGoToContacts }) => {
   const { t } = useI18n();
 
+  // v3.0.70：缩回动画 —— 关闭时先给遮罩/卡片挂 `.leaving` 播 160ms linear 缩回再卸载。
+  // 'tutorial' 组（.tutorial-mask/.tutorial-card/.tutorial-card-center 已登记）受动画总控。
+  // 宿主（App.tsx）恒挂载本组件、用 show 控制显隐，故本 Hook 能撑住离场阶段。
+  const retract = useRetract(show ? true : null, 160, 'tutorial');
+
   const [step, setStep] = useState<Step>(0);
   const [roles, setRoles] = useState<Role[]>([]);
   const [rect, setRect] = useState<SpotRect | null>(null);
@@ -89,16 +95,16 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({ show, onClose,
   // 卸载时清理「完成卡片」的延时器
   useEffect(() => () => window.clearTimeout(doneTimerRef.current), []);
 
-  // 关闭时复位内部状态，便于下次重新运行
+  // 关闭时复位内部状态，便于下次重新运行（缩回动画在途时暂不复位，避免淡出内容闪变）
   useEffect(() => {
-    if (show) return;
+    if (show || retract.shown) return;
     setStep(0);
     setRoles([]);
     setRect(null);
     setFinished(false);
     persistedRef.current = false;
     goContactsRef.current = false;
-  }, [show]);
+  }, [show, retract.shown]);
 
   // ===== 步骤 1：轮询人物卡数量，> 0 即自动进入步骤 2 =====
   useEffect(() => {
@@ -211,14 +217,14 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({ show, onClose,
     };
   }, [show, step, roles]);
 
-  if (!show) return null;
+  if (!retract.shown) return null;
 
   // ===== 完成态：不再高亮任何元素，只展示 congratulations =====
   if (finished) {
     return (
       <div className="tutorial-root">
-        <div className="tutorial-mask tutorial-mask-full" />
-        <div className="tutorial-card tutorial-card-center">
+        <div className={`tutorial-mask tutorial-mask-full${retract.leaving ? ' leaving' : ''}`} />
+        <div className={`tutorial-card tutorial-card-center${retract.leaving ? ' leaving' : ''}`}>
           <div className="tutorial-done-emoji">🎉</div>
           <div className="tutorial-title">{t('tutorial.doneTitle')}</div>
           <div className="tutorial-body">{t('tutorial.doneBody')}</div>
@@ -289,7 +295,7 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({ show, onClose,
       {hasSpot && (
         <>
           {maskPanels.map((p) => (
-            <div key={p.key} className="tutorial-mask" style={p.style} />
+            <div key={p.key} className={`tutorial-mask${retract.leaving ? ' leaving' : ''}`} style={p.style} />
           ))}
           <div
             className="tutorial-ring"
@@ -298,7 +304,7 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({ show, onClose,
         </>
       )}
 
-      <div className="tutorial-card" style={{ left: cardLeft, top: cardTop, width: CARD_WIDTH }}>
+      <div className={`tutorial-card${retract.leaving ? ' leaving' : ''}`} style={{ left: cardLeft, top: cardTop, width: CARD_WIDTH }}>
         <div className="tutorial-head">
           <span className="tutorial-step">
             {t('tutorial.step', { cur: step + 1, total: 2 })}

@@ -1015,5 +1015,20 @@ export const guideContent: GuideContent = {
         },
       ],
     },
+    {
+      id: 'guide-v3070',
+      title: 'v3.0.70 Glissement plus stable, animations de fermeture des surcouches et nouvelle tentative automatique en cas de coupure réseau',
+      kw: ['glisser', 'déplacement', 'saccade', 'capture du pointeur', 'rechercher des messages', 'événement aléatoire', 'tutoriel', 'import rapide', 'animation de fermeture', 'réseau', 'nouvelle tentative', 'ECONNRESET'],
+      body: [
+        {
+          type: 'ul',
+          items: [
+            '**Glissement plus stable (plus de saut lors des glissements rapides)** : le glissement de la barre de titre des fenêtres principale/mini utilise désormais la capture système du pointeur. Pendant un glissement rapide, le flux d’événements ne s’interrompt plus lorsque le curseur sort brièvement des limites de la fenêtre : la fenêtre suit le curseur du début à la fin, sans gel ni saut. La sensation de glissement (suivi 1:1, latence nulle) et le double-clic maximiser/restaurer restent inchangés.',
+            '**Animations de fermeture ajoutées aux surcouches (recherche de messages, événements aléatoires, etc.)** : le panneau « Rechercher des messages » de la fenêtre principale, la boîte de dialogue d’événement aléatoire, le tutoriel, la surcouche d’import rapide des fichiers déposés et l’indication de dépôt de sauvegarde/restauration jouent désormais une animation de fermeture linéaire d’environ 160 ms avant de disparaître, en symétrie avec leur apparition ; toutes sont régies par le contrôle global des animations (trois modes) et le multiplicateur de vitesse.',
+            '**Nouvelle tentative automatique en cas de coupure réseau** : lorsqu’une requête au modèle échoue avant d’obtenir une réponse à cause d’une erreur réseau transitoire (ex. ECONNRESET, connexion coupée), elle est retentée automatiquement jusqu’à 2 fois (à environ 0,6 s / 1,2 s d’intervalle) ; les événements aléatoires et les messages proactifs ne échouent donc plus à la première secousse. Une fois la réponse obtenue, la requête n’est jamais répétée, et l’interruption utilisateur / le délai d’attente dépassé ne déclenchent pas de nouvelle tentative.',
+          ],
+        },
+      ],
+    },
   ],
 };

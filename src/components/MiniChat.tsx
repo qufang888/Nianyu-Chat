@@ -407,6 +407,17 @@ export const MiniChat: React.FC = () => {
   // 用户明确要求删除动画（不是关闭），消息行现在直接显示，无任何入场派生逻辑。
   const [eventState, setEventState] = useState<RandomEventData | null>(() => (chatKey ? getEventStore(chatKey).event : null));
   const [eventLoading, setEventLoading] = useState(() => (chatKey ? getEventStore(chatKey).loading : false));
+  // v3.0.70：随机事件弹窗补缩回动画。useRetract 值承载完整渲染数据（event + loading），
+  // 缩回期间保留最后一次非空值 → 淡出时内容不闪变空壳；'theme' 组受动画总控。
+  // payload 必须 useMemo 稳定身份（useRetract 以引用相等判断「重新打开」）。
+  const eventRetractPayload = useMemo(
+    () =>
+      (eventState || eventLoading)
+        ? { event: eventState, loading: Boolean(eventLoading && !eventState) }
+        : null,
+    [eventState, eventLoading]
+  );
+  const eventRetract = useRetract(eventRetractPayload, 160, 'theme');
   const eventStateRef = useRef(eventState);
   const eventLoadingRef = useRef(eventLoading);
   eventStateRef.current = eventState;
@@ -3269,10 +3280,11 @@ export const MiniChat: React.FC = () => {
       {/* 好感度变化提示（与主界面一致） */}
       {affinityUi.shown && <div className={`affinity-pop${affinityUi.leaving ? ' leaving' : ''}`}>{affinityPop}</div>}
 
-      {(eventState || eventLoading) && (
+      {eventRetract.shown && (
         <RandomEventModal
-          event={eventState}
-          loading={eventLoading && !eventState}
+          event={eventRetract.shown.event}
+          loading={eventRetract.shown.loading}
+          leaving={eventRetract.leaving}
           onChoose={(opt) => chooseOption(opt)}
           onAutoChoose={(opt) => chooseOption(opt, true)}
           onClose={() => {

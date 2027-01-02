@@ -115,13 +115,32 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
   } | null>(null);
   const restoringRef = useRef(false);
   const suppressDblClickUntilRef = useRef(0);
+  // v3.0.70：pointerdown 时捕获的 pointerId（null = 未捕获），mouseup/pointercancel/blur 时释放
+  const capturedPointerIdRef = useRef<number | null>(null);
 
-  const handleMouseDown = (e: React.MouseEvent) => {
+  const handlePointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     // 点到了按钮上 → 不拖动
     const t = e.target as HTMLElement;
     if (t.closest('.ctb-btn, .ctb-right, .mini-title-btns')) return;
     if (!api.windowDragTo) return;
+    // v3.0.70：指针捕获。快速拖动时 OS 窗口位置滞后于光标，光标移出窗口边界后
+    // window 收不到 mousemove → 拖动冻结，光标回来后窗口瞬移。Pointer Capture 让
+    // 兼容 mouse 事件 retarget 到捕获元素并继续冒泡到 window，事件流不断。
+    // 不改变 mousemove → api.windowDragTo 1:1 直发链路（铁律，见下方 useEffect 注释）。
+    // 必须绑 onPointerDown：React 对 SyntheticMouseEvent（onMouseDown）只拷贝
+    // MouseEventInterface 白名单属性、不含 pointerId（合成对象上恒为 undefined，
+    // 读它等于捕获从不发生）；onPointerDown 的合成 PointerEvent 才带 pointerId。
+    try {
+      const pid = e.pointerId;
+      const el = e.currentTarget as HTMLElement;
+      if (typeof pid === 'number' && typeof el.setPointerCapture === 'function') {
+        el.setPointerCapture(pid);
+        capturedPointerIdRef.current = pid;
+      }
+    } catch {
+      // 不支持 Pointer Capture 的环境直接忽略，退回原有无捕获行为
+    }
     if (!isMini && isMax) {
       // v3.0.31：不再早退；先记录抓取比例，等移动超过阈值再一次性还原。
       const ratio = computeGrabRatio(
@@ -194,6 +213,22 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
     const onMouseUp = () => {
       dragRef.current = false;
       maxDragRef.current = null;
+      // v3.0.70：拖动结束后释放指针捕获（幂等：未捕获/已释放时 releasePointerCapture
+      // 会抛 NotFoundError，try/catch 兜底，无副作用）。
+      releasePointerCapture();
+    };
+    // v3.0.70：按 mousedown 时记录的 pointerId 精确释放捕获
+    const releasePointerCapture = () => {
+      const pid = capturedPointerIdRef.current;
+      if (pid === null) return;
+      capturedPointerIdRef.current = null;
+      const el = titleRef.current;
+      if (!el || typeof el.releasePointerCapture !== 'function') return;
+      try {
+        el.releasePointerCapture(pid);
+      } catch {
+        // 未捕获 / 已被 pointercancel 自动释放 → 忽略
+      }
     };
     window.addEventListener('mousemove', onMouseMove);
     window.addEventListener('mouseup', onMouseUp);
@@ -230,7 +265,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
   };
 
   return (
-    <div className={`custom-titlebar ${isMini ? 'mini' : ''}`} ref={titleRef} onMouseDown={handleMouseDown}>
+    <div className={`custom-titlebar ${isMini ? 'mini' : ''}`} ref={titleRef} onPointerDown={handlePointerDown}>
       <div className="ctb-left" onDoubleClick={onDoubleClick}>
         {isMini ? (
           avatar ? (

@@ -238,6 +238,8 @@ export const ChatWindow: React.FC<{
   // 消息查找（🔍）与关系值（💞）面板开关
 
   const [searchOpen, setSearchOpen] = useState(false);
+  // v3.0.70：主窗查找消息面板补缩回动画（小窗 MiniChat 同款接线，'search' 分组受动画总控）
+  const searchPanel = useRetract(searchOpen ? true : null, 160, 'search');
 
   const [bondOpen, setBondOpen] = useState(false);
 
@@ -570,6 +572,20 @@ export const ChatWindow: React.FC<{
   });
 
   const [eventLoading, setEventLoading] = useState(false);
+
+  // v3.0.70：随机事件弹窗补缩回动画。useRetract 值承载完整渲染数据（event + loading），
+  // 缩回期间保留最后一次非空值 → 淡出时内容不闪变空壳；'theme' 组（.event-overlay/
+  // .event-modal 已登记）受动画总控。shown 为 null 时才真正卸载 DOM。
+  // 注意 payload 必须经 useMemo 稳定身份：useRetract 以引用相等判断「重新打开」，
+  // 每次渲染新建对象会导致 effect 反复触发（无限重渲染）。
+  const eventRetractPayload = useMemo(
+    () =>
+      (eventState || eventLoading)
+        ? { event: eventState, loading: Boolean(eventLoading && !eventState) }
+        : null,
+    [eventState, eventLoading]
+  );
+  const eventRetract = useRetract(eventRetractPayload, 160, 'theme');
 
   const eventStateRef = useRef(eventState);
 
@@ -6000,9 +6016,11 @@ export const ChatWindow: React.FC<{
 
 
 
-      {searchOpen && (
+      {searchPanel.shown && (
 
         <MessageSearch
+
+          className={searchPanel.leaving ? 'leaving' : undefined}
 
           messages={allMessagesUnique}
 
@@ -7250,13 +7268,15 @@ export const ChatWindow: React.FC<{
 
       {affinityUi.shown && <div className={`affinity-pop${affinityUi.leaving ? ' leaving' : ''}`}>{affinityPop}</div>}
 
-      {(eventState || eventLoading) && (
+      {eventRetract.shown && (
 
         <RandomEventModal
 
-          event={eventState}
+          event={eventRetract.shown.event}
 
-          loading={eventLoading && !eventState}
+          loading={eventRetract.shown.loading}
+
+          leaving={eventRetract.leaving}
 
           onChoose={(opt) => chooseOption(opt)}
 
