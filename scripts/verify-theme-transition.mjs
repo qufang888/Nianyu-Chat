@@ -13,8 +13,8 @@ function check(name, cond, extra = '') {
 const varsSrc = fs.readFileSync(path.join(ROOT, 'src/theme/variables.css'), 'utf8');
 const indexSrc = fs.readFileSync(path.join(ROOT, 'src/styles/index.css'), 'utf8');
 check('variables.css 声明 --theme-transition', /--theme-transition/.test(varsSrc));
-check('--theme-transition 全局统一 0.3s linear（calc(0.3s * var(--anim-speed, 1)) linear）',
-  /--theme-transition:\s*calc\(0\.3s \* var\(--anim-speed, 1\)\) linear;/.test(varsSrc));
+check('--theme-transition 全局统一 0.3s×anim-speed + 分段 linear(...) 缓动',
+  /--theme-transition:\s*calc\(0\.3s \* var\(--anim-speed, 1\)\) linear\([^;]+\);/.test(varsSrc));
 const indexCode = indexSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 check('index.css 无元素级 --theme-transition 双缓动（仅 :root 唯一动画层）',
   !/transition:\s*var\(--theme-transition\)/.test(indexCode));

@@ -12,6 +12,8 @@
  *   6. miniSnapping / computeMiniSnap / miniDragAt 守护完整保留；
  *   7. 非法坐标（NaN / undefined / 非数字）整帧跳过；
  *   8. CustomTitleBar.tsx 不得重新引入渲染层 rAF 合帧。
+ * （v3.0.71 起提取范围扩至轮询接管与基准仪器段——它们写位复用同一 latest-wins 单槽，
+ *   铁律契约不变；v3.0.71 会话生命周期/心跳护栏由 verify-v3071-drag-poll.mjs 专检。）
  *
  * 全部时间由假时钟推进（advance(ms)），不依赖真实 sleep。
  */
@@ -41,7 +43,27 @@ const block = mainSrc.slice(start, end)
   .replace('(_e, x: number, y: number) => {', '(_e, x, y) => {')
   .replace('let lastDragWin: BrowserWindow | null = null;', 'let lastDragWin = null;')
   .replace('let dragTrailTimer: NodeJS.Timeout | null = null;', 'let dragTrailTimer = null;')
-  .replace('let miniDragDisplay: Electron.Display | null = null;', 'let miniDragDisplay = null;');
+  .replace('let miniDragDisplay: Electron.Display | null = null;', 'let miniDragDisplay = null;')
+  // v3.0.71：提取窗口扩至「window-drag-to handler + 轮询接管 + 基准仪器」整段，
+  // 其中心跳/打点引用的状态变量已在 handler 内使用，须一并声明并剥类型标注。
+  .replace('let pollSession: { win: BrowserWindow; offsetX: number; offsetY: number } | null = null;', 'let pollSession = null;')
+  .replace('let pollTimer: NodeJS.Timeout | null = null;', 'let pollTimer = null;')
+  .replace('let dragBenchTimer: NodeJS.Timeout | null = null;', 'let dragBenchTimer = null;')
+  .replace('let dragBenchWin: BrowserWindow | null = null;', 'let dragBenchWin = null;')
+  .replace('const dragBenchTicks: number[] = [];', 'const dragBenchTicks = [];')
+  .replace('const dragBenchWrites: number[] = [];', 'const dragBenchWrites = [];')
+  .replace('const dragBenchEvents: Array<{ t: number; tag: string }> = [];', 'const dragBenchEvents = [];')
+  .replace("ipcMain.handle('drag-bench:arm', (_e, target?: string) => {", "ipcMain.handle('drag-bench:arm', (_e, target) => {")
+  .replace("ipcMain.handle('drag-bench:place', (_e, req?: { target?: 'main' | 'mini'; bounds?: { x: number; y: number; width: number; height: number } }) => {", "ipcMain.handle('drag-bench:place', (_e, req) => {")
+  .replace("if (ok) win.setBounds({ x: Math.round(b!.x), y: Math.round(b!.y), width: Math.round(b!.width), height: Math.round(b!.height) });", "if (ok) win.setBounds({ x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) });")
+  .replace('let dragBenchSamples: Array<{ t: number; wx: number; wy: number; ww: number; wh: number; cx: number; cy: number }> = [];', 'let dragBenchSamples = [];')
+  .replace('const dragBenchIpc: Array<{ t: number; x: number; y: number }> = [];', 'const dragBenchIpc = [];')
+  .replace("ipcMain.on('window-drag-start', (e, offsetX: number, offsetY: number) => {", "ipcMain.on('window-drag-start', (e, offsetX, offsetY) => {")
+  .replace('const endWindowDragSession = (): void => {', 'const endWindowDragSession = () => {')
+  .replace('const startWindowDragSession = (win: BrowserWindow, offsetX: number, offsetY: number): void => {', 'const startWindowDragSession = (win, offsetX, offsetY) => {')
+  // v3.0.71 极限速度调优：turbo 状态与 pollTick 的类型标注剥除（行为断言保持零改动）
+  .replace('let pollLastCursor: { x: number; y: number; t: number } | null = null;', 'let pollLastCursor = null;')
+  .replace('const pollTick = (): void => {', 'const pollTick = () => {');
 
 console.log('=== A. 真实主进程 latest-wins + 稳态节流行为（确定性假时钟） ===');
 let fakeNow = 1000000;
@@ -101,7 +123,11 @@ const fakeScreen = {
 const safeSetPosition = (win, x, y) => writes.push([win === fakeMini ? 'mini' : 'main', x, y, fakeNow]);
 const computeMiniSnap = (b, wa) => ({ x: b.x, y: b.y, tag: wa.width }); // 恒等桩，专注验证合帧次数与 workArea 缓存
 const ipcHandlers = {};
-const ipcMain = { on: (ch, fn) => { ipcHandlers[ch] = fn; } };
+const ipcMain = {
+  on: (ch, fn) => { ipcHandlers[ch] = fn; },
+  // v3.0.71：基准仪器走 invoke handler，桩注册即可（测试不触发）
+  handle: (ch, fn) => { ipcHandlers[ch] = fn; },
+};
 
 const run = new Function(
   'BrowserWindow', 'miniWindow', 'screen', 'computeMiniSnap', 'safeSetPosition',

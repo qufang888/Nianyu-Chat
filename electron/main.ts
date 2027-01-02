@@ -9392,8 +9392,16 @@ function registerIPC(): void {
       });
       const wa = display.workArea;
       const firstFrame = computeFirstFrame(sx, sy, rx, ry, normal, wa);
+      // v3.0.71 基准时间线打点（仅 NY_DRAG_BENCH=1）：定位最大化拖动还原卡顿
+      const tUnmax0 = Date.now();
       win.unmaximize();
+      const tUnmax1 = Date.now();
       safeSetPosition(win, firstFrame.x, firstFrame.y);
+      if (dragBenchOn) {
+        dragBenchEvents.push({ t: tUnmax0, tag: 'unmax-start' });
+        dragBenchEvents.push({ t: tUnmax1, tag: 'unmax-end' });
+        dragBenchEvents.push({ t: Date.now(), tag: 'restore-done' });
+      }
       return {
         restored: true,
         normalBounds: { x: normal.x, y: normal.y, width: normal.width, height: normal.height },
@@ -9417,6 +9425,8 @@ function registerIPC(): void {
   //    逐条执行旧坐标造成「鼠标已到右边、窗口还在追」的拖拽延迟）；
   // 3. miniSnapping / MINI_DRAG_SNAP_IDLE_MS / computeMiniSnap 守护不得删除；
   // 4. 防回归闸门：scripts/verify-drag-latest-wins.mjs。
+  // 补充（v3.0.71）：轮询会话期内以主进程 screen.getCursorScreenPoint() 光标采样为写位准绳，
+  // 渲染层 1:1 直发仅作心跳/兜底，并非对铁律的违背；无会话时完全等价于 v3.0.57 稳态链路。
   //
   // 历史：v3.0.51 渲染层 rAF 合帧 → 延迟；v3.0.52 改 1:1 直发消除该延迟，但留下
   // 「主线程繁忙时 IPC 队列积压」隐患，v3.0.54 负载波动下复现；v3.0.55 在**主进程**
@@ -9453,13 +9463,14 @@ function registerIPC(): void {
       }
     }
     const elapsed = now - lastDragWriteAt;
-    // 首帧立即写位；连续拖动时稳态节流到 ~60Hz，末尾补写确保最终坐标必达。
-    if (!freshSession && p.win === lastDragWin && elapsed < DRAG_STEADY_INTERVAL_MS) {
+    // 首帧立即写位；连续拖动时稳态节流到 ~60Hz（v3.0.71 turbo 高速档 4ms，见轮询段），
+    // 末尾补写确保最终坐标必达。dragWriteSteadyMs 无会话时恒为 DRAG_STEADY_INTERVAL_MS(16)。
+    if (!freshSession && p.win === lastDragWin && elapsed < dragWriteSteadyMs) {
       if (!dragTrailTimer) {
         dragTrailTimer = setTimeout(() => {
           dragTrailTimer = null;
           if (pendingDrag) flushDragTo();
-        }, DRAG_STEADY_INTERVAL_MS - elapsed);
+        }, dragWriteSteadyMs - elapsed);
       }
       return;
     }
@@ -9493,9 +9504,11 @@ function registerIPC(): void {
       } finally {
         miniSnapping = false;
       }
+      if (dragBenchOn) dragBenchWrites.push(now);
       return;
     }
     safeSetPosition(p.win, rx, ry);
+    if (dragBenchOn) dragBenchWrites.push(now);
   };
   // v3.0.15+ 数值护栏：类型 + 有限数双重校验在 Math.round 之前完成，
   // 非法载荷整帧跳过（窗口不动一帧远好过 NaN 触发 gin 异常 / 闪到左上角）。
@@ -9504,6 +9517,16 @@ function registerIPC(): void {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     const win = BrowserWindow.fromWebContents(_e.sender);
     if (!win || win.isDestroyed()) return;
+    // v3.0.71：渲染层拖动消息即「心跳」——轮询会话据此判定渲染层是否存活（见下方护栏）。
+    const dragToAt = Date.now();
+    lastRendererDragMsgAt = dragToAt;
+    if (dragBenchOn) dragBenchIpc.push({ t: dragToAt, x, y });
+    // v3.0.71（基准实测修正）：轮询会话存续期，渲染层坐标**不参与写位**——重负载下
+    // 渲染层事件处理天然滞后（实测可落后 ~0.9s），迟到坐标会把 pendingDrag 拉回旧位置，
+    // 与轮询实时光标目标打架（基准表现为周期性 ~900px 滞后抖动）。消息仍承担心跳与
+    // 兜底职责：会话一旦结束（心跳超时 / window-drag-end），后续渲染层消息立即恢复
+    // 原 1:1 直发写位路径（无会话时行为与 v3.0.57 完全一致，铁律不受影响）。
+    if (pollSession && pollSession.win === win) return;
     // latest-wins：只保留最后一次坐标，同一事件循环批次内的旧坐标全部丢弃。
     pendingDrag = { win, x, y };
     if (!dragFlushScheduled) {
@@ -9512,6 +9535,248 @@ function registerIPC(): void {
     }
   });
 
+  // ============================================================================
+  // v3.0.71 主进程轮询接管（拖动彻底顺滑）：
+  // 渲染层 mousemove → window-drag-to 的 1:1 直发链路是唯一位置来源，渲染层一忙
+  // （光标引擎 + 合成 + 重绘），mousemove 处理延迟 → 窗口失去目标 → 冻结；事件恢复后
+  // 窗口跳到最新坐标 = 瞬移。本节在既有链路之上**增加**主进程 8ms 轮询会话（与悬浮球
+  // 拖动同思路，floatingBall.ts dragTimer 先例）：拖动期间主进程自行采样
+  // screen.getCursorScreenPoint()，目标 = 光标 - 抓取偏移，仍经**同一个** pendingDrag
+  // latest-wins 单槽 + flushDragTo 稳态节流写位（严禁每 tick 同步串行 setPosition）。
+  // 两个位置来源目标一致（同一条光标），收敛无冲突；渲染层 1:1 直发路径作为兜底
+  // 继续存在，上方铁律契约全部保留（npm run verify:drag-latest-wins 全绿）。
+  // 结束条件三重保险：
+  //   1. 渲染层 window-drag-end（mouseup / pointercancel / blur 三处都发）；
+  //   2. 心跳护栏（v3.0.71 QA E7 实证修正）：渲染层主线程被大 DOM 长任务卡住 >300ms 时，
+  //      旧实现仅凭心跳超时拆会话 → 窗口冻结 → 渲染层恢复后自愈重建 = 用户「卡住→瞬移」本体。
+  //      现改为：**仅心跳超时不拆会话**（只记诊断事件 heartbeat-lost）；只要光标仍在移动，
+  //      主进程持续驱动窗口跟手，哪怕渲染层卡 1s+。仅当「心跳已丢 AND 光标也静止
+  //      > DRAG_NO_MOVE_STOP_MS」（渲染层崩溃 + 用户已松手且不再移动，等价 GetAsyncKeyState
+  //      (VK_LBUTTON)==0 的兜底意图；Electron 主进程无 user32 FFI 依赖，不新增原生插件）才停会话，
+  //      杜绝失控漂移。正常松手则由 window-drag-end 立即停（<1 帧）。
+  //   3. 窗口销毁。
+  // 最大化还原路径（maxDragRef/beginMaxDragRestore）：渲染层拿到 firstFrame（还原
+  // 完成）后才发 window-drag-start，还原期间不启动轮询（无双写窗口）。
+  // ============================================================================
+  const DRAG_POLL_INTERVAL_MS = 8;
+  const DRAG_HEARTBEAT_TIMEOUT_MS = 300;
+  // 心跳丢失后，光标持续静止超过此时长才停会话（渲染层崩溃 + 用户松手兜底）。
+  const DRAG_NO_MOVE_STOP_MS = 3000;
+  // v3.0.71（极限速度调优，基准实测驱动）：高速档自适应加速。0.1~0.5s 整屏（≥约 2500 DIP px/s）
+  // 下 16ms 稳态节流每写位步长 400~600px（180Hz 屏 ≈3~4 帧/步，台阶感明显）；实测主进程
+  // setInterval(8) 实际 tick ≈8.4ms（Electron 主进程已是 1ms 定时分辨率，不是 15.6ms）。
+  // 高速时轮询 8→4ms、稳态节流 16→4ms（每 tick 写位 ≈250Hz，覆盖 180Hz 屏，步长 ≈100px
+  // ≤1 帧位移），速度回落（滞回 1500）自动退回基础档；仅高速拖动瞬间生效，不增加常态负载。
+  const DRAG_POLL_TURBO_INTERVAL_MS = 4;
+  const DRAG_TURBO_STEADY_INTERVAL_MS = 4;
+  const DRAG_FAST_SPEED_PX_S = 2500;
+  const DRAG_SLOW_SPEED_PX_S = 1500;
+  // 隐藏逃生口：NY_DRAG_POLL=0 可关闭轮询接管（基线对比 / 诊断用），默认启用。
+  const DRAG_POLL_ENABLED = process.env.NY_DRAG_POLL !== '0';
+  let pollSession: { win: BrowserWindow; offsetX: number; offsetY: number } | null = null;
+  let pollTimer: NodeJS.Timeout | null = null;
+  let lastRendererDragMsgAt = 0;
+  // 稳态写位节流间隔（ms）：基础 16ms；turbo 档 4ms。flushDragTo 按此值节流（无会话时恒为 16，
+  // 与 v3.0.57 行为逐字一致——铁律契约不变）。注意：声明为无类型标注，供 verify 脚本按 JS 直跑。
+  let dragWriteSteadyMs = DRAG_STEADY_INTERVAL_MS;
+  let pollTurbo = false;
+  let pollLastCursor: { x: number; y: number; t: number } | null = null;
+  let pollLastCursorMoveAt = 0;
+  let pollHeartbeatLost = false;
+  // QA P3-H：turbo 退出去抖——连续 3 个低速 tick（或 3-tick 均值）才掉档，
+  // 防高回报率鼠标事件批对齐抖动导致 8ms↔4ms 反复振荡、写位退回 16ms。
+  let pollLowTicks = 0;
+  const DRAG_TURBO_EXIT_TICKS = 3;
+  const endWindowDragSession = (): void => {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    pollSession = null;
+    pollTurbo = false;
+    pollLastCursor = null;
+    pollHeartbeatLost = false;
+    pollLowTicks = 0;
+    dragWriteSteadyMs = DRAG_STEADY_INTERVAL_MS;
+  };
+  const pollTick = (): void => {
+    if (dragBenchOn) dragBenchTicks.push(Date.now());
+    if (dragBenchOn && dragBenchTicks.length === 1) dragBenchEvents.push({ t: Date.now(), tag: 'poll-tick1' });
+    const s = pollSession;
+    if (!s) {
+      endWindowDragSession();
+      return;
+    }
+    if (s.win.isDestroyed()) {
+      endWindowDragSession();
+      return;
+    }
+    const cur = screen.getCursorScreenPoint();
+    const nowT = Date.now();
+    // 心跳超时只记诊断、不拆会话：渲染层大 DOM 长任务卡顿期间，窗口仍由主进程连续跟随；
+    // 只有「心跳已丢 AND 光标也静止 > DRAG_NO_MOVE_STOP_MS」才结束（崩溃+松手兜底）。
+    if (nowT - lastRendererDragMsgAt > DRAG_HEARTBEAT_TIMEOUT_MS) {
+      if (!pollHeartbeatLost) {
+        pollHeartbeatLost = true;
+        if (dragBenchOn) dragBenchEvents.push({ t: nowT, tag: 'heartbeat-lost' });
+      }
+      if (nowT - pollLastCursorMoveAt > DRAG_NO_MOVE_STOP_MS) {
+        if (dragBenchOn) dragBenchEvents.push({ t: nowT, tag: 'heartbeat-idle-end' });
+        endWindowDragSession();
+        return;
+      }
+    }
+    if (!pollLastCursor || Math.hypot(cur.x - pollLastCursor.x, cur.y - pollLastCursor.y) > 0.5) {
+      pollLastCursorMoveAt = nowT;
+    }
+    // 极限速度自适应：按相邻 tick 光标速度切换 turbo（滞回防抖：进 >2500 / 出 <1500 DIP px/s）
+    if (pollLastCursor) {
+      const dtMs = nowT - pollLastCursor.t;
+      if (dtMs > 0) {
+        const spd = (Math.hypot(cur.x - pollLastCursor.x, cur.y - pollLastCursor.y) / dtMs) * 1000;
+        if (pollTurbo ? spd <= DRAG_SLOW_SPEED_PX_S : spd > DRAG_FAST_SPEED_PX_S) {
+          pollLowTicks++;
+        } else {
+          pollLowTicks = 0;
+        }
+        const wantTurbo = pollTurbo
+          ? pollLowTicks < DRAG_TURBO_EXIT_TICKS
+          : spd > DRAG_FAST_SPEED_PX_S;
+        if (wantTurbo !== pollTurbo) {
+          pollTurbo = wantTurbo;
+          pollLowTicks = 0;
+          dragWriteSteadyMs = pollTurbo ? DRAG_TURBO_STEADY_INTERVAL_MS : DRAG_STEADY_INTERVAL_MS;
+          if (pollTimer) {
+            clearInterval(pollTimer);
+            pollTimer = setInterval(pollTick, pollTurbo ? DRAG_POLL_TURBO_INTERVAL_MS : DRAG_POLL_INTERVAL_MS);
+          }
+        }
+      }
+    }
+    pollLastCursor = { x: cur.x, y: cur.y, t: nowT };
+    // 复用同一个 latest-wins 单槽 + 稳态节流（与渲染层 1:1 直发完全同一条写位通道）
+    pendingDrag = { win: s.win, x: cur.x - s.offsetX, y: cur.y - s.offsetY };
+    if (!dragFlushScheduled) {
+      dragFlushScheduled = true;
+      setImmediate(flushDragTo);
+    }
+  };
+  const startWindowDragSession = (win: BrowserWindow, offsetX: number, offsetY: number): void => {
+    if (!Number.isFinite(offsetX) || !Number.isFinite(offsetY)) return;
+    endWindowDragSession();
+    pollSession = { win, offsetX, offsetY };
+    lastRendererDragMsgAt = Date.now();
+    pollLastCursor = null;
+    pollLastCursorMoveAt = Date.now();
+    pollHeartbeatLost = false;
+    pollLowTicks = 0;
+    dragWriteSteadyMs = DRAG_STEADY_INTERVAL_MS;
+    pollTimer = setInterval(pollTick, DRAG_POLL_INTERVAL_MS);
+  };
+  ipcMain.on('window-drag-start', (e, offsetX: number, offsetY: number) => {
+    if (dragBenchOn) dragBenchEvents.push({ t: Date.now(), tag: 'drag-start' });
+    if (!DRAG_POLL_ENABLED) return;
+    const win = BrowserWindow.fromWebContents(e.sender);
+    if (!win || win.isDestroyed()) return;
+    startWindowDragSession(win, Number(offsetX), Number(offsetY));
+  });
+  // 幂等：dragRef 已 false 时（如任意 blur）调用无副作用
+  ipcMain.on('window-drag-end', () => {
+    if (dragBenchOn) dragBenchEvents.push({ t: Date.now(), tag: 'drag-end' });
+    endWindowDragSession();
+  });
+
+  // v3.0.71 拖拽基准仪器：仅 NY_DRAG_BENCH=1 时启用采样（生产环境零额外开销，时间线
+  // 打点挂在本文件上方 window-drag-to handler 的 dragBenchOn 判断里）。供
+  // scripts/bench-v3071-drag.mjs 采集「window-drag-to 到达时间线 + 8ms 窗口位置/光标
+  // 同步采样」，做轮询接管前后的量化对比。
+  let dragBenchOn = false;
+  let dragBenchTimer: NodeJS.Timeout | null = null;
+  let dragBenchWin: BrowserWindow | null = null;
+  let dragBenchSamples: Array<{ t: number; wx: number; wy: number; ww: number; wh: number; cx: number; cy: number }> = [];
+  const dragBenchIpc: Array<{ t: number; x: number; y: number }> = [];
+  // v3.0.71 极限档补测：轮询 tick 实际到达节奏 + 写位（SetWindowPos）节奏打点
+  const dragBenchTicks: number[] = [];
+  const dragBenchWrites: number[] = [];
+  // v3.0.71 真实环境复现：事件时间线（restore 路径 / drag-start）
+  const dragBenchEvents: Array<{ t: number; tag: string }> = [];
+  // QA P3-E：与 preload 一致，仅 NY_DRAG_BENCH=1 时注册基准通道（生产零开销）
+  if (process.env.NY_DRAG_BENCH === '1') {
+  ipcMain.handle('drag-bench:arm', (_e, target?: string) => {
+    dragBenchOn = true;
+    dragBenchSamples = [];
+    dragBenchIpc.length = 0;
+    dragBenchTicks.length = 0;
+    dragBenchWrites.length = 0;
+    dragBenchEvents.length = 0;
+    // v3.0.71 极限档补测：支持指定目标窗口（main | mini），采样该窗口的 bounds
+    const wantMini = target === 'mini';
+    dragBenchWin = wantMini && miniWindow && !miniWindow.isDestroyed() ? miniWindow : mainWindow;
+    // 基准前置：目标窗置顶 + 聚焦（保证 SendInput 真鼠标落点命中标题栏）
+    try {
+      const win = dragBenchWin && !dragBenchWin.isDestroyed() ? dragBenchWin : null;
+      if (win) {
+        if (win.isMinimized()) win.restore();
+        win.show();
+        win.moveTop();
+        win.focus();
+      }
+    } catch { /* 聚焦失败不影响采样 */ }
+    if (dragBenchTimer) clearInterval(dragBenchTimer);
+    dragBenchTimer = setInterval(() => {
+      if (!dragBenchOn) return;
+      const win = dragBenchWin && !dragBenchWin.isDestroyed() ? dragBenchWin : (pollSession?.win ?? mainWindow);
+      if (!win || win.isDestroyed()) return;
+      const b = win.getBounds();
+      const c = screen.getCursorScreenPoint();
+      dragBenchSamples.push({ t: Date.now(), wx: b.x, wy: b.y, ww: b.width, wh: b.height, cx: c.x, cy: c.y });
+    }, 16);
+  });
+  ipcMain.handle('drag-bench:dump', () => {
+    dragBenchOn = false;
+    if (dragBenchTimer) {
+      clearInterval(dragBenchTimer);
+      dragBenchTimer = null;
+    }
+    let displayFrequency = 60;
+    let workArea = { x: 0, y: 0, width: 2560, height: 1440 };
+    try {
+      const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+      const f = d.displayFrequency;
+      if (Number.isFinite(f) && f > 0) displayFrequency = Math.round(f);
+      workArea = { x: d.workArea.x, y: d.workArea.y, width: d.workArea.width, height: d.workArea.height };
+    } catch { /* 取不到刷新率时按 60Hz 折算 */ }
+    return {
+      ipc: dragBenchIpc.slice(),
+      samples: dragBenchSamples.slice(),
+      ticks: dragBenchTicks.slice(),
+      writes: dragBenchWrites.slice(),
+      events: dragBenchEvents.slice(),
+      displayFrequency,
+      workArea,
+    };
+  });
+  // 基准前置：把目标窗摆回主屏固定位置（多显示器 / 多轮拖移后窗口可能漂到别的屏；
+  // 极限档需要窗口贴近左缘，让「划过一个屏幕宽度」的扫掠有足够空间）
+  ipcMain.handle('drag-bench:place', (_e, req?: { target?: 'main' | 'mini'; bounds?: { x: number; y: number; width: number; height: number } }) => {
+    try {
+      const wantMini = req?.target === 'mini';
+      const win = wantMini
+        ? (miniWindow && !miniWindow.isDestroyed() ? miniWindow : null)
+        : (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null);
+      if (!win) return false;
+      if (win.isMaximized()) win.unmaximize();
+      const b = req?.bounds;
+      const ok = b && [b.x, b.y, b.width, b.height].every((v) => Number.isFinite(v));
+      if (ok) win.setBounds({ x: Math.round(b!.x), y: Math.round(b!.y), width: Math.round(b!.width), height: Math.round(b!.height) });
+      else win.setBounds(wantMini ? { x: 800, y: 200, width: 340, height: 520 } : { x: 200, y: 150, width: 1200, height: 800 });
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
+  }
   // ---------- 确认对话框（v2.3.97：已从原生 dialog.showMessageBox 改为自绘）----------
   // 已迁至 `electron/dialogBridge.ts` 的 `registerDialogIpc()`：主进程把请求推给渲染层，
   // 由 `ConfirmHost` 弹主题内的 `ConfirmDialog`，再回传结果。

@@ -524,6 +524,11 @@ export interface NianyuAPI {
     workArea?: { x: number; y: number; width: number; height: number };
     firstFrame?: { x: number; y: number };
   }>;
+  /** v3.0.71：主进程轮询拖动会话开始（offsetX/Y = 抓取点相对窗口左上角的 DIP 偏移）。
+   *  窗口移动不再单点依赖渲染层 mousemove；1:1 直发链路保留并兼任心跳。 */
+  windowDragStart: (offsetX: number, offsetY: number) => void;
+  /** v3.0.71：主进程轮询拖动会话结束（mouseup / pointercancel / blur 三处都会发，幂等） */
+  windowDragEnd: () => void;
   onWindowStateChange: (cb: (isMaximized: boolean) => void) => void;
   offWindowStateChange: (cb: (isMaximized: boolean) => void) => void;
   onShowAbout: (cb: () => void) => void;
@@ -1266,6 +1271,22 @@ const api: NianyuAPI = {
   windowDragTo: (x, y) => ipcRenderer.send('window-drag-to', x, y),
   cursorScreenPoint: () => ipcRenderer.invoke('cursor:screen-point'),
   beginMaxDragRestore: (req) => ipcRenderer.invoke('window:beginMaxDragRestore', req),
+  // v3.0.71：主进程轮询拖动会话（渲染层忙时窗口仍由主进程 8ms 轮询光标驱动）
+  windowDragStart: (offsetX, offsetY) => ipcRenderer.send('window-drag-start', offsetX, offsetY),
+  windowDragEnd: () => ipcRenderer.send('window-drag-end'),
+  // v3.0.71：拖拽基准仪器——仅 NY_DRAG_BENCH=1 时注入（scripts/bench-v3071-drag.mjs 用），
+  // 生产环境无此方法、主进程采样器也不启动，零开销。
+  ...(process.env.NY_DRAG_BENCH === '1'
+    ? {
+        dragBenchArm: (target?: 'main' | 'mini') => ipcRenderer.invoke('drag-bench:arm', target),
+        dragBenchPlace: (req?: { target?: 'main' | 'mini'; bounds?: { x: number; y: number; width: number; height: number } }) =>
+          ipcRenderer.invoke('drag-bench:place', req),
+        dragBenchDump: () => ipcRenderer.invoke('drag-bench:dump') as Promise<{
+          ipc: Array<{ t: number; x: number; y: number }>;
+          samples: Array<{ t: number; wx: number; wy: number; cx: number; cy: number }>;
+        }>,
+      }
+    : {}),
   onWindowStateChange: (cb) => {
     const wrapper = (_e: unknown, isMax: boolean) => cb(isMax);
     windowStateListeners.set(cb, wrapper);

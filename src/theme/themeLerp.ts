@@ -14,6 +14,12 @@
  *     0→1 线性过渡（registered <number>，时长 = --theme-transition = 0.3s × 动效倍率）；
  *   - 过渡完成后清除 -from、lerp 回 1，静态渲染与旧版逐像素一致。
  *   - .anim-off（动画总控全关）会杀掉 lerp 过渡 → 瞬时收敛，与旧行为一致。
+ *
+ * v3.0.71 快照竞态审计结论：连切两个主题/快速来回切时，快照探针读到的是
+ * 「上一轮过渡的当前插值中间值」（registered <color> 的 computed value 即中间态），
+ * 写入 -from 后从该中间值续接混向新主题 —— 天然无跳变，非归零重放（视觉等价）；
+ * 清理定时器在新一轮开始时被 clearTimeout 取消，不会中途清掉在用快照。
+ * 唯一残余风险是探针读取失败时误删在位 -from（→ 该令牌瞬跳），已加固为保留在位快照。
  */
 import { scaledRetractMs } from '../hooks/useRetract';
 
@@ -95,8 +101,15 @@ export function applyThemeWithLerp(theme: string, apply: () => void, immediate: 
   root.style.setProperty('transition', 'none');
   THEME_LERP_TOKENS.forEach((t, i) => {
     const c = snap[i];
-    if (c) root.style.setProperty(`${t}-from`, c);
-    else root.style.removeProperty(`${t}-from`);
+    if (c) {
+      root.style.setProperty(`${t}-from`, c);
+    } else if (!root.style.getPropertyValue(`${t}-from`)) {
+      // v3.0.71 快照竞态加固：探针读取失败（极端渲染环境下 getComputedStyle 抖动）时，
+      // 若上一轮过渡的 -from 快照仍在位则**保留**——混色起点沿用旧 -from（-to 换新），
+      // 起点连续、不归零重放；仅当确实没有任何在位快照时才移除（首帧兜底回 -to）。
+      // 此前无条件 removeProperty 会让该令牌从当前中间值瞬间跳到新主题终值（残余跳变）。
+      root.style.removeProperty(`${t}-from`);
+    }
   });
   root.style.setProperty('--theme-lerp', '0');
   void root.offsetHeight; // 强制重算：lerp=0、-from 就位（无任何过渡创建）

@@ -23,6 +23,11 @@ interface CustomTitleBarProps {
   onOpenMain?: () => void;
 }
 
+// v3.0.71：渲染层拖动消息间隔超过该值（ms）时，恢复后的首个 mousemove 会重发
+// window-drag-start 重建主进程轮询会话（心跳自愈）。须小于主进程心跳护栏
+// DRAG_HEARTBEAT_TIMEOUT_MS = 300（electron/main.ts v3.0.71 段），留 50ms 余量。
+export const DRAG_SESSION_RESTART_MS = 250;
+
 // 窗口控制按钮图标（SVG，继承 currentColor，跟随主题）
 const IconMin = () => (
   <svg width="11" height="11" viewBox="0 0 11 11" aria-hidden>
@@ -117,6 +122,11 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
   const suppressDblClickUntilRef = useRef(0);
   // v3.0.70：pointerdown 时捕获的 pointerId（null = 未捕获），mouseup/pointercancel/blur 时释放
   const capturedPointerIdRef = useRef<number | null>(null);
+  // v3.0.71：渲染层最近一次拖动消息时刻（毫秒时钟）。与主进程心跳护栏（300ms）配合：
+  // 渲染层自身长时间卡顿（> DRAG_SESSION_RESTART_MS 没发出任何 mousemove）可能已触发
+  // 主进程自动结束轮询会话；恢复后据此重发 window-drag-start 重建会话（自愈），避免
+  // 退回「冻结 → 瞬移」的纯渲染层路径。
+  const lastDragMsgAtRef = useRef(0);
 
   const handlePointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
@@ -159,6 +169,14 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
     // 普通拖动（未最大化）行为逐字保持原样
     dragRef.current = true;
     dragOffRef.current = { x: e.screenX - window.screenX, y: e.screenY - window.screenY };
+    // v3.0.71：主进程轮询拖动会话开始。窗口移动从此由主进程 8ms 轮询
+    // screen.getCursorScreenPoint() 驱动（复用既有 latest-wins 单槽 + 稳态节流），
+    // 渲染层繁忙时窗口不再冻结/瞬移；下方 mousemove → api.windowDragTo 1:1 直发
+    // 链路（铁律）原样保留，继续作为兜底与心跳。
+    lastDragMsgAtRef.current = Date.now();
+    if (api.windowDragStart) {
+      api.windowDragStart(dragOffRef.current.x, dragOffRef.current.y);
+    }
   };
 
   useEffect(() => {
@@ -202,17 +220,36 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
           suppressDblClickUntilRef.current = Date.now() + DBLCLICK_SUPPRESS_MS;
           dragOffRef.current = computeDragOffset(e.screenX, e.screenY, res.firstFrame);
           maxDragRef.current = null;
+          // v3.0.71：还原完成拿到 firstFrame 后才启动轮询会话（offset 由返回的首帧
+          // 定位换算），确保还原期间主进程不写窗口位置（无双写窗口）。
+          // QA P2-A：IPC 往返期间若用户已松手（onMouseUp 把 dragRef 置 false），
+          // 绝不起无心跳空会话。
+          if (!dragRef.current) return;
+          if (api.windowDragStart) {
+            api.windowDragStart(dragOffRef.current.x, dragOffRef.current.y);
+          }
+          lastDragMsgAtRef.current = Date.now();
         } finally {
           restoringRef.current = false;
         }
       }
       if (!dragRef.current) return;
+      // v3.0.71：心跳自愈 + 心跳刷新。渲染层卡顿恢复后的首个 mousemove 若距上次
+      // 拖动消息超过 DRAG_SESSION_RESTART_MS，说明主进程心跳护栏很可能已结束轮询
+      // 会话 → 重发 window-drag-start 重建（幂等）；正常帧仅推进心跳时刻。
+      const nowMs = Date.now();
+      if (nowMs - lastDragMsgAtRef.current > DRAG_SESSION_RESTART_MS && api.windowDragStart) {
+        api.windowDragStart(dragOffRef.current.x, dragOffRef.current.y);
+      }
+      lastDragMsgAtRef.current = nowMs;
       // 直接发送，1:1 跟手，零合帧延迟。
       api.windowDragTo!(e.screenX - dragOffRef.current.x, e.screenY - dragOffRef.current.y);
     };
     const onMouseUp = () => {
       dragRef.current = false;
       maxDragRef.current = null;
+      // v3.0.71：结束主进程轮询拖动会话（幂等：无活动会话时主进程无副作用）
+      if (api.windowDragEnd) api.windowDragEnd();
       // v3.0.70：拖动结束后释放指针捕获（幂等：未捕获/已释放时 releasePointerCapture
       // 会抛 NotFoundError，try/catch 兜底，无副作用）。
       releasePointerCapture();

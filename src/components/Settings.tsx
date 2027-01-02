@@ -113,6 +113,18 @@ import {
 
 // ===== 桌宠动画细调的取值范围（v3.0.3；与 PRD §4.2 一致）=====
 const CHAR_MENU_SEC_MIN = 0.05;
+// v3.0.71 QA P2-C：圆角滑杆瞬时预览的 ny-radius-live 类管理（带定时兜底，pointerup 被吞也不黏类）
+let nyRadiusLiveTimer = 0;
+function setRadiusLive(on: boolean): void {
+  const root = document.documentElement;
+  if (nyRadiusLiveTimer) { window.clearTimeout(nyRadiusLiveTimer); nyRadiusLiveTimer = 0; }
+  if (!on) { root.classList.remove('ny-radius-live'); return; }
+  root.classList.add('ny-radius-live');
+  nyRadiusLiveTimer = window.setTimeout(() => {
+    nyRadiusLiveTimer = 0;
+    root.classList.remove('ny-radius-live');
+  }, 1000);
+}
 const CHAR_MENU_SEC_MAX = 1.0;
 const CHAR_MENU_SEC_STEP = 0.05;
 const CHAR_BUBBLE_SEC_MIN = 0.05;
@@ -2587,10 +2599,17 @@ export const Settings: React.FC<{
             step={1}
             value={draft.uiRadius ?? 10}
             style={{ width: '100%' }}
+            // QA P2-C：拖杆期间临时关 :root 过渡（瞬时预览），松手/失焦/定时兜底恢复
+            onPointerDown={() => setRadiusLive(false)}
+            onPointerUp={() => setRadiusLive(false)}
+            onPointerCancel={() => setRadiusLive(false)}
+            onBlur={() => setRadiusLive(false)}
+            onKeyUp={() => setRadiusLive(false)}
             onChange={(e) => {
               const v = Number(e.target.value);
               patch({ uiRadius: v });
-              // 实时预览
+              // 实时预览（瞬时，无过渡；定时兜底防 pointerup 被吞黏类）
+              setRadiusLive(true);
               document.documentElement.style.setProperty('--radius', `${v}px`);
               document.documentElement.style.setProperty(
                 '--radius-sm',

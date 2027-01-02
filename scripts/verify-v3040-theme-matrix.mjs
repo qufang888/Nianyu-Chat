@@ -698,8 +698,9 @@ try {
   // v3.0.63 BUG-1 新增 1 条 --color-checkbox-check（+37）；
   // v3.0.64 3 个 blur 令牌由 0.4s ease 统一为 var(--theme-transition)（+3）并新增 --auto-contrast-flip-bg（+1），共 +41 条
   // v3.0.66：+41 后再 -12（混色层迁出）+1（--theme-lerp）→ 净 +30
-  ok('protected 19 项 + 3 blur 保持 33 条，追加 41、混色层迁出 12、新增 lerp 1（净 +30）',
-    (cTrans.match(/var\(--theme-transition\)/g) || []).length === (hTrans.match(/var\(--transition\)/g) || []).length + 41 - 12 + 1,
+  // v3.0.71：残余跳变全量审计补注册 --radius / --radius-sm 两条（净 +32）
+  ok('protected 19 项 + 3 blur 保持 33 条，追加 41、混色层迁出 12、新增 lerp 1、radius 2（净 +32）',
+    (cTrans.match(/var\(--theme-transition\)/g) || []).length === (hTrans.match(/var\(--transition\)/g) || []).length + 41 - 12 + 1 + 2,
     `head=${(hTrans.match(/var\(--transition\)/g) || []).length} cur=${(cTrans.match(/var\(--theme-transition\)/g) || []).length}`);
   // 27 个新增 @property 注册存在性（3 纯色 + 20 停靠点 + 4 毛玻璃 aura 停靠点，拦截漏注册/瞬跳回归）
   const NEW_PROPS = ['--titlebar-border','--titlebar-btn-hover','--titlebar-close-hover-bg',

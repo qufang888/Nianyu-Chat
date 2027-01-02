@@ -492,6 +492,11 @@ export interface NianyuAPI {
     workArea?: { x: number; y: number; width: number; height: number };
     firstFrame?: { x: number; y: number };
   }>;
+  /** v3.0.71：主进程轮询拖动会话开始（offsetX/Y = 抓取点相对窗口左上角的 DIP 偏移）。
+   *  窗口移动不再单点依赖渲染层 mousemove；1:1 直发链路保留并兼任心跳。 */
+  windowDragStart: (offsetX: number, offsetY: number) => void;
+  /** v3.0.71：主进程轮询拖动会话结束（mouseup / pointercancel / blur 三处都会发，幂等） */
+  windowDragEnd: () => void;
   onWindowStateChange: (cb: (isMaximized: boolean) => void) => void;
   offWindowStateChange: (cb: (isMaximized: boolean) => void) => void;
   onShowAbout: (cb: () => void) => void;

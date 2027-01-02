@@ -136,7 +136,7 @@ function unregistered(ruleList, cssLabel) {
   for (const r of ruleList) {
     if (!/(animation|transition)\s*:/.test(r.body)) continue;
     if (/@keyframes/.test(r.sel) || /anim-off|data-anim-off|reduced-motion|\[data-anim-pergroup/.test(r.sel)) continue;
-    if (/theme-snap/.test(r.sel)) continue; // 快照帧刻意临时关过渡，非动画
+    if (/theme-snap|ny-radius-live/.test(r.sel)) continue; // 快照帧/圆角滑杆瞬时预览刻意临时关过渡，非动画
     if (/stream-char|pseudo-char/.test(r.sel)) continue; // 流式恒开豁免
     const classes = [...r.sel.matchAll(/\.([A-Za-z0-9_-]+)/g)].map((m) => m[1]);
     if (!classes.length) continue;
@@ -146,7 +146,7 @@ function unregistered(ruleList, cssLabel) {
 }
 const missMain = unregistered(mainRules, 'index.css');
 const missChar = unregistered(charRules, 'character.css');
-ok('index.css 全部带动画选择器均登记 animControl（仅 theme-snap 快照帧豁免）', missMain.length === 0, missMain.slice(0, 6).join(' | '));
+ok('index.css 全部带动画选择器均登记 animControl（仅 theme-snap / ny-radius-live 快照帧豁免）', missMain.length === 0, missMain.slice(0, 6).join(' | '));
 ok('character.css 全部带动画选择器均登记 animControl', missChar.length === 0, missChar.slice(0, 6).join(' | '));
 const charGroup = animCtl.slice(animCtl.indexOf("id: 'character'"), animCtl.indexOf("id: 'diary'"));
 ok('占位角色内联过渡类 .dc-body-group / .dc-arm / .dc-name 登记进 character 分组（主窗+角色窗）',

@@ -627,6 +627,22 @@ ok(/SCREEN_FALLBACK_RESUME_GRACE_MS = 100/.test(engine) &&
 ok(/main:cursor-window/.test(preload) && /mini:cursor-window/.test(preload) &&
    /ball:cursor-window/.test(preload) && /panel:cursor-window/.test(preload),
   '既有单光标仲裁通道全部保持原样');
+// v3.0.71 拖动卡顿根治（动态光标引擎热路径）：
+// ① 按住拖动期不做交互探测（elementFromPoint 在布局脏时会强制同步整树布局，实测大 DOM 单次 120ms+，
+//    把渲染层主线程整段卡死 → 拖窗「卡住 → 瞬移」）；② 引擎不再做 querySelector(':active') 全树查询
+//    （拖动中窗口滞后于光标 → 指针短暂离开 document 属常态，用 buttonDown 标志语义等价、零 DOM 查询）；
+// ③ body.cursor-hidden 写入幂等（原来每次 mousemove 都写一次 body class → 无谓全树样式失效）。
+ok(!/querySelector\(\s*['"]:active['"]\s*\)/.test(engine) &&
+   /private buttonDown = false;/.test(engine) &&
+   /private onMouseDown = \(e: MouseEvent\): void => \{\s*this\.buttonDown = true;/.test(engine) &&
+   /private onMouseUp = \(\): void => \{\s*this\.stopScreenFallback\(\);\s*this\.buttonDown = false;/.test(engine),
+  'v3.0.71：:active 全树查询已换 buttonDown 标志（mousedown/mouseup 维护）');
+ok(/if \(this\.buttonDown\) return;\s*\/\/?[^\n]*\n?\s*const next = this\.detectInteractive\(\);/.test(engine) ||
+   /this\.interactionTimer = 0;[\s\S]{0,600}?if \(this\.buttonDown\) return;[\s\S]{0,120}?const next = this\.detectInteractive\(\);/.test(engine),
+  'v3.0.71：按住拖动期交互探测让路（规避 elementFromPoint 强制同步布局）');
+ok(/if \(!document\.body\.classList\.contains\(HIDDEN_CLASS\)\) document\.body\.classList\.add\(HIDDEN_CLASS\);/.test(engine) &&
+   /if \(document\.body\.classList\.contains\(HIDDEN_CLASS\)\) document\.body\.classList\.remove\(HIDDEN_CLASS\);/.test(engine),
+  'v3.0.71：cursor-hidden 类写入幂等（无值变化不写 body class）');
 
 {
   const mkClassList = () => {

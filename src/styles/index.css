@@ -8618,6 +8618,9 @@ html.theme-snap *, html.theme-snap *::before, html.theme-snap *::after {
   transition: none !important;
   animation: none !important;
 }
+/* v3.0.71 QA P2-C：仅 :root 挂了 token 过渡；拖圆角滑杆期间临时禁用 :root 过渡即可瞬时预览，
+   绝不一刀切禁用全应用所有过渡（且 Settings.tsx 有 pointerup/定时兜底摘类，不黏类）。 */
+html.ny-radius-live { transition: none !important; }
 .theme-tooltip {
   position: fixed; z-index: 2147483647; max-width: 240px; padding: 8px 5px;
   font-size: 12px; line-height: 1.4; color: var(--color-text); background: var(--color-panel);

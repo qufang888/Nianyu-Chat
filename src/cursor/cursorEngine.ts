@@ -129,6 +129,8 @@ export class CursorEngine {
   private inside = false;
   /** 字形是否隐藏（失焦 / 右键菜单 / 空闲 / 门控） */
   private hidden = true;
+  /** 鼠标左键是否按下（拖动/滑块期间；替代 :active 全树查询，并驱动拖动期交互检测让路） */
+  private buttonDown = false;
   /** 悬停态 */
   private hoverState: CursorHoverState = 'normal';
   /** 当前缩放（悬停放大用；**不影响**位置精度） */
@@ -222,7 +224,7 @@ export class CursorEngine {
     // 由 onForceHide → hideCursorImmediate 一步到位摘掉本类。
     // v3.0.23：若挂载瞬间门控已经成立（窗口重建 / 先收到 covered=true），绝不能再加
     // HIDDEN_CLASS —— 否则门控 + 独立压制层同时生效而引擎字形不画，两个光标一起消失。
-    if (!this.isGated()) document.body.classList.add(HIDDEN_CLASS);
+    if (!this.isGated()) if (!document.body.classList.contains(HIDDEN_CLASS)) document.body.classList.add(HIDDEN_CLASS);
     this.refreshGlyphVisibility();
     this.startLoop();
     if (!this.nativeGuardTimer) {
@@ -298,7 +300,7 @@ export class CursorEngine {
     } else if (!prev.enabled) {
       this.hidden = false;
       // v3.0.23：重新开启时若门控仍成立，不能抢回 HIDDEN_CLASS（否则三态残留）
-      if (!this.isGated()) document.body.classList.add(HIDDEN_CLASS);
+      if (!this.isGated()) if (!document.body.classList.contains(HIDDEN_CLASS)) document.body.classList.add(HIDDEN_CLASS);
       this.refreshGlyphVisibility();
     }
     // 热点变了 → 立即重新定位（拖动预览实时生效）
@@ -818,7 +820,7 @@ export class CursorEngine {
     this.edgeNative = false;
     this.resetParticles();
     this.clearFx();
-    document.body.classList.remove(HIDDEN_CLASS);
+    if (document.body.classList.contains(HIDDEN_CLASS)) document.body.classList.remove(HIDDEN_CLASS);
     this.refreshGlyphVisibility();
     this.stopLoop();
     this.enforceNativeCursorFallback();
@@ -836,7 +838,7 @@ export class CursorEngine {
     if (this.hidden) {
       this.hidden = false;
       // 边缘带内由系统原生光标接管，此时不能重新隐藏原生光标
-      if (!this.edgeNative) document.body.classList.add(HIDDEN_CLASS);
+      if (!this.edgeNative) if (!document.body.classList.contains(HIDDEN_CLASS)) document.body.classList.add(HIDDEN_CLASS);
       if (crisp) {
         this.opacity = 1;
         this.fadeState = 'none';
@@ -859,7 +861,7 @@ export class CursorEngine {
     // v3.0.32：幂等重断言。任何入口（mousemove / focus / visibilitychange）只要本窗
     // 确实要画动态字形，就必须保持原生压制；守卫曾在此前摘掉两层类而此处未补回，
     // 导致淡入完成后原生与动态字形双现。边缘带与门控态由系统/其它窗口出光标，不能加。
-    if (!this.edgeNative && !this.isGated()) document.body.classList.add(HIDDEN_CLASS);
+    if (!this.edgeNative && !this.isGated()) if (!document.body.classList.contains(HIDDEN_CLASS)) document.body.classList.add(HIDDEN_CLASS);
     if (!this.running) this.startLoop();
   }
 
@@ -884,7 +886,7 @@ export class CursorEngine {
     this.resetParticles();
     this.clearFx();
     // 立即摘掉 cursor-hidden → 系统原生光标即时接管
-    document.body.classList.remove(HIDDEN_CLASS);
+    if (document.body.classList.contains(HIDDEN_CLASS)) document.body.classList.remove(HIDDEN_CLASS);
     this.refreshGlyphVisibility();
     this.stopLoop();
     this.enforceNativeCursorFallback();
@@ -911,7 +913,7 @@ export class CursorEngine {
       this.edgeNative = false;
       this.resetParticles();
       this.clearFx();
-      document.body.classList.remove(HIDDEN_CLASS);
+      if (document.body.classList.contains(HIDDEN_CLASS)) document.body.classList.remove(HIDDEN_CLASS);
       this.refreshGlyphVisibility();
       this.enforceNativeCursorFallback();
     }, remaining);
@@ -950,10 +952,10 @@ export class CursorEngine {
       this.edgeNative = inBand;
       if (inBand) {
         // 进入边缘带 → 摘掉 cursor-hidden，露出系统原生光标
-        document.body.classList.remove(HIDDEN_CLASS);
+        if (document.body.classList.contains(HIDDEN_CLASS)) document.body.classList.remove(HIDDEN_CLASS);
       } else if (!this.hidden) {
         // 离开边缘带 → 动态光标无缝接管
-        document.body.classList.add(HIDDEN_CLASS);
+        if (!document.body.classList.contains(HIDDEN_CLASS)) document.body.classList.add(HIDDEN_CLASS);
       }
       this.refreshGlyphVisibility();
     }
@@ -998,6 +1000,10 @@ export class CursorEngine {
     if (this.interactionTimer) return;
     this.interactionTimer = window.setTimeout(() => {
       this.interactionTimer = 0;
+      // v3.0.71：按住拖动期间跳过交互探测。detectInteractive 的 document.elementFromPoint 在
+      // 布局脏时（窗口还原/缩放/内容流式更新）会强制同步整树布局——实测大 DOM 下单次 120ms+，
+      // 拖窗时把渲染层主线程整个卡住（这就是「卡住 → 瞬移」）。按住期间悬停态本就无意义。
+      if (this.buttonDown) return;
       const next = this.detectInteractive();
       if (next === this.hoverState) return;
       this.hoverState = next;
@@ -1157,6 +1163,9 @@ export class CursorEngine {
     }
     if (!this.cfg.enabled) return;
 
+    // QA P3-J：mouseup 被系统吞掉时靠 e.buttons===0 复位 buttonDown，防悬停态冻结/拖动期永久跳过交互探测
+    if (e.buttons === 0) this.buttonDown = false;
+
     // 位置**直接**取事件坐标：不做 lerp、不做缓动追赶 → 显示位置 == 点击位置
     this.pointerX = e.clientX;
     this.pointerY = e.clientY;
@@ -1190,6 +1199,7 @@ export class CursorEngine {
   };
 
   private onMouseDown = (e: MouseEvent): void => {
+    this.buttonDown = true;
     if (this.isGated()) return;
     if (this.hidden || !this.cfg.enabled) return;
     // 点击瞬间把字形吸附到真实指针（位置严格 = 事件坐标）
@@ -1212,20 +1222,23 @@ export class CursorEngine {
 
   private onMouseUp = (): void => {
     this.stopScreenFallback();
+    this.buttonDown = false;
     const next = this.detectInteractive();
     if (next !== this.hoverState) {
       this.hoverState = next;
       this.scaleTarget = next === 'hover' ? this.cfg.hoverScale : 1;
     }
     // 边缘带内仍由系统原生光标接管，不重复隐藏，否则边缘没光标
-    if (!this.edgeNative && !this.hidden) document.body.classList.add(HIDDEN_CLASS);
+    if (!this.edgeNative && !this.hidden) if (!document.body.classList.contains(HIDDEN_CLASS)) document.body.classList.add(HIDDEN_CLASS);
   };
 
   /** 指针离开文档（滑出软件）→ 立即隐藏并恢复原生光标 */
   private onMouseLeaveDoc = (): void => {
     if (!this.inside) return;
-    // 拖动滑块时鼠标可能短暂离开 document（range input 内部捕获），不隐藏
-    if (document.querySelector(':active')) return;
+    // 拖动（滑块/标题栏拖窗）时鼠标可能短暂离开 document，按键按住期间不隐藏。
+    // v3.0.71：改用 buttonDown 标志（原「:active 全树选择器查询」在
+    // 大 DOM 拖动期代价高，且语义完全相同：按键按住 ⇔ 存在 :active）。
+    if (this.buttonDown) return;
     this.hideCursorImmediate();
   };
 
@@ -1233,7 +1246,8 @@ export class CursorEngine {
     // relatedTarget 为空 = 指针离开文档（到窗口外或另一个窗口）
     if (e.relatedTarget) return;
     if (!this.inside) return;
-    if (document.querySelector(':active')) return;
+    // v3.0.71：按住按键（拖动中）不隐藏；用 buttonDown 替代 :active 全树选择器查询
+    if (this.buttonDown) return;
     this.hideCursorImmediate();
   };
 
@@ -1247,6 +1261,7 @@ export class CursorEngine {
   private onBlur = (): void => {
     this.cancelIdleHide();
     this.stopScreenFallback();
+    this.buttonDown = false;
     if (this.fadeState !== 'out') this.hideCursor();
   };
 
@@ -1269,6 +1284,7 @@ export class CursorEngine {
   };
 
   private onPageHide = (): void => {
+    this.buttonDown = false;
     this.hideCursorImmediate();
   };
 

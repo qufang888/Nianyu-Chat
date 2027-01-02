@@ -1,6 +1,6 @@
 {
   "name": "nianyu-client",
-  "version": "3.0.70",
+  "version": "3.0.71",
   "description": "念语 - AI 数字人聊天客户端 (Electron + React + TypeScript)",
   "main": "dist-electron/electron/main.js",
   "author": "前方",
@@ -59,6 +59,7 @@
     "verify:v3054-fold-anim": "node scripts/verify-v3054-fold-anim.mjs",
     "verify:v3054-popup-chain": "node scripts/verify-v3054-popup-chain.mjs",
     "verify:drag-latest-wins": "node scripts/verify-drag-latest-wins.mjs",
+    "verify:v3071-drag-edge": "node scripts/verify-v3071-drag-edge.mjs",
     "verify:v3055-banding": "node scripts/verify-v3055-banding.mjs",
     "verify:v3055-sidebar": "node scripts/verify-v3055-sidebar.mjs",
     "verify:v3056-library-page": "node scripts/verify-v3056-library-page.mjs",

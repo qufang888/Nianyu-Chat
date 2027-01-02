@@ -66,6 +66,27 @@
   initial-value: 0px;
 }
 
+/* v3.0.71 主题切换残余跳变全量审计：C 类令牌补注册。
+   审计结论（scripts/verify-v3071-theme-smooth.mjs 全量差分实证）：14 套主题间
+   「值不同却完全没有动画路径」的令牌只剩 --radius / --radius-sm——vibrant
+   （18px/12px）与其余 13 套（10px/6px）不同，此前未注册、不在 :root 过渡列表，
+   切主题瞬间全部面板/按钮/输入框圆角一次性跳变（「一卡一卡」的残余来源之一）。
+   注册为 <length> 并纳入 :root 单点插值（var(--theme-transition) 同速同曲线），
+   与既有架构一致：元素消费 var(--radius) 的 border-radius 逐帧跟随，无元素级二次缓动。
+   JS 侧（ThemeContext 自定义圆角）写内联值时同样获得 0.3s 平滑，行为兼容。
+   --shadow-panel 经评估列入接受清单（@property 无 <shadow> 语法、aura 双影列表
+   长度不一致、几何差异主导感知），理由见 verify-v3071-theme-smooth.mjs。 */
+@property --radius {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 10px;
+}
+@property --radius-sm {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 6px;
+}
+
 /* v3.0.32 A0 全量审计：纯色主题 token 统一注册为可动画 <color>，
    由 :root 单点插值；渐变 token 不注册。已有 4 项（primary/primary-text/primary-ink/chat-scrim）不重复。 */
 @property --color-text { syntax: '<color>'; inherits: true; initial-value: #1a1a1a; }
@@ -209,7 +230,8 @@
     --color-bubble-user-s1 var(--theme-transition), --color-bubble-user-s2 var(--theme-transition), --color-bubble-user-angle var(--theme-transition),
     --app-bg-glass-s1 var(--theme-transition), --app-bg-glass-s2 var(--theme-transition), --app-bg-glass-s3 var(--theme-transition), --app-bg-glass-s4 var(--theme-transition),
     --titlebar-close-hover-icon var(--theme-transition),
-    --aura-accent var(--theme-transition), --auto-contrast-base var(--theme-transition), --auto-contrast-scrim var(--theme-transition), --auto-contrast-flip-text var(--theme-transition), --auto-contrast-flip-bg var(--theme-transition);
+    --aura-accent var(--theme-transition), --auto-contrast-base var(--theme-transition), --auto-contrast-scrim var(--theme-transition), --auto-contrast-flip-text var(--theme-transition), --auto-contrast-flip-bg var(--theme-transition),
+    --radius var(--theme-transition), --radius-sm var(--theme-transition);
   /* v2.3.101：文字用主色默认 = 主色本身（未染色时渲染与旧版逐像素一致）。
      一旦 ChatWindow/MiniChat 依据背景主体色染色，会内联覆盖本变量为对比达标值；
      移除内联覆盖后自动回落到 var(--color-primary)，与 @property initial-value 一同兜底。 */
